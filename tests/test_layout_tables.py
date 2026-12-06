@@ -1,0 +1,96 @@
+import pytest
+from docx.oxml.ns import qn
+
+from thesis_format.layout.package import new_document
+from thesis_format.layout.tables import TableCell, add_three_line_table
+from thesis_format.layout.xmlutil import text_of, text_run
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def cell(text, **kw):
+    return TableCell([text_run(text)] if text else [], **kw)
+
+
+def borders(tc):
+    b = tc.find(qn("w:tcPr")).find(qn("w:tcBorders"))
+    return {side.tag.split("}")[1]: (side.get(qn("w:val")), side.get(qn("w:sz"))) for side in b}
+
+
+def simple(profile, header_rows=1):
+    doc = new_document()
+    rows = [[cell("项目"), cell("值")], [cell("a"), cell("1")], [cell("b"), cell("2")]]
+    return add_three_line_table(doc, profile, rows, header_rows)
+
+
+def test_rules_are_1_5_0_75_1_5_and_nothing_else(profile):
+    tbl = simple(profile)
+    rows = tbl.findall(qn("w:tr"))
+    top = [borders(tc) for tc in rows[0].findall(qn("w:tc"))]
+    mid = [borders(tc) for tc in rows[1].findall(qn("w:tc"))]
+    last = [borders(tc) for tc in rows[2].findall(qn("w:tc"))]
+    assert top[0] == {"top": ("single", "12"), "left": ("nil", None), "bottom": ("single", "6"), "right": ("nil", None)}
+    assert mid[0] == {"top": ("single", "6"), "left": ("nil", None), "bottom": ("nil", None), "right": ("nil", None)}
+    assert last[1] == {"top": ("nil", None), "left": ("nil", None), "bottom": ("single", "12"), "right": ("nil", None)}
+
+
+def test_table_level_borders_have_only_top_and_bottom(profile):
+    b = simple(profile).find(qn("w:tblPr")).find(qn("w:tblBorders"))
+    got = {s.tag.split("}")[1]: s.get(qn("w:val")) for s in b}
+    assert got == {"top": "single", "left": "nil", "bottom": "single", "right": "nil", "insideH": "nil", "insideV": "nil"}
+
+
+def test_header_rows_repeat_and_table_is_centered_fixed(profile):
+    tbl = simple(profile, header_rows=1)
+    flags = [r.find(qn("w:trPr")).find(qn("w:tblHeader")) is not None for r in tbl.findall(qn("w:tr"))]
+    assert flags == [True, False, False]
+    assert tbl.find(qn("w:tblPr")).find(qn("w:jc")).get(qn("w:val")) == "center"
+    assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["4252", "4252"]
+    assert all(tr.find(qn("w:trPr")).find(qn("w:cantSplit")) is not None for tr in tbl.findall(qn("w:tr")))
+
+
+def test_multi_row_header_with_merged_cells(profile):
+    doc = new_document()
+    rows = [
+        [cell("方法", vmerge="restart"), cell("误差", colspan=2), cell("耗时", vmerge="restart")],
+        [cell("", vmerge="continue"), cell("均值"), cell("最大值"), cell("", vmerge="continue")],
+        [cell("A"), cell("1"), cell("2"), cell("3")],
+    ]
+    tbl = add_three_line_table(doc, profile, rows, header_rows=2)
+    trs = tbl.findall(qn("w:tr"))
+    assert [t.find(qn("w:trPr")).find(qn("w:tblHeader")) is not None for t in trs] == [True, True, False]
+    first = trs[0].findall(qn("w:tc"))
+    assert first[1].find(qn("w:tcPr")).find(qn("w:gridSpan")).get(qn("w:val")) == "2"
+    assert first[1].find(qn("w:tcPr")).find(qn("w:tcW")).get(qn("w:w")) == "4252"
+    assert first[0].find(qn("w:tcPr")).find(qn("w:vMerge")).get(qn("w:val")) == "restart"
+    second = trs[1].findall(qn("w:tc"))
+    assert second[0].find(qn("w:tcPr")).find(qn("w:vMerge")) is not None
+    # the header rule sits under the LAST header row, including the continued merge cells
+    assert borders(second[0])["bottom"] == ("single", "6")
+    assert borders(second[1])["bottom"] == ("single", "6")
+    assert borders(first[1])["bottom"] == ("nil", None)  # no rule between header rows
+    assert borders(trs[2].findall(qn("w:tc"))[0])["top"] == ("single", "6")
+
+
+def test_cells_use_the_table_text_style_and_keep_content(profile):
+    tbl = simple(profile)
+    assert tbl.xpath("string(.//w:tc[1]/w:p/w:pPr/w:pStyle/@w:val)") == "TableText"
+    assert text_of(tbl) == "项目值a1b2"
+
+
+def test_explicit_widths_are_used(profile):
+    doc = new_document()
+    rows = [[cell("a"), cell("b"), cell("c")]]
+    tbl = add_three_line_table(doc, profile, rows, 1, widths=[1000, 2000, 3000])
+    assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["1000", "2000", "3000"]
+    assert tbl.find(qn("w:tblPr")).find(qn("w:tblW")).get(qn("w:w")) == "6000"
+
+
+def test_table_level_rule_weights_are_1_5_pt(profile):
+    b = simple(profile).find(qn("w:tblPr")).find(qn("w:tblBorders"))
+    sizes = {s.tag.split("}")[1]: s.get(qn("w:sz")) for s in b}
+    assert sizes == {"top": "12", "left": None, "bottom": "12", "right": None, "insideH": None, "insideV": None}
