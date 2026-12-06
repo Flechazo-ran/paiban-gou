@@ -9,3 +9,6 @@ dist/
 math_preview.docx
 examples/bigc-sample/figures/
 examples/bigc-sample/out/
+# Office/WPS lock files
+.~*
+~$*
