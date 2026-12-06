@@ -1,10 +1,17 @@
 ---
 date: 2026-12-06
-status: 待核对
+status: 已完成
 files: examples/bigc-sample/out/thesis.docx、examples/bigc-sample/out/long-toc.docx
 ---
 
 # P2 人工核对清单（WPS）
+
+## 核对结果（2026-12-06）
+
+- 用户在 WPS 12.1.29697（macOS）里打开 `examples/bigc-sample/out/thesis.docx`，看完后整体答复「感觉没问题可以验收」，没有指出任何一项不对。没有逐项单独回报，所以下面的清单视为「整体确认」。
+- 这次没有核对：`long-toc.docx`（第 35 项），以及需要手动造数据的第 15、38、39 项（长表跨页、改编号「（10-12）」、两个紧挨的超宽公式）。这几项留到用户用真实论文时再看。
+- 本机没有 Word，Word 那一栏没有结果。
+- 结论：P2 通过验收，合并进 main。
 
 做法：
 1. 用 WPS 打开 `examples/bigc-sample/out/thesis.docx`，弹出「更新域」提示就选「是」。
