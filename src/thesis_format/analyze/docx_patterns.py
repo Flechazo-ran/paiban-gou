@@ -43,6 +43,28 @@ SENTENCE_END = "。！？；;.!?，,：:"
 LEFTOVER_NUMBER_RE = re.compile(rf"^\s*(?:第\s*(?:\d+|[{_CN}]+)\s*[章节]|(?:\d+|[{_CN}]+)\s*[、.．]|\d+(?:\s*[.．]\s*\d+)+|\d+\s)")
 
 
+#: the type mark of a reference entry: [J], [M], [D], [EB/OL]…
+REFERENCE_TYPE_RE = re.compile(r"\[[A-Z]{1,2}(?:/[A-Z]{2})?\]")
+
+
+def fixed_title_core(raw: str) -> tuple[str, bool]:
+    """``(the title without its chapter number and blanks, whether it had a number)``: "第五章 结论" -> ("结论", True)."""
+    text = raw.strip()
+    chapter = CHAPTER_RE.match(text)
+    if chapter:
+        return re.sub(r"[\s　]+", "", chapter.group(2)), True
+    loose = H1_LOOSE_RE.match(text)
+    if loose:
+        return re.sub(r"[\s　]+", "", text[loose.end():]), True
+    return re.sub(r"[\s　]+", "", text), False
+
+
+def leading_number(text: str) -> Optional[int]:
+    """The chapter number a title starts with ("第五章 结论" -> 5, "9 结论" -> 9), or None."""
+    numbers = numbers_in(strip_heading_number(text, 1)[0])
+    return numbers[0] if numbers else None
+
+
 def parse_number(text: str) -> Optional[int]:
     """"12" -> 12, "三" -> 3, "十二" -> 12, "二十" -> 20, "一百零五" -> 105; None when it is not a number."""
     if text.isdigit():

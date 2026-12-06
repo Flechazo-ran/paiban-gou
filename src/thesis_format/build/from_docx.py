@@ -329,7 +329,9 @@ class _Builder:
         self.simple_title(unit.lead, "references")
         for item in unit.items:
             if item.role != "reference_item":
-                raise BuildError(f"第 {item.index} 个块在「参考文献」下面，只能放参考文献条目（reference_item），现在是 {item.role}")
+                raise BuildError(f"第 {item.index} 个块在「参考文献」下面，只能放参考文献条目（reference_item）或者丢弃（discard），现在是 {item.role}。"
+                                 "排版层没有给参考文献下面的其他文字准备样式。请在 structure.json 里把它改成 reference_item（它是一条文献），"
+                                 "或者改成 discard（它是说明文字，不进副本），再重新运行")
             self.reference_count += 1
             number = blocks_.format_reference(item.element, self.profile, self.styles, self.reference_count)
             if number != self.reference_count:

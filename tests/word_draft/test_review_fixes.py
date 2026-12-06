@@ -349,3 +349,58 @@ def test_all_shading_and_highlight_in_a_table_is_removed(run_source, tmp_path):
 
 def test_the_compliant_draft_has_no_shading_in_its_table(built_draft):
     assert list(out_table(built_draft).iter(W + "shd")) == []
+
+
+# ----- 6: fixed titles that carry a chapter number -------------------------------------------------------------
+
+REFS = [plain("参考文献", style="Heading1"), plain("[1] 作者. 题目[J]. 期刊, 2020."), plain("[2] 作者二. 题目二[M]. 出版社, 2021.")]
+
+
+@pytest.mark.parametrize("title, role", [("9 结论", "conclusion"), ("第五章 结论", "conclusion"), ("第五章  结  论", "conclusion"),
+                                         ("5、结论", "conclusion"), ("6 参考文献", "references_heading"),
+                                         ("7 致谢", "acknowledgement"), ("结论", "conclusion")])
+def test_a_fixed_title_with_a_number_is_the_fixed_role_with_confidence_09(tmp_path, title, role):
+    blocks = analyzed(tmp_path, H1, plain("正文。"), plain(title))
+    assert blocks[3].role == role
+    assert blocks[3].confidence == (0.95 if title == "结论" else 0.9)
+
+
+def test_a_numbered_conclusion_and_numbered_references_are_built_with_the_generated_titles(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, plain("正文。"), plain("9 结论"), plain("结论正文。"),
+                        plain("6 参考文献"), plain("[1] 作者. 题目[J]. 期刊, 2020."))
+    titles = [para_text(p) for p in out_paragraphs(result) if p.find(f"{W}pPr/{W}pStyle").get(W + "val") == "Heading1"]
+    assert "第2章  结论" in titles and "参考文献" in titles
+    assert "第 3 个块" not in " ".join(messages(result, "heading"))  # the hand-typed 9 is a fixed title, not a heading to renumber
+
+
+# ----- 7: text under the references that is no entry --------------------------------------------------------------
+
+NOTE = "参考文献说明：现有27篇，其中中文15篇、英文12篇。"
+
+
+def test_a_note_under_the_references_is_body_with_confidence_05_not_a_reference_item(tmp_path):
+    blocks = analyzed(tmp_path, H1, *REFS, plain(NOTE), plain("说明：以上文献按出现顺序排列。"), plain("注：[2] 为专著。"))
+    assert [blocks[n].role for n in (3, 4)] == ["reference_item"] * 2
+    for n in (5, 6, 7):
+        assert (blocks[n].role, blocks[n].confidence) == ("body", 0.5), n
+
+
+def test_a_reference_without_a_label_but_with_a_type_mark_or_a_list_number_is_still_an_entry(tmp_path):
+    blocks = analyzed(tmp_path, H1, *REFS, plain("Smith J. Deep learning: a survey[J]. Nature, 2020."), plain("作者三. 题目：副标题[EB/OL]. 2021."))
+    assert [blocks[n].role for n in (5, 6)] == ["reference_item"] * 2
+
+
+def test_a_note_under_the_references_can_be_discarded_and_the_build_goes_on(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "discard"})
+    texts = [para_text(p) for p in out_paragraphs(result)]
+    assert NOTE not in texts and any(t.startswith("[2]") for t in texts)
+    assert audit(result.structure, result.output, PROFILE) == []
+
+
+def test_a_body_block_under_the_references_is_refused_and_the_message_names_the_roles_to_choose_from(run_source, tmp_path):
+    from thesis_format.errors import BuildError
+
+    with pytest.raises(BuildError) as error:
+        build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "body"})
+    message = str(error.value)
+    assert "第 5 个块" in message and "reference_item" in message and "discard" in message and "body" in message

@@ -179,13 +179,12 @@ class _Classifier:
             return "declaration"
         if text in pat.SYMBOL_TITLES:
             return "symbols"
-        chapter = pat.CHAPTER_RE.match(raw)
-        core = norm(chapter.group(2)) if chapter else text
+        core, _ = pat.fixed_title_core(raw)  # "9 结论", "第五章 结论", "6 参考文献"
         if core in pat.CONCLUSION_TITLES:
             return "conclusion"
-        if text in pat.REFERENCE_TITLES:
+        if core in pat.REFERENCE_TITLES:
             return "references"
-        if text in pat.ACKNOWLEDGEMENT_TITLES:
+        if core in pat.ACKNOWLEDGEMENT_TITLES:
             return "acknowledgement"
         return ""
 
@@ -357,9 +356,10 @@ class _Classifier:
             if key == "symbols":
                 self.symbols_table_seen = False
             if key == "conclusion":
-                self._count(1, pat.chapter_number(text))
+                self._count(1, pat.leading_number(text))
             self.expect_appendix_title = key == "appendix" and not pat.APPENDIX_RE.match(text).group(2).strip()
-            return Classified(simple[key], 0.95)
+            numbered = key in ("conclusion", "references", "acknowledgement") and pat.fixed_title_core(text)[1]
+            return Classified(simple[key], 0.9 if numbered else 0.95)
         return None
 
     def _appendix_title(self, key: str, text: str) -> Optional[Classified]:
@@ -446,7 +446,16 @@ class _Classifier:
             return heading
         if pat.REFERENCE_LABEL_RE.match(text):
             return Classified("reference_item", 0.95)
+        if self._is_reference_note(text):  # "参考文献说明：现有27篇……": no entry, a person decides (discard or something else)
+            return Classified("body", 0.5)
         return Classified("reference_item", 0.85 if _has_numpr(p) else 0.7)
+
+    @staticmethod
+    def _is_reference_note(text: str) -> bool:
+        """No ``[n]``, no type mark ([J], [M]…), and it starts with 说明/注 or has a colon early: a note, not an entry."""
+        if pat.REFERENCE_TYPE_RE.search(text):
+            return False
+        return text.startswith(("说明", "注")) or any(c in text[:20] for c in ":：")
 
     def _font_hint(self, p: etree._Element, text: str) -> Optional[Classified]:
         """Rule 4: a short line without sentence punctuation that is big or bold looks like a heading."""
