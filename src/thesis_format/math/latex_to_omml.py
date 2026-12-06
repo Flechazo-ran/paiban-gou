@@ -111,7 +111,12 @@ class _Converter:
         self.latex = latex
         # Rules look at a position in a sibling list and may consume several
         # siblings at once. Each returns (elements, next_index) or None.
-        self._rules = [self._rule_nary, self._rule_function, self._rule_merge_runs]
+        self._rules = [
+            self._rule_matrix_fence,
+            self._rule_nary,
+            self._rule_function,
+            self._rule_merge_runs,
+        ]
 
     def fail(self, node: str, detail: str = "") -> None:
         raise UnsupportedMath(node, self.latex, detail)
@@ -208,9 +213,6 @@ class _Converter:
         self.fail(f"mspace[width={width}]")
 
     # -- grouping ---------------------------------------------------------
-
-    def _t_mrow(self, node):
-        return self.seq(list(node))
 
     def _t_mstyle(self, node):
         if set(node.attrib) - {"displaystyle", "scriptlevel"} or node.get(
@@ -452,6 +454,81 @@ class _Converter:
         if _local(mark) == "mo" and _text(mark) == self._BAR:
             return [self._bar("bot", base)]
         self.fail("munder", "only \\underline is supported")
+
+    # -- delimiters, matrices, equation arrays -----------------------------
+
+    _PAIRS = {"(": ")", "[": "]", "{": "}", "|": "|", "\u2016": "\u2016"}
+    _XALIGN = {"left", "center", "right"}
+
+    @staticmethod
+    def _is_fence(node, form):
+        return _local(node) == "mo" and node.get("fence") == "true" and node.get("form") == form
+
+    def _delimited(self, begin, end, content):
+        props = el("dPr", el("begChr", val=begin), el("endChr", val=end))
+        return el("d", props, self.container("e", content))
+
+    def _t_mrow(self, node):
+        kids = list(node)
+        if len(kids) >= 2 and self._is_fence(kids[0], "prefix"):
+            if self._is_fence(kids[-1], "postfix"):  # \left( ... \right)
+                return [self._delimited(_text(kids[0]), _text(kids[-1]), kids[1:-1])]
+            if _local(kids[-1]) == "mtable":  # cases: opening brace only
+                return [self._delimited(_text(kids[0]), "", kids[1:])]
+        return self.seq(kids)
+
+    def _rule_matrix_fence(self, nodes, i):
+        """pmatrix, bmatrix, vmatrix: bracket, table, bracket as three siblings."""
+        if i + 2 >= len(nodes):
+            return None
+        opener, table, closer = nodes[i : i + 3]
+        if (
+            _local(opener) == "mo"
+            and _local(table) == "mtable"
+            and _local(closer) == "mo"
+            and self._PAIRS.get(_text(opener)) == _text(closer)
+        ):
+            return [self._delimited(_text(opener), _text(closer), [table])], i + 3
+        return None
+
+    def _t_mtable(self, node):
+        rows = []
+        for row in node:
+            if _local(row) != "mtr":
+                self.fail(f"mtable/{_local(row)}")
+            rows.append(list(row))
+        width = max((len(row) for row in rows), default=0)
+        aligns = [cell.get("columnalign") or "center" for cell in rows[0]] if rows else []
+        aligns += ["center"] * (width - len(aligns))
+        if aligns and aligns[0] == "right":
+            return [self._equation_array(rows, aligns)]
+        return [self._matrix(rows, width, aligns)]
+
+    def _equation_array(self, rows, aligns):
+        """aligned/split: right-aligned left part, left-aligned part after `&`."""
+        if len(aligns) > 2 or (len(aligns) == 2 and aligns[1] != "left"):
+            self.fail("mtable[aligned]", "only one alignment point per row is supported")
+        entries = []
+        for row in rows:
+            content = self.seq(list(row[0]))
+            if len(row) > 1:
+                content += mark_alignment(self.seq(list(row[1])))
+            entries.append(el("e", *content))
+        return el("eqArr", *entries)
+
+    def _matrix(self, rows, width, aligns):
+        for align in aligns:
+            if align not in self._XALIGN:
+                self.fail(f"mtable[columnalign={align}]")
+        columns = [
+            el("mc", el("mcPr", el("count", val=1), el("mcJc", val=align))) for align in aligns
+        ]
+        table_rows = []
+        for row in rows:
+            cells = [self.container("e", list(cell)) for cell in row]
+            cells += [el("e") for _ in range(width - len(cells))]
+            table_rows.append(el("mr", *cells))
+        return el("m", el("mPr", el("mcs", *columns)), *table_rows)
 
 
 def latex_to_omml(latex: str, display: bool = True) -> etree._Element:

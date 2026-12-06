@@ -249,3 +249,68 @@
   latex: '\overbrace{a+b}^{c}'
   expect: unsupported
   node: mover
+
+# ---- 第三组：括号、矩阵、cases、aligned ----
+- id: delimiter_abs_power
+  note: 自动伸缩的竖线括号，整体带平方
+  latex: '\left|\frac{a}{b}\right|^2'
+  expect: ok
+  checks:
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:begChr/@m:val='|'"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:endChr/@m:val='|'"
+    - "boolean(/m:oMath/m:sSup/m:e/m:d/m:e/m:f)"
+    - "string(/m:oMath/m:sSup/m:sup)='2'"
+
+- id: matrix_rotation
+  note: 2×2 旋转矩阵，方括号，单元格里有函数名和负号
+  latex: '\begin{bmatrix}\cos\theta & -\sin\theta \\ \sin\theta & \cos\theta\end{bmatrix}'
+  expect: ok
+  checks:
+    - "/m:oMath/m:d/m:dPr/m:begChr/@m:val='['"
+    - "/m:oMath/m:d/m:dPr/m:endChr/@m:val=']'"
+    - "count(/m:oMath/m:d/m:e/m:m/m:mr)=2"
+    - "count(/m:oMath/m:d/m:e/m:m/m:mr[1]/m:e)=2"
+    - "count(/m:oMath/m:d/m:e/m:m/m:mPr/m:mcs/m:mc)=2"
+    - "/m:oMath/m:d/m:e/m:m/m:mPr/m:mcs/m:mc[1]/m:mcPr/m:mcJc/@m:val='center'"
+    - "string(/m:oMath/m:d/m:e/m:m/m:mr[1]/m:e[2])='−sinθ'"
+    - "boolean(/m:oMath/m:d/m:e/m:m/m:mr[2]/m:e[1]/m:func)"
+
+- id: cases_piecewise
+  note: 分段函数，左大括号，没有右括号，两列都左对齐
+  latex: 'f(x)=\begin{cases} 1, & x>0 \\ 0, & x\le 0 \end{cases}'
+  expect: ok
+  checks:
+    - "/m:oMath/m:d/m:dPr/m:begChr/@m:val='{'"
+    - "/m:oMath/m:d/m:dPr/m:endChr/@m:val=''"
+    - "count(/m:oMath/m:d/m:e/m:m/m:mr)=2"
+    - "/m:oMath/m:d/m:e/m:m/m:mPr/m:mcs/m:mc[2]/m:mcPr/m:mcJc/@m:val='left'"
+    - "string(/m:oMath/m:d/m:e/m:m/m:mr[1]/m:e[1])='1,'"
+    - "string(/m:oMath/m:d/m:e/m:m/m:mr[2]/m:e[2])='x≤0'"
+
+- id: aligned_state_space
+  note: 状态空间方程两行，等号对齐，第一行带点重音
+  latex: '\begin{aligned} \dot{x} &= Ax + Bu \\ y &= Cx + Du \end{aligned}'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:eqArr/m:e)=2"
+    - "boolean(/m:oMath/m:eqArr/m:e[1]/m:acc)"
+    - "string(/m:oMath/m:eqArr/m:e[1]/m:r[m:rPr/m:aln])='='"
+    - "string(/m:oMath/m:eqArr/m:e[2]/m:r[m:rPr/m:aln])='='"
+    - "string(/m:oMath/m:eqArr/m:e[2])='y=Cx+Du'"
+
+- id: aligned_in_brace
+  note: 联立方程组，左大括号包住两行对齐的方程
+  latex: '\left\{ \begin{aligned} a_1x + b_1y &= c_1 \\ a_2x + b_2y &= c_2 \end{aligned} \right.'
+  expect: ok
+  checks:
+    - "/m:oMath/m:d/m:dPr/m:begChr/@m:val='{'"
+    - "/m:oMath/m:d/m:dPr/m:endChr/@m:val=''"
+    - "count(/m:oMath/m:d/m:e/m:eqArr/m:e)=2"
+    - "boolean(/m:oMath/m:d/m:e/m:eqArr/m:e[2]/m:r/m:rPr/m:aln)"
+    - "string(/m:oMath/m:d/m:e/m:eqArr/m:e[1]/m:sSub[1]/m:sub)='1'"
+
+- id: unsupported_aligned_option
+  note: aligned 的可选对齐参数 [t] 转不了，要报不支持，并写明是哪个环境
+  latex: '\begin{aligned}[t] a &= b \\ c &= d \end{aligned}'
+  expect: unsupported
+  node: aligned
