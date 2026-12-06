@@ -413,3 +413,112 @@ def test_non_utf8_file_gives_a_chinese_error(tmp_path):
     path.write_bytes(("---\nabstract: 摘要\n---\n\n# 引言\n").encode("gbk"))
     with pytest.raises(MarkdownError, match="文件不是 UTF-8 编码，请另存为 UTF-8"):
         parse_markdown(path)
+
+
+# ----- list numbering after role edits (renumbered as one run of consecutive list items) --------
+
+def _kept_after(tmp_path, body, edit):
+    path = write(tmp_path, body)
+    structure = analyze_markdown(path, tmp_path / "s.json")
+    for block in structure.blocks:
+        edit(block)
+    return apply_structure(parse_markdown(path), structure)
+
+
+def _numbers(kept):
+    return [(b.text, b.level, b.number) for b in kept if b.role == "list_item"]
+
+
+def test_body_turned_into_list_item_before_a_list_does_not_duplicate_numbers(tmp_path):
+    def edit(block):
+        if block.text == "前段":
+            block.role = "list_item"
+    kept = _kept_after(tmp_path, "# 引言\n\n前段\n\n- 甲\n- 乙\n", edit)
+    assert _numbers(kept) == [("前段", 0, 1), ("甲", 0, 2), ("乙", 0, 3)]
+
+
+def test_body_turned_into_list_item_between_lists_joins_one_run(tmp_path):
+    def edit(block):
+        if block.text == "中段":
+            block.role = "list_item"
+    kept = _kept_after(tmp_path, "# 引言\n\n- 甲\n\n中段\n\n1. 乙\n", edit)
+    assert _numbers(kept) == [("甲", 0, 1), ("中段", 0, 2), ("乙", 0, 3)]
+
+
+def test_discarded_first_item_does_not_take_a_number(tmp_path):
+    def edit(block):
+        if block.text == "甲":
+            block.role = "discard"
+    kept = _kept_after(tmp_path, "# 引言\n\n- 甲\n- 乙\n  - 乙一\n  - 乙二\n- 丙\n", edit)
+    assert _numbers(kept) == [("乙", 0, 1), ("乙一", 1, 1), ("乙二", 1, 2), ("丙", 0, 2)]
+
+
+def test_discarded_middle_item_leaves_no_gap(tmp_path):
+    def edit(block):
+        if block.text == "乙":
+            block.role = "discard"
+    kept = _kept_after(tmp_path, "# 引言\n\n- 甲\n- 乙\n- 丙\n", edit)
+    assert _numbers(kept) == [("甲", 0, 1), ("丙", 0, 2)]
+
+
+def test_list_items_after_ordinary_body_restart_at_one(tmp_path):
+    def edit(block):
+        if block.text == "后段":
+            block.role = "list_item"
+    kept = _kept_after(tmp_path, "# 引言\n\n- 甲\n- 乙\n\n正文。\n\n后段\n", edit)
+    assert _numbers(kept) == [("甲", 0, 1), ("乙", 0, 2), ("后段", 0, 1)]
+
+
+def test_a_second_paragraph_inside_an_item_does_not_restart_the_count(tmp_path):
+    kept = _kept_after(tmp_path, "# 引言\n\n- 甲\n\n  甲的续段\n\n- 乙\n", lambda block: None)
+    assert _numbers(kept) == [("甲", 0, 1), ("乙", 0, 2)]
+
+
+# ----- malformed cross references stay out of the body -----------------------------------------
+
+@pytest.mark.parametrize("body,line,bad", [
+    ("# 引言\n\n见[@fig:]。\n", 10, "[@fig:]"),
+    ("# 引言\n\n前一行\n见[@tbl:a b]。\n", 11, "[@tbl:a b]"),
+    ("# 引言\n\n见[@fig:架构]。\n", 10, "[@fig:架构]"),
+    ("# 引言\n\n见[@foo:a]。\n", 10, "[@foo:a]"),
+    ("# 引言\n\n- 见[@eq:]\n", 10, "[@eq:]"),
+    ("# 引言\n\nTable: 见[@fig:] {#tbl:t}\n\n| a |\n|---|\n| 1 |\n", 10, "[@fig:]"),
+])
+def test_malformed_cross_reference_is_an_error(tmp_path, body, line, bad):
+    with pytest.raises(MarkdownError, match="交叉引用") as exc:
+        parse_markdown(write(tmp_path, body))
+    assert exc.value.line == line
+    assert bad in exc.value.message
+
+
+def test_well_formed_cross_references_are_still_fine(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    parse_markdown(write(tmp_path, "# 引言\n\n![图](a.png){#fig:a_1}\n\n见[@fig:a_1]。\n"))
+
+
+# ----- table rows must have as many cells as the header ----------------------------------------
+
+@pytest.mark.parametrize("rows,line,found", [
+    ("| a | b |\n|---|---|\n| 1 | 2 | 3 |\n", 14, 3),
+    ("| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 | 5 | 6 |\n", 15, 4),
+    ("| a | b |\n|---|---|\n| 1 |\n", 14, 1),
+])
+def test_table_row_with_a_different_cell_count_is_an_error(tmp_path, rows, line, found):
+    body = f"# 引言\n\nTable: 表 {{#tbl:t}}\n\n{rows}"
+    with pytest.raises(MarkdownError) as exc:
+        parse_markdown(write(tmp_path, body))
+    assert exc.value.line == line
+    assert f"有 {found} 个单元格" in exc.value.message and "表头是 2 列" in exc.value.message
+
+
+def test_escaped_pipes_do_not_count_as_cells(tmp_path):
+    body = "# 引言\n\nTable: 表 {#tbl:t}\n\n| a | b |\n|---|---|\n| x \\| y | 2 |\n| 1 | 2 |\n"
+    parsed = parse_markdown(write(tmp_path, body))
+    assert len(next(b for b in parsed.blocks if b.role == "table").rows) == 3
+
+
+def test_symbol_table_rows_are_checked_too(tmp_path):
+    body = "# 主要符号说明\n\n| 符号 | 含义 | 单位 |\n|---|---|---|\n| a | 甲 | m | 多 |\n\n# 引言\n\n正文。\n"
+    with pytest.raises(MarkdownError, match="有 4 个单元格") as exc:
+        parse_markdown(write(tmp_path, body))
+    assert exc.value.line == 12

@@ -35,6 +35,7 @@ _REF_LABEL_RE = re.compile(r"^\[(\d+)\]\s*")
 _PLACEHOLDER = "THESISEQ{}END"
 _PLACEHOLDER_RE = re.compile(r"THESISEQ(\d+)END")
 _FOOTNOTE_LEFTOVER_RE = re.compile(r"\[\^[^\]]+\]")
+_XREF_LEFTOVER_RE = re.compile(r"\[@[^\]]*\]?")
 _IMAGE_LEFTOVER_RE = re.compile(r"!\[[^\]]*\]\(")
 
 
@@ -55,6 +56,7 @@ class MdBlock:
     level: int = 0  # list nesting depth (0 = outermost)
     number: int = 0  # list item number / explicit [n] of a reference
     tokens: list[Token] = field(default_factory=list)  # inline children
+    in_list: bool = False  # written inside a list (a later paragraph of an item is a "body" that stays in it)
     # figure
     src: Optional[Path] = None
     ident: Optional[str] = None
@@ -226,8 +228,10 @@ def _plain(text: str) -> Token:
 class _Walker:
     """Turn markdown-it block tokens into :class:`MdBlock` objects."""
 
-    def __init__(self, parser: MarkdownIt, tokens: list[Token], equations, base_dir: Path):
+    def __init__(self, parser: MarkdownIt, tokens: list[Token], equations, base_dir: Path,
+                 lines: list[str]):
         self.parser = parser
+        self.lines = lines  # the source lines, to count the cells a table row really has
         self.tokens = tokens
         self.equations = equations
         self.base_dir = base_dir
@@ -256,6 +260,11 @@ class _Walker:
             if child.type == "text" and _IMAGE_LEFTOVER_RE.search(child.content):
                 raise MarkdownError(child_line, "这里的 ![…](…) 没有被识别成图片：路径含空格请用 <路径> 包起来，"
                                                 "例如 ![图题](<图 片/a.png>){#fig:标识}")
+            if child.type == "text":
+                leftover = _XREF_LEFTOVER_RE.search(XREF_RE.sub("", child.content))
+                if leftover:
+                    raise MarkdownError(child_line, f"交叉引用 {leftover.group(0)} 写法不对：要写成 [@fig:标识]、[@tbl:标识] 或 "
+                                                    "[@eq:标识]，标识只能用字母、数字、下划线、连字符")
             if child.type == "text" and _FOOTNOTE_LEFTOVER_RE.search(child.content):
                 raise MarkdownError(line, f"脚注标记 {child.content.strip()} 没有对应的脚注定义")
             if child.type == "image" and not allow_image:
@@ -455,16 +464,19 @@ class _Walker:
         line = self._line(tokens[i])
         j = i
         rows: list[list[MdCell]] = []
+        row_lines: list[int] = []
         while tokens[j].type != "table_close":
             tok = tokens[j]
             if tok.type == "tr_open":
                 rows.append([])
                 row_line = self._line(tok)
+                row_lines.append(row_line)
             elif tok.type in ("th_open", "td_open"):
                 inline = tokens[j + 1]
                 self._check_inline(inline, row_line)
                 rows[-1].append(MdCell(inline.children or [], inline.content.strip()))
             j += 1
+        self._check_row_widths(row_lines)
         caption = self.pending_caption
         self.pending_caption = None
         if self.section == "symbols":
@@ -484,6 +496,22 @@ class _Walker:
         self._merge_header_cells(rows, caption.header_rows, line)
         self._add(MdBlock(line, "table", "table", _short(caption.caption), rows=rows, header_rows=caption.header_rows))
         return j + 1
+
+    _UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
+
+    def _cells_in_source(self, line: int) -> int:
+        text = self.lines[line - 1].strip()
+        text = text[1:] if text.startswith("|") else text
+        text = text[:-1] if text.endswith("|") and not text.endswith("\\|") else text
+        return len(self._UNESCAPED_PIPE.split(text))
+
+    def _check_row_widths(self, row_lines: list[int]) -> None:
+        """markdown-it silently drops the cells a row has beyond the header; count them in the source."""
+        expected = self._cells_in_source(row_lines[0])
+        for line in row_lines[1:]:
+            found = self._cells_in_source(line)
+            if found != expected:
+                raise MarkdownError(line, f"这一行有 {found} 个单元格，表头是 {expected} 列：每一行都要有 {expected} 个单元格")
 
     @staticmethod
     def _merge_header_cells(rows: list[list[MdCell]], header_rows: int, line: int) -> None:
@@ -542,7 +570,8 @@ class _Walker:
                     else:
                         role = "list_item" if first else "body"
                         self._add(MdBlock(line, "paragraph", role, _short(inline.content), level=depth,
-                                          number=number if role == "list_item" else 0, tokens=children))
+                                          number=number if role == "list_item" else 0, tokens=children,
+                                          in_list=True))
                     first = False
                     i += 3
                 elif tok.type in ("bullet_list_open", "ordered_list_open"):
@@ -587,7 +616,7 @@ def parse_markdown(path: Path) -> ParsedMarkdown:
     if not tokens or tokens[0].type != "front_matter":
         raise MarkdownError(1, "文件开头缺少元数据区：用 --- 包起来的 YAML，写 abstract、keywords、abstract_en、keywords_en")
     front, lists = _front_matter_blocks(parser, tokens[0])
-    walker = _Walker(parser, tokens, equations, path.parent)
+    walker = _Walker(parser, tokens, equations, path.parent, lines)
     walker.run()
     blocks = front + walker.blocks
     has_symbols = any(b.role == "symbol_table" for b in blocks)
@@ -681,18 +710,20 @@ def apply_structure(parsed: ParsedMarkdown, structure: Structure) -> list[MdBloc
 
 
 def _renumber_list_items(blocks: list[MdBlock]) -> None:
-    """Give list items that came from an edited role (``body`` -> ``list_item``) a number.
+    """Number every run of consecutive list items again, from 1.
 
-    Items the parser numbered keep their number; an edited one (number 0, depth 0)
-    continues the count of its run of consecutive list items.
+    Roles may have been edited (a body turned into a list item, an item discarded), so the
+    numbers the parser wrote are not trusted. ``blocks`` no longer holds discarded blocks,
+    so they take no number. Any block that is not a list item ends the run, except a further
+    paragraph of a list item, which belongs to the item.
     """
     counters: dict[int, int] = {}
     for block in blocks:
         if block.role != "list_item":
-            counters = {}
+            if not (block.in_list and block.role == "body"):
+                counters = {}
             continue
-        if block.number == 0:
-            block.number = counters.get(block.level, 0) + 1
+        block.number = counters.get(block.level, 0) + 1
         counters[block.level] = block.number
         for deeper in [d for d in counters if d > block.level]:
             del counters[deeper]
