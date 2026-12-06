@@ -26,10 +26,17 @@ def test_analyze_reports_markdown_errors_with_line(tmp_path, capsys):
     assert "第 1 行" in capsys.readouterr().err
 
 
-def test_analyze_rejects_word_input_for_now(tmp_path, capsys):
+def test_analyze_rejects_other_input_types(tmp_path, capsys):
+    (tmp_path / "a.txt").write_bytes(b"x")
+    assert main(["analyze", str(tmp_path / "a.txt"), "-o", str(tmp_path / "s.json")]) == 2
+    assert "只支持 .md 和 .docx" in capsys.readouterr().err
+
+
+def test_analyze_reports_a_file_that_is_not_a_docx_without_a_traceback(tmp_path, capsys):
     (tmp_path / "a.docx").write_bytes(b"x")
-    assert main(["analyze", str(tmp_path / "a.docx"), "-o", str(tmp_path / "s.json")]) == 2
-    assert "Markdown" in capsys.readouterr().err
+    assert main(["analyze", str(tmp_path / "a.docx"), "-o", str(tmp_path / "s.json")]) == 1
+    err = capsys.readouterr().err
+    assert "不是有效的 .docx 文件" in err and "Traceback" not in err
 
 
 def test_no_command_prints_help(capsys):

@@ -7,11 +7,13 @@ import sys
 from pathlib import Path
 
 from thesis_format import __version__
+from thesis_format.analyze.docx_analyzer import analyze_docx
 from thesis_format.analyze.markdown_analyzer import analyze_markdown
+from thesis_format.build.from_docx import build_from_docx
 from thesis_format.build.from_markdown import build_from_markdown
 from thesis_format.errors import BuildError, MarkdownError
 from thesis_format.profile import ProfileError, load_profile
-from thesis_format.structure import StructureError
+from thesis_format.structure import StructureError, load_structure
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     analyze = sub.add_parser("analyze", help="识别每一块是什么角色，输出 structure.json")
-    analyze.add_argument("input", help="Markdown 文件")
+    analyze.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
     analyze.add_argument("-o", "--output", required=True, help="structure.json 的输出路径")
 
     build = sub.add_parser("build", help="按 structure.json 和学校配置生成 .docx")
@@ -33,25 +35,33 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
     build.add_argument("-o", "--output", required=True, help="输出的 .docx")
     build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
+    build.add_argument("--partial", action="store_true",
+                       help="只对 Word 初稿有效：初稿只有部分章节时，缺少摘要、ABSTRACT 只给警告，不报错")
     return parser
 
 
 def _analyze(args) -> int:
     source = Path(args.input)
-    if source.suffix.lower() in (".md", ".markdown"):
+    suffix = source.suffix.lower()
+    word = suffix == ".docx"
+    if suffix in (".md", ".markdown"):
         structure = analyze_markdown(source, Path(args.output))
-    elif source.suffix.lower() == ".docx":
-        print("错误：Word 初稿的识别还没有实现，目前 analyze 只支持 Markdown。", file=sys.stderr)
-        return 2
+        notices: list[str] = []
+    elif word:
+        analysis = analyze_docx(source, Path(args.output))
+        structure, notices = analysis.structure, analysis.notices
     else:
-        print(f"错误：不支持的输入类型 {source.suffix}，目前只支持 .md", file=sys.stderr)
+        print(f"错误：不支持的输入类型 {source.suffix}，只支持 .md 和 .docx", file=sys.stderr)
         return 2
     print(f"已写入 {args.output}：{len(structure.blocks)} 个块，清单：{', '.join(structure.options.lists) or '无'}")
+    for notice in notices:
+        print(f"提示：{notice}")
     review = structure.needs_review()
     if review:
-        print(f"有 {len(review)} 个块置信度低于 0.8，请逐个确认：")
+        print(f"有 {len(review)} 个块置信度低于 0.8，请逐个确认（改 structure.json 里的 role，并把 confirmed 设为 true）：")
         for block in review:
-            print(f"  第 {block.index} 行 {block.role}：{block.text}")
+            where = f"第 {block.index} 个块" if word else f"第 {block.index} 行"
+            print(f"  {where} {block.role}（{block.confidence}）：{block.text}")
     return 0
 
 
@@ -60,13 +70,25 @@ def _build(args) -> int:
     lists = None
     if args.lists is not None:
         lists = [x.strip() for x in args.lists.split(",") if x.strip()]
-    result = build_from_markdown(Path(args.structure), profile, Path(args.output), lists)
-    print(f"已生成 {result.path}：{len(result.plans)} 节")
+    structure_path = Path(args.structure)
+    word = Path(load_structure(structure_path).source).suffix.lower() == ".docx"
+    if args.partial and not word:
+        print("错误：--partial 只用于 Word 初稿。", file=sys.stderr)
+        return 2
+    if word:
+        result = build_from_docx(structure_path, profile, Path(args.output), lists, args.partial)
+    else:
+        result = build_from_markdown(structure_path, profile, Path(args.output), lists)
+    written = getattr(result, "written", True)  # a Word build writes nothing when its checks fail
+    if written:
+        print(f"已生成 {result.path}：{len(result.plans)} 节")
     for warning in result.warnings:
         print(f"警告 {warning}", file=sys.stderr)
     if result.problems:
         for problem in result.problems:
             print(f"自检未通过：{problem}", file=sys.stderr)
+        if not written:
+            print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
     print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。")
     return 0
