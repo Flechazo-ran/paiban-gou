@@ -146,6 +146,7 @@ class _Converter:
         # siblings at once. Each returns (elements, next_index) or None.
         self._rules = [
             self._rule_matrix_fence,
+            self._rule_scripted_group,
             self._rule_nary,
             self._rule_function,
             self._rule_merge_runs,
@@ -600,6 +601,38 @@ class _Converter:
             if _local(kids[-1]) == "mtable":  # cases: opening brace only
                 return [self._delimited(_text(kids[0]), "", kids[1:])]
         return self.seq(kids)
+
+    def _rule_scripted_group(self, nodes, i):
+        """(a+b)^2: latex2mathml puts the script on the closing bracket alone.
+
+        Find the bracket that closes the one at `i`. If it carries a script, build
+        the script element around an m:d holding everything in between.
+        """
+        opener = nodes[i]
+        if _local(opener) != "mo" or self._paren_delta(opener) <= 0:
+            return None
+        depth = 0
+        for j in range(i, len(nodes)):
+            depth += self._paren_delta(nodes[j])
+            if depth == 0:
+                break
+        else:
+            return None
+        closer = nodes[j]
+        tag = _local(closer)
+        if tag not in ("msub", "msup", "msubsup"):
+            return None
+        kids = self.need(closer, 3 if tag == "msubsup" else 2)
+        group = self._delimited(_text(opener), _text(kids[0]), nodes[i + 1 : j])
+        base = el("e", group)
+        if tag == "msub":
+            parts = [base, self.container("sub", [kids[1]])]
+        elif tag == "msup":
+            parts = [base, self.container("sup", [kids[1]])]
+        else:
+            parts = [base, self.container("sub", [kids[1]]), self.container("sup", [kids[2]])]
+        name = {"msub": "sSub", "msup": "sSup", "msubsup": "sSubSup"}[tag]
+        return [el(name, *parts)], j + 1
 
     def _rule_matrix_fence(self, nodes, i):
         """pmatrix, bmatrix, vmatrix: bracket, table, bracket as three siblings."""

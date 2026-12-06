@@ -495,3 +495,69 @@
   checks:
     - "/m:oMath/m:nary/m:naryPr/m:chr/@m:val='⋃'"
     - "string(/m:oMath/m:nary/m:e)='Ai'"
+
+# ---- 第四组：带上标的右括号 ----
+- id: paren_power
+  note: (a+b)^2 要合成一个上标，底数是括号，不能拆成游离的左括号加带上标的右括号
+  latex: '(a+b)^2'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=1"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:begChr/@m:val='('"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:endChr/@m:val=')'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e)='a+b'"
+    - "string(/m:oMath/m:sSup/m:sup)='2'"
+
+- id: left_right_power
+  note: \left( ... \right)^2 和不带 \left 的写法结构一样：上标的底数是括号
+  latex: '\left(a+b\right)^2'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=1"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:begChr/@m:val='('"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:endChr/@m:val=')'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e)='a+b'"
+    - "string(/m:oMath/m:sSup/m:sup)='2'"
+
+- id: paren_subscript_and_context
+  note: 括号后面带下标，前后还有别的内容，左右两边的东西不能被吞掉
+  latex: 'x + [a,b)_n y'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=4"
+    - "/m:oMath/m:sSub/m:e/m:d/m:dPr/m:begChr/@m:val='['"
+    - "/m:oMath/m:sSub/m:e/m:d/m:dPr/m:endChr/@m:val=')'"
+    - "string(/m:oMath/m:sSub/m:e/m:d/m:e)='a,b'"
+    - "string(/m:oMath/m:sSub/m:sub)='n'"
+    - "string(/m:oMath/m:r[last()])='y'"
+
+- id: paren_subsup
+  note: 括号同时带上下标，合成 sSubSup
+  latex: '(a)_i^2'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=1"
+    - "string(/m:oMath/m:sSubSup/m:e/m:d/m:e)='a'"
+    - "string(/m:oMath/m:sSubSup/m:sub)='i'"
+    - "string(/m:oMath/m:sSubSup/m:sup)='2'"
+
+- id: paren_power_nested
+  note: 嵌套括号，里面的括号也带上标，外面的括号也带上标
+  latex: '((a)^2+b)^3'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=1"
+    - "string(/m:oMath/m:sSup/m:sup)='3'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e/m:sSup/m:e/m:d/m:e)='a'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e/m:sSup/m:sup)='2'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e/m:r[last()])='b'"
+
+- id: nary_body_paren_power
+  note: 求和体是带平方的括号，+ c 在求和外面
+  latex: '\sum_i (a_i+b_i)^2 + c'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=3"
+    - "string(/m:oMath/m:nary/m:e/m:sSup/m:e/m:d/m:e)='ai+bi'"
+    - "string(/m:oMath/m:nary/m:e/m:sSup/m:sup)='2'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
