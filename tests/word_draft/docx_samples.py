@@ -206,7 +206,7 @@ def _table_xml() -> str:
 PROBLEMS = ("heading_citation", "revisions", "duplicate_figure", "unsupported_sdt", "no_abstract", "heading_in_appendix",
             "textbox", "wide_picture", "reference_gap", "chapter_number_mismatch",
             "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract", "no_references",
-            "symbols_note_first", "heading_digit_title")
+            "symbols_note_first", "heading_digit_title", "no_conclusion", "no_acknowledgement", "no_keywords")
 
 _REVISIONS = (
     '<w:p><w:r><w:t>原文</w:t></w:r><w:ins w:id="101" w:author="审阅者" w:date="2026-01-01T00:00:00Z">'
@@ -273,7 +273,8 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
             inside = doc.add_paragraph()
             inside.add_run().add_picture(str(png), width=Mm(40))
             append_xml(doc, para("图1-1 摘要里的图", ppr=centre))
-        append_xml(doc, para([run("关键词：", b=True) + run("深度学习；缺陷检测；注意力机制")]))
+        if problem != "no_keywords":
+            append_xml(doc, para([run("关键词：", b=True) + run("深度学习；缺陷检测；注意力机制")]))
         append_xml(doc, para("ABSTRACT", ppr=centre))
         append_xml(doc, para("This thesis studies surface defect detection."))
         append_xml(doc, para([run("Keywords: ", b=True) + run("deep learning; defect detection")]))
@@ -364,7 +365,8 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
     append_xml(doc, para("实验在单张显卡上完成。"))
 
     # conclusion, references, appendix, acknowledgement
-    append_xml(doc, para("结论", style="Heading1", messy=False) + para("本文完成了缺陷检测方法的研究。"))
+    if problem != "no_conclusion":
+        append_xml(doc, para("结论", style="Heading1", messy=False) + para("本文完成了缺陷检测方法的研究。"))
     if problem != "no_references":
         append_xml(doc, para("参考文献", style="Heading1", messy=False))
         numbers = (1, 2, 4) if problem == "reference_gap" else (1, 2, 3)
@@ -375,7 +377,8 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
     append_xml(doc, para("附录A 网络结构参数", ppr=centre) + para("表A-1 给出了各层的参数设置。"))
     if problem == "heading_in_appendix":
         append_xml(doc, para("A.1 参数说明", style="Heading2", messy=False))
-    append_xml(doc, para("致  谢", style="Heading1", messy=False) + para("感谢导师的悉心指导。"))
+    if problem != "no_acknowledgement":
+        append_xml(doc, para("致  谢", style="Heading1", messy=False) + para("感谢导师的悉心指导。"))
 
     # an old declaration page
     append_xml(doc, para("独创性声明", ppr=centre) + para("旧稿里的声明正文第一段。")

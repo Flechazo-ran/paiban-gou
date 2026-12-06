@@ -601,7 +601,8 @@ def test_a_wide_omml_formula_goes_into_the_three_column_table_and_the_tab_layout
     assert equations == ["\t\t（1-2）", "\t\t（1-3）"]  # the other two keep the paragraph layout
 
 
-@pytest.mark.parametrize("problem", ["symbols_with_note", "figure_in_abstract", "body_markers"])
+@pytest.mark.parametrize("problem", ["symbols_with_note", "figure_in_abstract", "body_markers", "no_abstract", "no_keywords",
+                                     "no_conclusion", "no_references", "no_acknowledgement"])
 def test_the_variants_are_schema_valid_too(run_draft, wml_schema, problem):
     schema = wml_schema
     run = run_draft(problem)

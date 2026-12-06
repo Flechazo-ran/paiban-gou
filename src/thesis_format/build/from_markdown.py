@@ -23,10 +23,11 @@ from thesis_format.layout.package import new_document, save_document
 from thesis_format.layout.references import add_reference
 from thesis_format.layout.sections import SectionPlan, close_section
 from thesis_format.layout.settings import apply_settings
-from thesis_format.layout.styles import build_styles, style_id, text_style_id
+from thesis_format.layout.styles import build_styles, reference_style_id, style_id, text_style_id
 from thesis_format.layout.tables import TableCell, add_three_line_table
 from thesis_format.layout.toc import add_list, add_toc
 from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, set_east_asia_hint, text_run
+from thesis_format.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
 from thesis_format.profile import Profile
 from thesis_format.report import BuildWarning
 from thesis_format.structure import load_structure, resolve_source
@@ -42,6 +43,7 @@ class BuildResult:
     plans: list[SectionPlan]
     problems: list[str]  # failures of the minimal self-check
     lists: list[str] = field(default_factory=list)  # the figure/table/symbol lists that were built
+    placeholders: list[str] = field(default_factory=list)  # parts the thesis lacks, written as red placeholders
 
 
 @dataclass
@@ -134,10 +136,16 @@ class _Builder:
         add_caption(self.doc, key, list(p))
 
     # ----- parts -------------------------------------------------------------
-    def abstract(self, key: str, blocks: list[MdBlock], keywords: MdBlock) -> None:
+    def abstract(self, key: str, blocks: list[MdBlock], keywords: Optional[MdBlock]) -> None:
+        """Title, the paragraphs and the keywords line; what the thesis lacks is written as a red placeholder."""
         self._title(self.profile.parts[key].title)
         for b in blocks:
             self._text_paragraph("body", self._scratch(b.tokens, b.index, citations=False))
+        if not blocks:
+            append_to_body(self.doc, placeholder_paragraph(text_style_id("body"), key))
+        if keywords is None:
+            append_to_body(self.doc, keywords_paragraph(self.profile, key))
+            return
         en = key == "abstract_en"
         labels = self.profile.labels
         sep = labels.keywords_en_sep if en else labels.keywords_sep
@@ -166,6 +174,19 @@ class _Builder:
                 raise BuildError(f"第 {b.index} 行：参考文献下面只能放条目")
             self.ref_count += 1
             add_reference(self.doc, self.profile, self.ref_count, self._scratch(b.tokens, b.index, citations=False))
+
+    def conclusion_placeholder(self, label: str) -> None:
+        sep = self.profile.numbering.heading_separator
+        self._paragraph(style_id("heading_1"), [text_run(f"{label}{sep}{self.profile.parts['conclusion'].title}")], hint=True)
+        append_to_body(self.doc, placeholder_paragraph(text_style_id("body"), "conclusion"))
+
+    def references_placeholder(self) -> None:
+        self._title(self.profile.parts["references"].title)
+        append_to_body(self.doc, placeholder_paragraph(reference_style_id(0), "references"))
+
+    def acknowledgement_placeholder(self) -> None:
+        self._title(self.profile.parts["acknowledgement"].title)
+        append_to_body(self.doc, placeholder_paragraph(text_style_id("body"), "acknowledgement"))
 
     def appendix(self, unit: _Unit) -> None:
         _, title = split_appendix(plain_text(unit.lead.tokens))
@@ -253,7 +274,7 @@ class _Part:
 
 
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
-                units: list[_Unit], lists: list[str]) -> list[_Part]:
+                units: list[_Unit], lists: list[str], fill: dict[str, Missing]) -> list[_Part]:
     parts: list[_Part] = []
     by_key: dict[str, list[_Unit]] = {}
     for u in units:
@@ -263,9 +284,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
         header = profile.part_header(key)
         if key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
-            if not front.get(key) or not front.get(kw_role):
-                raise BuildError(f"缺少 {key} 或 {kw_role}")
-            parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(k, front[k], front[r][0])))
+            parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
+                k, front.get(k, []), front[r][0] if front.get(r) else None)))
         elif key == "toc":
             parts.append(_Part("front", header, lambda: add_toc(builder.doc, profile)))
         elif key in ("figures", "tables") and key in lists:
@@ -278,11 +298,16 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
     for u in by_key.get("chapter", []):
         header = profile.part_header("conclusion") if u.lead.role == "conclusion" else plain_text(u.lead.tokens)
         parts.append(_Part("body", header, lambda u=u: builder.chapter(u)))
+    if "conclusion" in fill:  # the last chapter
+        label = profile.numbering.chapter.format(n=len(by_key.get("chapter", [])) + 1)
+        parts.append(_Part("body", profile.part_header("conclusion"), lambda: builder.conclusion_placeholder(label)))
 
     for key in profile.back_order:
         if key == "references":
             for u in by_key.get("references", []):
                 parts.append(_Part("body", profile.part_header("references"), lambda u=u: builder.references(u)))
+            if "references" in fill:
+                parts.append(_Part("body", profile.part_header("references"), builder.references_placeholder))
         elif key == "appendix":
             for u in by_key.get("appendix", []):
                 _, title = split_appendix(plain_text(u.lead.tokens))
@@ -291,6 +316,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
         elif key == "acknowledgement":
             for u in by_key.get("acknowledgement", []):
                 parts.append(_Part("body", profile.part_header("acknowledgement"), lambda u=u: builder.acknowledgement(u)))
+            if "acknowledgement" in fill:
+                parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile)))
     return parts
@@ -322,13 +349,20 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     units = _group(body_blocks)
     numbered = number_blocks(body_blocks, profile)
 
+    if not any(u.lead.role == "heading_1" for u in units if u.key == "chapter"):
+        raise BuildError("文章里没有任何正文内容（没有一个「# 章标题」的正文章节），没有东西可排版")
+    have = {"conclusion"} if any(u.lead.role == "conclusion" for u in units) else set()
+    have |= {u.key for u in units if u.key in ("references", "acknowledgement")}
+    missing = find_missing(profile, set(front), have)
+
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
+    builder.warnings += [BuildWarning("placeholder", m.warning) for m in missing]
     if "symbols" not in lists and any(u.key == "symbols" for u in units):
         builder.warnings.append(BuildWarning("lists", "文中有主要符号说明表，但没有选择 symbols，已省略"))
     for key in empty:
         what = "图" if key == "figures" else "表格"
         builder.warnings.append(BuildWarning("lists", f"设置了{what[0]}清单，但全文没有{what}，已不生成{what[0]}清单页"))
-    parts = _plan_parts(profile, builder, front, units, lists)
+    parts = _plan_parts(profile, builder, front, units, lists, {m.key: m for m in missing})
 
     plans: list[SectionPlan] = []
     previous_group = None
@@ -349,4 +383,4 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     save_document(builder.doc, output)
     # a requested symbols list without its table has already stopped the build in _plan_parts
     problems = selfcheck(output, profile, plans, lists)
-    return BuildResult(output, builder.warnings, plans, problems, lists)
+    return BuildResult(output, builder.warnings, plans, problems, lists, [m.name for m in missing])

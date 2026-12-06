@@ -186,7 +186,7 @@ def _front_matter_blocks(parser: MarkdownIt, token: Token) -> tuple[list[MdBlock
     blocks: list[MdBlock] = []
     for key, role in _FM_KEYS:
         if not meta.get(key):
-            raise MarkdownError(offset + 1, f"元数据区缺少 {key}")
+            continue  # a missing abstract or keywords line is allowed: the build writes a placeholder for it
         line = _key_line(content_lines, key, offset)
         value = meta[key]
         if role.startswith("keywords"):
@@ -626,7 +626,7 @@ def parse_markdown(path: Path) -> ParsedMarkdown:
     env: dict = {}
     tokens = parser.parse("\n".join(lines), env)
     if not tokens or tokens[0].type != "front_matter":
-        raise MarkdownError(1, "文件开头缺少元数据区：用 --- 包起来的 YAML，写 abstract、keywords、abstract_en、keywords_en")
+        raise MarkdownError(1, "文件开头缺少元数据区：用 --- 包起来的 YAML，写 abstract、keywords、abstract_en、keywords_en（缺哪项，排版时补哪项的占位）")
     front, lists = _front_matter_blocks(parser, tokens[0])
     walker = _Walker(parser, tokens, equations, path.parent, lines)
     walker.run()

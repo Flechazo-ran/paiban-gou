@@ -12,6 +12,7 @@ from thesis_format.analyze.markdown_analyzer import analyze_markdown
 from thesis_format.build.from_docx import build_from_docx
 from thesis_format.build.from_markdown import build_from_markdown
 from thesis_format.errors import BuildError, MarkdownError
+from thesis_format.placeholders import summary
 from thesis_format.profile import ProfileError, load_profile
 from thesis_format.structure import StructureError, load_structure
 
@@ -36,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("-o", "--output", required=True, help="输出的 .docx")
     build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
     build.add_argument("--partial", action="store_true",
-                       help="只对 Word 初稿有效：初稿只有部分章节时，缺少摘要、ABSTRACT 只给警告，不报错")
+                       help="只对 Word 初稿有效：初稿只有部分章节时，缺少的部分只给警告并跳过，不补占位页（默认会补）")
     return parser
 
 
@@ -91,6 +92,8 @@ def _build(args) -> int:
             print(f"逐条改动写在 {listing}")
     for warning in result.warnings:
         print(f"警告 {warning}", file=sys.stderr)
+    if written and result.placeholders:
+        print(summary(result.placeholders))
     if result.problems:
         for problem in result.problems:
             print(f"自检未通过：{problem}", file=sys.stderr)

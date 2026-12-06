@@ -80,9 +80,14 @@ def test_a_content_control_is_refused_in_preflight_with_its_position(run_draft):
     assert str(exc.value).startswith("第 20 个块是内容控件（w:sdt）")
 
 
-def test_a_missing_abstract_is_an_error_unless_the_draft_is_partial(run_draft):
-    with pytest.raises(BuildError, match="缺少摘要的正文、关键词（角色 abstract、keywords）.*--partial"):
-        run_draft("no_abstract")
+def test_a_missing_abstract_gets_a_placeholder_unless_the_draft_is_partial(run_draft):
+    run = run_draft("no_abstract")
+    assert diagnostics(run.result) == [
+        COMMENT,
+        ("placeholder", "", "初稿里缺少摘要，已补标题和红字占位，请补写后重新排版"),
+        ("placeholder", "", "初稿里缺少ABSTRACT，已补标题和红字占位，请补写后重新排版"),
+        table_header(25), formula_object(29)]
+    assert run.result.problems == [] and len(run.result.plans) == 10
     run = run_draft("no_abstract", partial=True)
     assert diagnostics(run.result) == [
         COMMENT,
@@ -167,18 +172,20 @@ def test_partial_keeps_an_abstract_whose_keywords_were_thrown_away(make_draft, t
         if block["text"] == "实验设置":
             block["role"], block["confirmed"] = "heading_3", True
     structure.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    with pytest.raises(BuildError, match="缺少摘要的关键词（角色 keywords）。.*--partial"):
-        build_from_docx(structure, load_profile("bigc"), tmp_path / "o.docx")
+    default = build_from_docx(structure, load_profile("bigc"), tmp_path / "d.docx")
+    assert diagnostics(default) == [
+        COMMENT, ("placeholder", "", "初稿里缺少摘要的关键词，已补占位（红字），请补写后重新排版"), table_header(32), formula_object(36)]
     result = build_from_docx(structure, load_profile("bigc"), tmp_path / "o.docx", partial=True)
     assert diagnostics(result) == [
         COMMENT, ("part", "", "初稿里缺少摘要的关键词（角色 keywords）"), table_header(32), formula_object(36)]
     assert any("本文提出一种" in t for t in [para_text(p) for p in Document(str(tmp_path / "o.docx")).element.body.iter(W + "p")])
 
 
-def test_a_draft_without_references_is_an_error_by_default_and_a_warning_with_partial(run_draft):
-    with pytest.raises(BuildError) as exc:
-        run_draft("no_references")
-    assert str(exc.value).startswith("初稿里缺少参考文献（角色 references_heading）。只处理部分章节的草稿，请加 --partial")
+def test_a_draft_without_references_gets_a_placeholder_by_default_and_a_skip_warning_with_partial(run_draft):
+    default = run_draft("no_references")
+    assert diagnostics(default.result) == [
+        COMMENT, ("placeholder", "", "初稿里缺少参考文献，已补标题和红字占位，请补写后重新排版"), table_header(32), formula_object(36)]
+    assert len(default.result.plans) == 10
     run = run_draft("no_references", partial=True)
     assert diagnostics(run.result) == [
         COMMENT, ("part", "", "初稿里缺少参考文献（角色 references_heading），已跳过"), table_header(32), formula_object(36)]

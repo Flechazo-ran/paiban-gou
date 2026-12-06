@@ -36,7 +36,7 @@ def test_build_picks_the_word_path_from_the_structure_file_and_prints_warnings(m
     assert (tmp_path / "out.docx").is_file()
 
 
-def test_a_draft_without_an_abstract_needs_partial(make_draft, tmp_path, capsys):
+def test_a_draft_without_an_abstract_gets_placeholders_and_partial_skips_them(make_draft, tmp_path, capsys):
     draft = make_draft("no_abstract")
     main(["analyze", str(draft), "-o", str(tmp_path / "s.json")])
     data = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
@@ -46,11 +46,12 @@ def test_a_draft_without_an_abstract_needs_partial(make_draft, tmp_path, capsys)
     (tmp_path / "s.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     capsys.readouterr()
     args = ["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "out.docx")]
-    assert main(args) == 1
-    assert "只处理部分章节的草稿，请加 --partial" in capsys.readouterr().err
-    assert not (tmp_path / "out.docx").exists()
-    assert main(args + ["--partial"]) == 0
-    assert "警告 [part]" in capsys.readouterr().err
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    assert "补了占位：摘要、ABSTRACT，请补写后重新排版" in captured.out and "警告 [placeholder]" in captured.err
+    assert main(args + ["--partial", "-o", str(tmp_path / "part.docx")]) == 0
+    captured = capsys.readouterr()
+    assert "警告 [part]" in captured.err and "补了占位" not in captured.out
 
 
 def test_build_refuses_to_overwrite_the_draft_and_partial_is_for_word_only(make_draft, tmp_path, capsys, md_file):

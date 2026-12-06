@@ -42,9 +42,10 @@ from thesis_format.layout.footnotes import _AFTER_FOOTNOTE_PR
 from thesis_format.layout.package import save_document
 from thesis_format.layout.sections import SectionPlan, close_section
 from thesis_format.layout.settings import apply_settings
-from thesis_format.layout.styles import EQUATION_GAP_ID, style_id, text_style_id
+from thesis_format.layout.styles import EQUATION_GAP_ID, reference_style_id, style_id, text_style_id
 from thesis_format.layout.toc import add_list, add_toc
 from thesis_format.layout.xmlutil import append_to_body, new_paragraph, set_east_asia_hint, text_run
+from thesis_format.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
 from thesis_format.profile import Profile
 from thesis_format.report import BuildWarning
 from thesis_format.structure import Structure, StructureError, load_structure, resolve_source
@@ -245,6 +246,7 @@ class _Builder:
         self.emitted: Counter = Counter()  # block index -> how often it was put into the body
         self.last_tag = ""  # tag of the last block-level element that was put (two tables must not touch)
         self.unknown_width: list[int] = []  # equation objects (MathType) whose width cannot be estimated
+        self.fill: dict[str, Missing] = {}  # parts the draft lacks and that get a placeholder (complete mode)
 
     def warn(self, kind: str, item: Item | None, message: str) -> None:
         where = f"第 {item.index} 个块" if item else ""
@@ -281,9 +283,14 @@ class _Builder:
 
     # -- parts
     def abstract(self, key: str, stretch: list[Item]) -> None:
-        """Title, then the stretch in its own order: text and keywords, and whatever stands between them."""
+        """Title, then the stretch in its own order: text and keywords, and whatever stands between them.
+
+        A text or keywords line the draft lacks is written as a red placeholder (complete mode)."""
         self.title(self.profile.parts[key].title)
         kw_role = "keywords" if key == "abstract" else "keywords_en"
+        missing = self.fill.get(key)
+        if missing is not None and missing.text:
+            self.put(placeholder_paragraph(text_style_id("body"), key))
         other: list[Item] = []
         for item in stretch:
             if item.role in (key, kw_role):
@@ -299,6 +306,23 @@ class _Builder:
             else:
                 other.append(item)
         self.blocks(other)
+        if missing is not None and missing.keywords:
+            self.put(keywords_paragraph(self.profile, key))
+
+    def conclusion_placeholder(self, label: str) -> None:
+        p = new_paragraph(style_id("heading_1"))
+        p.append(text_run(f"{label}{self.profile.numbering.heading_separator}{self.profile.parts['conclusion'].title}"))
+        set_east_asia_hint(p)
+        self.put(p)
+        self.put(placeholder_paragraph(text_style_id("body"), "conclusion"))
+
+    def references_placeholder(self) -> None:
+        self.title(self.profile.parts["references"].title)
+        self.put(placeholder_paragraph(reference_style_id(0), "references"))
+
+    def acknowledgement_placeholder(self) -> None:
+        self.title(self.profile.parts["acknowledgement"].title)
+        self.put(placeholder_paragraph(text_style_id("body"), "acknowledgement"))
 
     def heading(self, item: Item, key: str, level: int, label: str) -> None:
         """Format one heading: its hand-typed number is replaced by ``label``."""
@@ -566,9 +590,9 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
     for key in profile.front_order:
         header = profile.part_header(key)
         if key in ("abstract", "abstract_en"):
-            if not front.get(key):
-                continue  # nothing of it in the draft (the missing part was reported before)
-            parts.append(_Part("front", header, lambda k=key: builder.abstract(k, front[k])))
+            if not front.get(key) and key not in builder.fill:
+                continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
+            parts.append(_Part("front", header, lambda k=key: builder.abstract(k, front.get(k, []))))
         elif key == "toc":
             parts.append(_Part("front", header, lambda: add_toc(builder.doc, profile)))
         elif key in ("figures", "tables") and key in lists:
@@ -584,11 +608,16 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
         else:
             header = pat.strip_heading_number(para_text(unit.lead.element), 1)[1].strip()
         parts.append(_Part("body", header, lambda u=unit: builder.chapter(u)))
+    if "conclusion" in builder.fill:  # the last chapter
+        label = profile.numbering.chapter.format(n=len(by_key.get("chapter", [])) + 1)
+        parts.append(_Part("body", profile.part_header("conclusion"), lambda: builder.conclusion_placeholder(label)))
 
     for key in profile.back_order:
         if key == "references":
             for unit in by_key.get("references", []):
                 parts.append(_Part("body", profile.part_header("references"), lambda u=unit: builder.references(u)))
+            if "references" in builder.fill:
+                parts.append(_Part("body", profile.part_header("references"), builder.references_placeholder))
         elif key == "appendix":
             for unit in by_key.get("appendix", []):
                 parts.append(_Part("body", _appendix_header(unit, builder), lambda u=unit: builder.appendix(u)))
@@ -596,6 +625,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
             for unit in by_key.get("acknowledgement", []):
                 parts.append(_Part("body", profile.part_header("acknowledgement"),
                                    lambda u=unit: builder.acknowledgement(u)))
+            if "acknowledgement" in builder.fill:
+                parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile)))
     return parts
@@ -728,10 +759,19 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
                          "请检查初稿是不是空的，或者 structure.json 里的块是不是都被设成了 discard")
     labels = _heading_labels(profile, units)
     missing = missing_parts(profile, front, units)
-    if missing and not partial:
-        raise BuildError("初稿里缺少" + "；".join(message for message, _ in missing)
-                         + "。只处理部分章节的草稿，请加 --partial；否则请检查有没有识别漏，或者补上")
-    warnings += [BuildWarning("part", "初稿里缺少" + message + ("，已跳过" if skipped else "")) for message, skipped in missing]
+    fill: list[Missing] = []
+    if not partial:
+        if not any(u.lead.role == "heading_1" for u in units if u.key == "chapter"):
+            raise BuildError("初稿里没有任何正文内容（没有识别出一个正文章节，角色 heading_1），没有东西可排版。"
+                             "请检查初稿是不是空的，或者 structure.json 里的块是不是都被设成了 discard 或认错了角色。"
+                             "只想排版结论、参考文献、致谢这样的部分，请加 --partial")
+        chapters = [u for u in units if u.key == "chapter"]
+        have = {"conclusion"} if any(u.lead.role == "conclusion" for u in chapters) else set()
+        have |= {u.key for u in units if u.key in ("references", "acknowledgement")}
+        fill = find_missing(profile, {i.role for group in front.values() for i in group}, have)
+        warnings += [BuildWarning("placeholder", "初稿里" + m.warning) for m in fill]
+    else:
+        warnings += [BuildWarning("part", "初稿里缺少" + message + ("，已跳过" if skipped else "")) for message, skipped in missing]
 
     report = renumber(doc, units, profile)  # captions, formula numbers and the references to them, in the copy
     warnings += report.warnings
@@ -752,6 +792,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     builder = _Builder(doc, profile, styles, labels)
     builder.warnings = warnings
+    builder.fill = {m.key: m for m in fill}
     parts = _plan_parts(profile, builder, front, units, lists)
 
     plans: list[SectionPlan] = []
@@ -782,4 +823,5 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     settings_part = next(rel.target_part for rel in doc.part.rels.values() if rel.reltype == RT.SETTINGS)
     drop_unreferenced_relationships(settings_part, settings_part.element)
     problems, written = _save_checked(doc, output, profile, plans, lists)
-    return DocxBuildResult(output, builder.warnings, plans, problems, lists, written, report)
+    return DocxBuildResult(output, builder.warnings, plans, problems, lists, written=written, renumber=report,
+                           placeholders=[m.name for m in fill])

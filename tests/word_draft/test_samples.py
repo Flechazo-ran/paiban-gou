@@ -94,7 +94,8 @@ def test_every_listed_problem_has_a_test_above():
     assert set(PROBLEMS) == {"heading_citation", "revisions", "duplicate_figure", "unsupported_sdt", "no_abstract",
                              "heading_in_appendix", "textbox", "wide_picture", "reference_gap", "chapter_number_mismatch",
                              "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract",
-                             "no_references", "symbols_note_first", "heading_digit_title"}
+                             "no_references", "symbols_note_first", "heading_digit_title", "no_conclusion",
+                             "no_acknowledgement", "no_keywords"}
 
 
 def test_an_unknown_problem_name_is_refused(tmp_path, png):

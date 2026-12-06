@@ -246,7 +246,7 @@ def test_sample_symbol_table_is_sorted_even_though_the_source_is_not(built_sampl
 def test_malformed_formula_that_fails_to_convert_does_not_break_the_build(md_file, build_md, fake_unsupported_math):
     path = md_file("# 引言\n\n$$ \\sqrt[3{x} \\unsupportedcmd $$\n\n正文。\n")
     docx, result = build_md(path)  # used to raise ValueError inside the width estimate
-    assert [(w.kind, w.location) for w in result.warnings] == [("math", "t.md:10")]
+    assert [(w.kind, w.location) for w in result.warnings if w.kind != "placeholder"] == [("math", "t.md:10")]
     doc = Document(str(docx))
     red = doc.element.body.xpath('.//w:r[w:rPr/w:color/@w:val="FF0000"]')
     assert [text_of(r) for r in red] == ["$$\\sqrt[3{x} \\unsupportedcmd$$"]
@@ -401,7 +401,7 @@ def test_edited_list_items_get_real_numbers_in_the_document(md_file, tmp_path):
 
 def test_footnotes_keep_rich_text_and_formulas_in_the_document(md_file, build_md):
     docx, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 见**粗体**、*斜体*和 $x^2$。\n"))
-    assert result.problems == [] and result.warnings == []
+    assert result.problems == [] and [w for w in result.warnings if w.kind != "placeholder"] == []
     with zipfile.ZipFile(docx) as z:
         root = etree.fromstring(z.read("word/footnotes.xml"))
     ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "m": "http://schemas.openxmlformats.org/officeDocument/2006/math"}
@@ -476,7 +476,7 @@ def test_unused_footnote_definition_warns(md_file, build_md):
 
 def test_used_footnotes_do_not_warn(md_file, build_md):
     _, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 用到的。\n"))
-    assert result.warnings == []
+    assert [w for w in result.warnings if w.kind != "placeholder"] == []
 
 
 def test_appendix_title_in_the_body_is_rendered_text(md_file, build_md):

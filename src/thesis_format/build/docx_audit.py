@@ -4,7 +4,8 @@
 and exits with 1 when there is any (0 when the text is the same). The expected order is the one the build writes: the
 abstract and the English abstract, the symbol list, the chapters, then the references, appendices and acknowledgement
 as the profile orders them. Headings are compared without their number (hand-typed in the draft, generated in the output); the fixed titles,
-reference entries, equations and the generated pages are not compared: the build changes them on purpose.
+reference entries, equations and the generated pages are not compared: the build changes them on purpose. The red placeholders the build
+writes for a missing part (``thesis_format.placeholders``) are generated content, not text of the draft, and are left out of the comparison.
 
 What the audit covers, and what it does not (it prints this too, so "一致" is not read as "everything is the same"):
 it compares the *text* of paragraphs and of table cells. Pictures, formulas, embedded objects and the anchors
@@ -25,6 +26,7 @@ from thesis_format.analyze.docx_reader import BLOCK_TAGS, W, in_textbox, para_te
 from thesis_format.build.docx_renumber import renumber
 from thesis_format.build.from_docx import _collect_items, _group, _split_front
 from thesis_format.errors import BuildError
+from thesis_format.placeholders import is_placeholder
 from thesis_format.profile import Profile, load_profile
 from thesis_format.structure import StructureError, load_structure, resolve_source
 
@@ -129,8 +131,8 @@ def actual_in_output(output: Path):
     for child in body:
         if child.tag == W + "p":
             style = child.find(f"{W}pPr/{W}pStyle")
-            if style is not None and style.get(W + "val") in TEXT_STYLES:
-                texts.append(para_text(child))
+            if style is not None and style.get(W + "val") in TEXT_STYLES and not is_placeholder(para_text(child)):
+                texts.append(para_text(child))  # a placeholder is written by the program, not part of the draft
         elif child.tag == W + "tbl":
             first = child.find(f".//{W}p/{W}pPr/{W}pStyle")
             if first is not None and first.get(W + "val") == "TableText":  # the equation tables have their own cell styles

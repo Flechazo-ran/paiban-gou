@@ -156,8 +156,11 @@ def test_missing_front_matter_and_keys(tmp_path):
     path.write_text("# 引言\n", encoding="utf-8")
     with pytest.raises(MarkdownError, match="元数据区"):
         parse_markdown(path)
-    with pytest.raises(MarkdownError, match="缺少 abstract_en"):
-        parse_markdown(write(tmp_path, "# 引言\n", FRONT.replace("abstract_en: Abstract text.\n", "")))
+    # a missing abstract or keywords line is not an error: the build writes a placeholder for it
+    parsed = parse_markdown(write(tmp_path, "# 引言\n", FRONT.replace("abstract_en: Abstract text.\n", "")))
+    assert not any(b.role == "abstract_en" for b in parsed.blocks) and any(b.role == "keywords_en" for b in parsed.blocks)
+    parsed = parse_markdown(write(tmp_path, "# 引言\n", "---\ntitle: x\n---\n"))
+    assert not any(b.role in ("abstract", "keywords", "abstract_en", "keywords_en") for b in parsed.blocks)
 
 
 def test_symbols_listed_without_table_is_an_error(tmp_path):

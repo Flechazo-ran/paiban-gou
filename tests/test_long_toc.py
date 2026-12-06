@@ -22,8 +22,9 @@ def test_long_toc_sample_builds_and_has_many_toc_entries(root, tmp_path, capsys,
     doc = Document(str(tmp_path / "o.docx"))
     headings = [p for p in doc.paragraphs if p.style.style_id in ("Heading1", "Heading2", "Heading3")]
     # 8 + 32 + 64 numbered headings, plus abstract, ABSTRACT, figure list, table list, references,
-    # acknowledgement: the sample has one figure and one table so that both lists are built
-    assert len(headings) == 104 + 6
+    # acknowledgement: the sample has one figure and one table so that both lists are built.
+    # The sample has no conclusion: its heading is a placeholder (default mode), so one more
+    assert len(headings) == 104 + 6 + 1
     # at 20 pt per entry about 34 fit on a page: the TOC runs over three pages
     assert len(headings) / 34 > 2
-    assert len(doc.sections) == 2 + 1 + 2 + 8 + 2 + 1  # abstracts, TOC, two lists, chapters, refs+ack, declaration
+    assert len(doc.sections) == 2 + 1 + 2 + 8 + 1 + 2 + 1  # abstracts, TOC, two lists, chapters, conclusion placeholder, refs+ack, declaration
