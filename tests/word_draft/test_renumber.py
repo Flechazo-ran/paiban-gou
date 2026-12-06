@@ -115,14 +115,14 @@ def test_a_caption_with_the_new_number_already_is_not_touched(run_source, tmp_pa
     assert result.result.renumber.summary() == "重新编号：0 个表题、0 个图题、0 个公式；改了正文引用 0 处，未改 0 处"
 
 
-def test_the_caption_number_is_replaced_inside_its_own_run_and_the_bookmark_and_bold_stay(run_source, tmp_path):
+def test_the_caption_number_is_replaced_inside_its_own_run_and_the_bookmark_stays_while_the_bold_is_cleared(run_source, tmp_path):
     caption = para(['<w:bookmarkStart w:id="7" w:name="_Ref7"/>', run("表", b=True, messy=False), run("1", b=True, messy=False),
                     '<w:bookmarkEnd w:id="7"/>', run(" 实验统计", messy=False)], messy=False)
     result = build(run_source, tmp_path, [*filler(4), *chapter(5, caption + TABLE)])
     p = next(p for p in Document(str(result.output)).element.body.iterfind(W + "p") if para_text(p).startswith("表5-1"))
     assert para_text(p) == "表5-1 实验统计"
     runs = [r for r in p.iter(W + "r") if r.find(W + "t") is not None]
-    assert runs[0].find(f"{W}rPr/{W}b") is not None and runs[1].find(f"{W}rPr/{W}b") is not None  # the number is still bold
+    assert runs[0].find(f"{W}rPr/{W}b") is None and runs[1].find(f"{W}rPr/{W}b") is None  # a caption is not bold (spec 3.2)
     names = [c.tag for c in p if c.tag in (W + "bookmarkStart", W + "bookmarkEnd")]
     assert names == [W + "bookmarkStart", W + "bookmarkEnd"]
     start = p.find(W + "bookmarkStart")
@@ -157,8 +157,8 @@ def test_a_chain_of_replacements_does_not_happen(run_source, tmp_path):
     assert "见表5-1、表6-1和表5-1。" in body_texts(result)
 
 
-def test_references_in_a_bold_run_keep_their_format_and_references_split_by_a_bookmark_keep_their_anchor(run_source, tmp_path, png):
-    bold = para([run("见", messy=False), run("表1", b=True, messy=False), run("所示。", messy=False)], messy=False)
+def test_references_in_an_italic_run_keep_their_format_and_references_split_by_a_bookmark_keep_their_anchor(run_source, tmp_path, png):
+    bold = para([run("见", messy=False), run("表1", i=True, messy=False), run("所示。", messy=False)], messy=False)
     split = para([run("再见表", messy=False), '<w:bookmarkStart w:id="9" w:name="anchor"/>', run("2", messy=False),
                   '<w:bookmarkEnd w:id="9"/>', run("所示。", messy=False)], messy=False)
     blocks = draft(png)
@@ -167,7 +167,7 @@ def test_references_in_a_bold_run_keep_their_format_and_references_split_by_a_bo
     ps = {para_text(p): p for p in Document(str(result.output)).element.body.iterfind(W + "p")}
     p = ps["见表5-1所示。"]
     bold_run = next(r for r in p.iter(W + "r") if text_of(r) == "表5-1")
-    assert bold_run.find(f"{W}rPr/{W}b") is not None
+    assert bold_run.find(f"{W}rPr/{W}i") is not None
     q = ps["再见表5-2所示。"]
     start = q.find(W + "bookmarkStart")
     assert start.get(W + "name") == "anchor" and text_of(start.getnext()) == "5-2"

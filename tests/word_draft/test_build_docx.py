@@ -120,7 +120,7 @@ def test_no_text_is_lost_or_added_in_body_text_captions_and_tables(built_draft):
     assert out_cells == source_cells == ["类别", "样本数", "", "训练", "测试", "划痕", "1200[5]", "300", "污点", "900", "225"]
 
 
-def test_bold_italic_underline_superscript_and_subscript_survive(built_draft):
+def test_partial_italic_superscript_and_subscript_survive_and_bold_and_underline_go(built_draft):
     paragraphs = {para_text(p): p for p in output_paragraphs(built_draft.output)}
 
     def marks(p):
@@ -133,10 +133,10 @@ def test_bold_italic_underline_superscript_and_subscript_survive(built_draft):
 
     line = paragraphs["本文的加粗、斜体、下划线文字，以及 x2 与 H2O 都要保留。"]
     assert [m for m in marks(line) if m[1]] == [
-        ("加粗", ["b", "bCs"]), ("斜体", ["i", "iCs"]), ("下划线", ["u:single"]),
+        ("斜体", ["i", "iCs"]),
         ("2", ["vertAlign:superscript"]), ("2", ["vertAlign:subscript"]), ("", ["rStyle:FootnoteReference"])]
     abstract = paragraphs["针对工业表面缺陷检测问题，本文提出一种注意力机制改进的检测网络，面积为 m2。"]
-    assert [m for m in marks(abstract) if m[1]] == [("注意力", ["b", "bCs"]), ("机制", ["i", "iCs"]), ("2", ["vertAlign:superscript"])]
+    assert [m for m in marks(abstract) if m[1]] == [("机制", ["i", "iCs"]), ("2", ["vertAlign:superscript"])]
 
 
 def test_every_citation_mark_is_superscript_in_body_tables_captions_and_footnotes_but_not_in_reference_labels(built_draft):
@@ -288,10 +288,12 @@ def test_no_direct_formatting_is_left_on_paragraphs_and_runs(built_draft):
     for ppr in document.iter(W + "pPr"):
         if style_of(ppr.getparent()) != "DeclarationLine":  # the declaration page is written from the profile, with its own tab stops
             assert {c.tag.split("}")[1] for c in ppr} <= {"pStyle", "numPr", "sectPr"}
-    allowed = {"rStyle", "b", "bCs", "i", "iCs", "vanish", "u", "vertAlign"}
+    allowed = {"rStyle", "i", "iCs", "vanish", "vertAlign"}
     for rpr in document.iter(W + "rPr"):
         if rpr.getparent().tag == W + "r":
-            assert {c.tag.split("}")[1] for c in rpr} <= allowed
+            # the bold of the keywords label is written by the program, from the template
+            extra = {"b", "bCs"} if style_of(rpr.getparent().getparent()) in ("ThesisKeywords", "ThesisKeywordsEn") else set()
+            assert {c.tag.split("}")[1] for c in rpr} <= allowed | extra
     for tag in ("rFonts", "color", "sz", "szCs"):
         assert not list(document.iter(W + tag)), tag
 

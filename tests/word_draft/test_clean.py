@@ -4,7 +4,7 @@ from docx_samples import NS, _fresh_document
 
 from thesis_format.analyze.docx_reader import W
 from thesis_format.build.docx_clean import (
-    StyleMap, clean_note_part, clean_paragraph, clean_run, fix_numbering, replace_styles,
+    StyleMap, clean_note_part, clean_paragraph, clean_run, fix_numbering, italic_all_through, replace_styles,
 )
 from thesis_format.layout.styles import STYLE_IDS
 from thesis_format.profile import load_profile
@@ -30,28 +30,42 @@ def test_a_run_keeps_only_what_carries_meaning_and_in_schema_order():
     run = el('<w:r><w:rPr><w:rFonts w:ascii="Arial" w:asciiTheme="majorHAnsi"/><w:b/><w:bCs/><w:i/><w:color w:val="FF0000"/>'
              '<w:sz w:val="40"/><w:u w:val="single"/><w:vertAlign w:val="subscript"/><w:lang w:val="en-US"/></w:rPr><w:t>x</w:t></w:r>')
     clean_run(run, style_map())
-    assert children(run.find(W + "rPr")) == ["b", "bCs", "i", "u", "vertAlign"]
+    assert children(run.find(W + "rPr")) == ["i", "iCs", "vertAlign"]
 
 
-def test_an_explicit_not_bold_is_kept_but_an_underline_of_none_and_a_baseline_alignment_are_dropped():
-    """"Not bold" says something (the paragraph style may be bold); "no underline" and "baseline" say nothing."""
-    run = el('<w:r><w:rPr><w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="false"/><w:u w:val="none"/><w:vertAlign w:val="baseline"/></w:rPr><w:t>x</w:t></w:r>')
+def test_bold_underline_strike_highlight_and_spacing_go_and_a_switched_off_one_leaves_nothing():
+    run = el('<w:r><w:rPr><w:b w:val="0"/><w:bCs w:val="0"/><w:i w:val="false"/><w:u w:val="none"/><w:strike w:val="0"/>'
+             '<w:spacing w:val="20"/><w:shd w:val="clear" w:fill="FFFF00"/><w:vertAlign w:val="baseline"/></w:rPr><w:t>x</w:t></w:r>')
+    styles = style_map()
+    clean_run(run, styles)
+    assert run.find(W + "rPr") is None and styles.events == []
+    run = el('<w:r><w:rPr><w:strike/><w:highlight w:val="yellow"/><w:u w:val="double"/></w:rPr><w:t>x</w:t></w:r>')
+    clean_run(run, styles)
+    assert run.find(W + "rPr") is None and [kind for kind, _ in styles.events] == ["strike", "highlight"]
+
+
+def test_hidden_text_stays_and_a_symbol_font_stays_but_an_ordinary_font_goes():
+    run = el('<w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:asciiTheme="majorHAnsi"/><w:vanish/></w:rPr><w:t>\uf0b7</w:t></w:r>')
     clean_run(run, style_map())
-    assert [(c.tag.split("}")[1], c.get(W + "val")) for c in run.find(W + "rPr")] == [("b", "0"), ("bCs", "0"), ("i", "false")]
+    fonts = run.find(f"{W}rPr/{W}rFonts")
+    assert children(run.find(W + "rPr")) == ["rFonts", "vanish"] and fonts.get(W + "ascii") == "Symbol" and fonts.get(W + "asciiTheme") is None
+    plain = el('<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:vanish w:val="0"/></w:rPr><w:t>x</w:t></w:r>')
+    clean_run(plain, style_map())
+    assert plain.find(W + "rPr") is None
 
 
-def test_what_a_dropped_character_style_said_becomes_direct_formatting():
+def test_what_a_dropped_character_style_said_about_italic_and_script_becomes_direct_and_its_bold_goes():
     styles = style_map()
     styles.effects["sup"] = {"b": True, "i": True, "u": el('<w:u w:val="single"/>'), "vert": "superscript"}
     styles.names["sup"], styles.ids["sup"] = "my superscript", "sup"
     run = el('<w:r><w:rPr><w:rStyle w:val="sup"/><w:sz w:val="40"/></w:rPr><w:t>2</w:t></w:r>')
     clean_run(run, styles)
-    assert [c.tag.split("}")[1] for c in run.find(W + "rPr")] == ["b", "bCs", "i", "iCs", "u", "vertAlign"]
+    assert [c.tag.split("}")[1] for c in run.find(W + "rPr")] == ["i", "iCs", "vertAlign"]
     assert run.find(f"{W}rPr/{W}vertAlign").get(W + "val") == "superscript" and run.find(f"{W}rPr/{W}rStyle") is None
-    # a direct value beats the style: the style says bold, the run says "not bold"
-    run = el('<w:r><w:rPr><w:rStyle w:val="sup"/><w:b w:val="0"/></w:rPr><w:t>2</w:t></w:r>')
+    # a direct value beats the style: the style says italic, the run says "not italic"
+    run = el('<w:r><w:rPr><w:rStyle w:val="sup"/><w:i w:val="0"/></w:rPr><w:t>2</w:t></w:r>')
     clean_run(run, styles)
-    assert run.find(f"{W}rPr/{W}b").get(W + "val") == "0"
+    assert run.find(f"{W}rPr/{W}i") is None
 
 
 def test_a_list_that_the_paragraph_style_numbers_is_written_back_as_a_direct_list_reference():
@@ -208,3 +222,88 @@ def test_list_levels_keep_the_link_to_a_style_that_survives_and_lose_links_to_de
     links = [[c.get(W + "val") for c in level.findall(W + "pStyle")] for level in levels]
     assert links == [["MyBody"], [], []]
     assert not [r for r in numbering.iter(W + "rFonts") if r.get(W + "asciiTheme")]
+
+
+# ----- the template decides the format: bold and underline go everywhere, italic only when partial --------
+
+def _para(*runs: str):
+    return el(f"<w:p>{''.join(runs)}</w:p>")
+
+
+def _r(text: str, rpr: str = "") -> str:
+    return f"<w:r><w:rPr>{rpr}</w:rPr><w:t>{text}</w:t></w:r>"
+
+
+def _flags(p) -> list[list[str]]:
+    return [children(r.find(W + "rPr")) if r.find(W + "rPr") is not None else [] for r in p.findall(W + "r")]
+
+
+def test_bold_is_cleared_in_every_kind_of_paragraph():
+    for style in ("Heading1", "TableCaption", "ThesisBody", "TableText", "Reference1"):
+        p = _para(_r("7 ", "<w:b/><w:bCs/>"), _r("讨论", '<w:b w:val="0"/>'))
+        clean_paragraph(p, style, style_map())
+        assert _flags(p) == [[], []], style
+
+
+def test_underline_is_cleared_in_body_text():
+    p = _para(_r("下划线", '<w:u w:val="single"/>'), _r("双线", '<w:u w:val="double"/>'))
+    clean_paragraph(p, "ThesisBody", style_map())
+    assert _flags(p) == [[], []]
+
+
+def test_a_bold_from_a_character_style_is_cleared_and_the_strong_style_is_not_kept():
+    styles = style_map()
+    styles.effects["sb"] = {"b": True, "i": None, "u": None, "vert": None}
+    styles.names["sb"], styles.ids["sb"] = "my bold", "sb"
+    styles.names["st"], styles.ids["st"] = "strong", "st"
+    styles.final_ids.add("st")
+    styles.effects["st"] = {"b": True, "i": None, "u": None, "vert": None}
+    p = _para(_r("乙", '<w:rStyle w:val="sb"/>'), _r("甲", '<w:rStyle w:val="st"/>'), _r("丙"))
+    clean_paragraph(p, "ThesisBody", styles)
+    assert _flags(p) == [[], [], []]
+
+
+def test_italic_on_part_of_the_text_stays_in_body_text_headings_and_captions():
+    for style in ("ThesisBody", "Heading2", "FigureCaption"):
+        p = _para(_r("图2-1 ", "<w:b/>"), _r("σ", "<w:i/><w:iCs/>"), _r(" 随 "), _r("t", "<w:i/>"), _r(" 的变化"))
+        clean_paragraph(p, style, style_map())
+        assert _flags(p) == [[], ["i", "iCs"], [], ["i", "iCs"], []], style
+
+
+def test_italic_on_all_the_text_is_cleared_in_every_kind_of_paragraph():
+    for style in ("ThesisBody", "Heading2", "TableCaption", "TableText"):
+        p = _para(_r("表5-2 ", "<w:b/><w:i/><w:iCs/>"), _r("示例表", "<w:i/>"))
+        clean_paragraph(p, style, style_map())
+        assert _flags(p) == [[], []], style
+
+
+def test_italic_all_through_counts_character_styles_and_ignores_blank_and_textless_runs():
+    styles = style_map()
+    styles.effects["it"] = {"b": None, "i": True, "u": None, "vert": None}
+    styles.names["it"], styles.ids["it"] = "my italic", "it"
+    assert italic_all_through(_para(_r("甲", '<w:rStyle w:val="it"/>'), _r("乙", "<w:i/>")), styles)
+    assert not italic_all_through(_para(_r("甲", '<w:rStyle w:val="it"/>'), _r("乙")), styles)
+    assert italic_all_through(_para(_r("甲", "<w:i/>"), _r("  "), '<w:r><w:tab/></w:r>', _r("乙", "<w:i/>")), styles)
+    assert not italic_all_through(_para(_r("甲", "<w:i/>"), _r("乙", '<w:i w:val="0"/>')), styles)
+    assert not italic_all_through(_para(_r("  ", "<w:i/>")), styles)  # no visible text at all
+
+
+def test_a_fully_italic_paragraph_clears_the_italic_that_a_character_style_brought():
+    styles = style_map()
+    styles.effects["it"] = {"b": None, "i": True, "u": None, "vert": None}
+    styles.names["it"], styles.ids["it"] = "my italic", "it"
+    p = _para(_r("甲", '<w:rStyle w:val="it"/>'), _r("乙", "<w:i/>"))
+    clean_paragraph(p, "Heading1", styles)
+    assert _flags(p) == [[], []]
+    q = _para(_r("甲", '<w:rStyle w:val="it"/>'), _r("乙"))
+    clean_paragraph(q, "Heading1", styles)
+    assert _flags(q) == [["i", "iCs"], []]
+
+
+def test_subscript_and_superscript_stay_even_in_a_fully_italic_paragraph():
+    heading = _para(_r("CO", "<w:b/>"), _r("2", "<w:b/><w:vertAlign w:val=\"subscript\"/>"), _r(" 的吸附", "<w:b/>"))
+    clean_paragraph(heading, "Heading2", style_map())
+    assert _flags(heading) == [[], ["vertAlign"], []]
+    caption = _para(_r("表1 m", "<w:i/>"), _r("2", '<w:i/><w:vertAlign w:val="superscript"/>'))
+    clean_paragraph(caption, "TableCaption", style_map())
+    assert _flags(caption) == [[], ["vertAlign"]]

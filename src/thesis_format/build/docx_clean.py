@@ -2,9 +2,10 @@
 
 Paragraph: only the style reference (and, for lists, the numbering reference) survives. A list that
 the *paragraph style* numbers is written back as a direct ``numPr``, because the style goes away.
-Run: only bold, italic, underline, super/subscript, hidden text and a few character styles survive.
-What a dropped character style said about bold, italic, underline and super/subscript is written
-as direct formatting first, and an explicit "not bold" stays: these are meaning, not decoration.
+Run: the format is the template's. Only super/subscript, partial italic (a whole italic paragraph is a
+leftover of the draft's look), hidden text, a symbol font and the footnote and hyperlink styles survive;
+bold, underline, strikethrough, highlight, fonts, sizes, colours and other character styles go.
+What a dropped character style said about italic and super/subscript is written as direct formatting first.
 Styles: the generated style sheet replaces the old one; styles of the draft that the profile does
 not define are kept (without theme fonts) but no paragraph refers to them any more.
 """
@@ -32,7 +33,7 @@ _SEMANTIC_RUN_STYLES: dict[str, Optional[str]] = {
 _NOTE_MARKS = (W + "footnoteReference", W + "endnoteReference", W + "footnoteRef", W + "endnoteRef")
 _THEME_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
 _FONT_ATTRS = ("ascii", "hAnsi", "eastAsia", "cs", "hint")
-STRIKE_NOTICE = "文字有删除线，已保留（删除线带语义，属于内容），请核对是不是要表达「删除」的意思"
+STRIKE_NOTICE = "文字有删除线，已清掉（格式以学校模板为准），请核对这段文字原本是不是要表示「删除」，是的话请直接删掉它"
 HIGHLIGHT_NOTICE = "文字有荧光笔标记，已清除，请核对原来的标记有没有表达什么"
 
 
@@ -177,12 +178,38 @@ def fix_numbering(doc: Document, styles: StyleMap) -> None:
 
 # ----- run and paragraph properties ----------------------------------------------------------------
 
-def clean_run(run: etree._Element, styles: StyleMap) -> None:
-    """Keep bold, italic, strikethrough, underline, super/subscript, hidden text, the font of a symbol and
-    meaningful character styles. Strikethrough and highlight leave an event: the first is kept, the second dropped.
+def _run_italic(run: etree._Element, styles: StyleMap) -> bool:
+    """Whether the run shows italic: its own ``i``, or else what its character style says."""
+    old = run.find(W + "rPr")
+    if old is None:
+        return False
+    direct = old.find(W + "i")
+    if direct is not None:
+        return is_on(direct)
+    rstyle = old.find(W + "rStyle")
+    return bool(rstyle is not None and styles.effects.get(rstyle.get(W + "val", ""), {}).get("i"))
 
-    What the run's own character style said is written as direct formatting when that style is dropped;
-    an explicit "not bold" (``b=0``) stays; a direct value beats the style's.
+
+def italic_all_through(p: etree._Element, styles: StyleMap) -> bool:
+    """Whether the whole text of the paragraph is italic.
+
+    True when every run that has visible text (a run of white space or without text does not count) is italic,
+    directly or through its character style. That is what a draft looks like that was set in italic, a leftover
+    of its look. Italic on only part of the text marks something (a quantity symbol, which the standard sets
+    in italic), and it stays.
+    """
+    texts = [r for r in runs_of(p) if "".join(t.text or "" for t in r.iter(W + "t")).strip()]
+    return bool(texts) and all(_run_italic(r, styles) for r in texts)
+
+
+def clean_run(run: etree._Element, styles: StyleMap, *, drop_italic: bool = False) -> None:
+    """The format is the template's, not the draft's: what the run keeps is meaning, not look.
+
+    Kept: super/subscript, italic (unless ``drop_italic``: the whole paragraph is italic), hidden text, the font of
+    a symbol (without it a Symbol or Wingdings sign shows as a box), the footnote mark and the hyperlink style.
+    Dropped: bold, underline, strikethrough, highlight, fonts, sizes, colours, spacing and every other character
+    style (the ones that said bold, italic or super/subscript are written as direct formatting for these three, and
+    only italic and super/subscript stay). Strikethrough and highlight leave an event for the builder to warn about.
     """
     old = run.find(W + "rPr")
     new = el("rPr")
@@ -192,6 +219,8 @@ def clean_run(run: etree._Element, styles: StyleMap) -> None:
         rstyle = old.find(W + "rStyle")
         original = rstyle.get(W + "val", "") if rstyle is not None else ""
         mapped = styles.run_style(original) if rstyle is not None else None
+        if styles.names.get(original) in ("strong", "emphasis"):
+            mapped = None
         effects = {} if mapped else styles.effects.get(original, {})
         if mapped:
             new.append(el("rStyle", val=mapped))
@@ -202,33 +231,19 @@ def clean_run(run: etree._Element, styles: StyleMap) -> None:
                 if fonts.get(W + attr) is not None:
                     kept.set(W + attr, fonts.get(W + attr))
             new.append(kept)
-        for tag, key in (("b", "b"), ("i", "i")):
-            direct = old.find(W + tag)
-            if direct is not None:
-                new.append(copy.deepcopy(direct))
-                complex_script = old.find(W + tag + "Cs")
-                if complex_script is not None:
-                    new.append(copy.deepcopy(complex_script))
-            elif effects.get(key):
-                new.append(el(tag))
-                new.append(el(tag + "Cs"))
+        if not drop_italic:
+            direct = old.find(W + "i")
+            if direct is not None and is_on(direct) or direct is None and effects.get("i"):
+                new.append(el("i"))
+                new.append(el("iCs"))
         for tag in ("strike", "dstrike"):
-            mark = old.find(W + tag)
-            if is_on(mark):
-                new.append(copy.deepcopy(mark))
+            if is_on(old.find(W + tag)):
                 styles.events.append(("strike", STRIKE_NOTICE))
         highlight = old.find(W + "highlight")
         if highlight is not None and highlight.get(W + "val", "") != "none":
             styles.events.append(("highlight", HIGHLIGHT_NOTICE))
-        vanish = old.find(W + "vanish")
-        if is_on(vanish):
-            new.append(copy.deepcopy(vanish))
-        underline = old.find(W + "u")
-        if underline is not None:
-            if underline.get(W + "val", "single") != "none":
-                new.append(copy.deepcopy(underline))
-        elif effects.get("u") is not None:
-            new.append(copy.deepcopy(effects["u"]))
+        if is_on(old.find(W + "vanish")):
+            new.append(copy.deepcopy(old.find(W + "vanish")))
         align = old.find(W + "vertAlign")
         vert = align.get(W + "val") if align is not None else effects.get("vert")
         if vert in ("superscript", "subscript"):
@@ -256,7 +271,8 @@ def clean_paragraph(p: etree._Element, style_id: str, styles: StyleMap, *, keep_
 
     The list reference is the paragraph's own ``numPr`` or, when the draft's paragraph style
     numbers the paragraph, that style's ``numPr`` (the style is replaced, the list must stay).
-    Runs inside text boxes are not touched (``runs_of`` leaves them out).
+    Runs inside text boxes are not touched (``runs_of`` leaves them out). Italic is cleared on every run of a
+    paragraph that is italic all through (:func:`italic_all_through`).
     """
     old = p.find(W + "pPr")
     new = el("pPr", el("pStyle", val=style_id))
@@ -271,8 +287,9 @@ def clean_paragraph(p: etree._Element, style_id: str, styles: StyleMap, *, keep_
         p.remove(old)
     p.insert(0, new)
     remove_page_breaks(p)
+    drop_italic = italic_all_through(p, styles)
     for run in runs_of(p):
-        clean_run(run, styles)
+        clean_run(run, styles, drop_italic=drop_italic)
 
 
 def clean_note_part(root: etree._Element, styles: StyleMap) -> None:

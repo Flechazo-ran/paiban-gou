@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from docx import Document
-from docx_samples import append_xml, para, run
+from docx_samples import _small_table, append_xml, para, run
 
 from thesis_format.analyze.docx_reader import W, para_text
 
@@ -62,12 +62,12 @@ def test_a_run_in_a_symbol_font_keeps_its_font_so_the_private_use_character_is_n
     assert other.find(f"{W}rPr/{W}rFonts") is None
 
 
-def test_strikethrough_is_kept_with_a_warning_that_names_the_block(run_source, tmp_path):
+def test_strikethrough_is_cleared_with_a_warning_that_names_the_block(run_source, tmp_path):
     result = build_tiny(run_source, tmp_path, H1,
                         plain("正文"), para([run("保留", messy=False) + rpr_run("<w:strike/><w:color w:val='FF0000'/>", "划掉")
                                             + rpr_run("<w:dstrike/>", "双划")], messy=False))
     props = out_run_props(result, "划掉") + out_run_props(result, "双划")
-    assert props == [["strike"], ["dstrike"]]
+    assert props == [[], []]
     found = [m for m in messages(result) if "删除线" in m]
     assert len(found) == 1 and "第 3 个块" in found[0]
 
@@ -474,3 +474,17 @@ def test_the_dead_helpers_are_gone():
     from thesis_format.build import docx_package, from_docx
 
     assert not hasattr(docx_package, "_owner_of") and not hasattr(from_docx, "_FRONT_ROLES")
+
+
+# ----- the template decides the format: headings and captions carry no bold or italic of the draft -------------
+
+def test_bold_italic_headings_and_captions_come_out_plain_and_body_bold_goes_too(run_source, tmp_path):
+    bold, both = "<w:b/><w:bCs/>", "<w:b/><w:bCs/><w:i/><w:iCs/>"
+    blocks = [H1,
+              para([rpr_run(bold, "7 "), rpr_run(bold, "讨论")], style="Heading1", messy=False),
+              plain("正文里有"), para([rpr_run(bold, "加粗"), rpr_run('<w:u w:val="single"/>', "下划线")], messy=False),
+              para([rpr_run(both, "表5-2 示例表")], messy=False),
+              _small_table(["a", "b"], ["1", "2"])]
+    result = build_tiny(run_source, tmp_path, *blocks, edits={})
+    for needle in ("讨论", "加粗", "下划线", "示例表"):
+        assert all(not props for props in out_run_props(result, needle)), needle
