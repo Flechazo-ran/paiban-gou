@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -34,6 +35,7 @@ _REF_LABEL_RE = re.compile(r"^\[(\d+)\]\s*")
 _PLACEHOLDER = "THESISEQ{}END"
 _PLACEHOLDER_RE = re.compile(r"THESISEQ(\d+)END")
 _FOOTNOTE_LEFTOVER_RE = re.compile(r"\[\^[^\]]+\]")
+_IMAGE_LEFTOVER_RE = re.compile(r"!\[[^\]]*\]\(")
 
 
 @dataclass
@@ -244,10 +246,16 @@ class _Walker:
     def _check_inline(self, inline: Token, line: int, *, heading: bool = False,
                       allow_image: bool = False) -> list[Token]:
         children = inline.children or []
+        child_line = line  # the physical line of the child: soft and hard breaks start a new one
         for child in children:
+            if child.type in ("softbreak", "hardbreak"):
+                child_line += 1
             # only plain text: "$a[1]$" (formula) and "`arr[1]`" (code) are not citations
             if heading and child.type == "text" and CITATION_RE.search(child.content):
                 raise MarkdownError(line, "各级标题里不能有引用标注")
+            if child.type == "text" and _IMAGE_LEFTOVER_RE.search(child.content):
+                raise MarkdownError(child_line, "这里的 ![…](…) 没有被识别成图片：路径含空格请用 <路径> 包起来，"
+                                                "例如 ![图题](<图 片/a.png>){#fig:标识}")
             if child.type == "text" and _FOOTNOTE_LEFTOVER_RE.search(child.content):
                 raise MarkdownError(line, f"脚注标记 {child.content.strip()} 没有对应的脚注定义")
             if child.type == "image" and not allow_image:
@@ -396,7 +404,8 @@ class _Walker:
         alt = img.content.strip()
         if not alt:
             raise MarkdownError(line, "图缺少图题，写在 ![ ] 里面")
-        src = str(img.attrGet("src") or "")
+        # markdown-it percent-encodes the path ("中文.png" -> "%E4%B8%AD..."); undo it for the file system
+        src = urllib.parse.unquote(str(img.attrGet("src") or ""))
         if re.match(r"^[a-z]+://", src):
             raise MarkdownError(line, "图片路径必须是本地文件，相对于 Markdown 文件所在目录")
         path = (self.base_dir / src).resolve()
@@ -450,9 +459,10 @@ class _Walker:
             tok = tokens[j]
             if tok.type == "tr_open":
                 rows.append([])
+                row_line = self._line(tok)
             elif tok.type in ("th_open", "td_open"):
                 inline = tokens[j + 1]
-                self._check_inline(inline, line)
+                self._check_inline(inline, row_line)
                 rows[-1].append(MdCell(inline.children or [], inline.content.strip()))
             j += 1
         caption = self.pending_caption

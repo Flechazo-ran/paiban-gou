@@ -341,3 +341,44 @@ def test_edited_list_items_are_renumbered(tmp_path):
             block.role = "list_item"
     kept = apply_structure(parse_markdown(path), structure)
     assert [(b.text, b.number) for b in kept if b.role == "list_item"] == [("甲段", 1), ("乙段", 2), ("丙段", 1)]
+
+
+# ----- figure paths (percent-encoding, spaces) ---------------------------------------
+
+@pytest.mark.parametrize("name,written", [
+    ("中文.png", "中文.png"),
+    ("中 文.png", "<中 文.png>"),
+    ("图 片/a b.png", "<图 片/a b.png>"),
+])
+def test_figure_path_with_chinese_or_spaces_is_found(tmp_path, write_png, name, written):
+    target = tmp_path / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_png(target, 8, 8)
+    parsed = parse_markdown(write(tmp_path, f"# 引言\n\n![图题]({written}){{#fig:a}}\n"))
+    fig = next(b for b in parsed.blocks if b.role == "figure")
+    assert fig.src == target.resolve()
+
+
+def test_missing_figure_error_shows_the_decoded_path(tmp_path):
+    with pytest.raises(MarkdownError, match="找不到图片 中文.png") as exc:
+        parse_markdown(write(tmp_path, "# 引言\n\n![图题](中文.png)\n"))
+    assert exc.value.line == 10
+
+
+def test_unbracketed_path_with_spaces_is_an_error_not_body_text(tmp_path, write_png):
+    (tmp_path / "图 片").mkdir()
+    write_png(tmp_path / "图 片" / "a.png", 8, 8)
+    with pytest.raises(MarkdownError, match="路径含空格请用 <路径> 包起来") as exc:
+        parse_markdown(write(tmp_path, "# 引言\n\n![图题](图 片/a.png){#fig:a}\n"))
+    assert exc.value.line == 10
+
+
+@pytest.mark.parametrize("body,line", [
+    ("# 引言\n\n前一行\n文字 ![图题](图 片/a.png) 文字\n", 11),
+    ("# 引言\n\nTable: 表 {#tbl:t}\n\n| a | b |\n|---|---|\n| ![图](图 片/a.png) | 2 |\n", 14),
+    ("# 引言\n\n- 项 ![图](图 片/a.png)\n", 10),
+])
+def test_residual_image_syntax_is_reported_with_its_line(tmp_path, body, line):
+    with pytest.raises(MarkdownError, match="路径含空格") as exc:
+        parse_markdown(write(tmp_path, body))
+    assert exc.value.line == line
