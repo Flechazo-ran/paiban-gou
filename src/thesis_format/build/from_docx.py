@@ -31,6 +31,7 @@ from thesis_format.analyze.docx_reader import BLOCK_TAGS, BODY_MARKER_TAGS, M, W
 from thesis_format.build import docx_blocks as blocks_
 from thesis_format.build.docx_citations import has_citation, superscript_citations
 from thesis_format.build.docx_clean import StyleMap, clean_note_part, clean_paragraph, fix_numbering, replace_styles
+from thesis_format.build.docx_renumber import RenumberReport, renumber
 from thesis_format.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from thesis_format.build.from_markdown import BuildResult
 from thesis_format.build.selfcheck import selfcheck
@@ -55,6 +56,7 @@ _HEADING_ROLES = ("heading_1", "heading_2", "heading_3", "conclusion", "referenc
 @dataclass
 class DocxBuildResult(BuildResult):
     written: bool = True  # False when a check failed and the output file was not touched
+    renumber: RenumberReport | None = None  # what was numbered again (figures, tables, formulas, references)
 
 
 @dataclass
@@ -306,8 +308,7 @@ class _Builder:
         if pat.LEFTOVER_NUMBER_RE.match(rest):
             self.warn("heading", item, f"标题「{rest}」开头还有像手打编号的字样，程序没能删掉它，请手动改")
         if number and not _same_number(number, label):
-            self.warn("heading", item, f"初稿写的编号是「{number}」，按顺序重新编号成「{label}」。"
-                      "图、表、公式的编号和正文里的引用不会跟着改，请核对是否对得上")
+            self.warn("heading", item, f"初稿写的编号是「{number}」，按顺序重新编号成「{label}」")
         self.put(item.element, item)
 
     def chapter(self, unit: _Unit) -> None:
@@ -436,11 +437,9 @@ class _Builder:
                 return
 
     def check_caption(self, item: Item) -> None:
-        text = para_text(item.element).strip()
-        if not pat.SCHOOL_CAPTION_RE.match(text):
-            self.warn("caption", item, "编号格式与学校要求的图1-1不同，请手动统一")
         if field_kinds(item.element) & {"SEQ", "STYLEREF"}:
-            self.warn("caption", item, "题注由 Word 题注域生成，更新域后编号可能变化，请更新后核对")
+            self.warn("caption", item, "题注由 Word 题注域（SEQ）生成，更新域后 Word 会按 SEQ 重新算编号，自动改的文字会被覆盖，"
+                      "所以这个题注的编号没有改，请在 Word 里更新域，再核对编号和正文里的引用")
 
     def equation(self, item: Item) -> etree._Element:
         """Format a formula block. Returns the element that goes into the body (the table of a wide formula, or the paragraph)."""
@@ -717,6 +716,9 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
                          + "。只处理部分章节的草稿，请加 --partial；否则请检查有没有识别漏，或者补上")
     warnings += [BuildWarning("part", "初稿里缺少" + message + ("，已跳过" if skipped else "")) for message, skipped in missing]
 
+    report = renumber(doc, units, profile)  # captions, formula numbers and the references to them, in the copy
+    warnings += report.warnings
+
     # take the body apart: the blocks are put back, formatted, in the order of the profile
     body = doc.element.body
     for child in list(body):
@@ -763,4 +765,4 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     settings_part = next(rel.target_part for rel in doc.part.rels.values() if rel.reltype == RT.SETTINGS)
     drop_unreferenced_relationships(settings_part, settings_part.element)
     problems, written = _save_checked(doc, output, profile, plans, lists)
-    return DocxBuildResult(output, builder.warnings, plans, problems, lists, written)
+    return DocxBuildResult(output, builder.warnings, plans, problems, lists, written, report)

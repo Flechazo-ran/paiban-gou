@@ -218,6 +218,30 @@ def style_range(p: etree._Element, index: int, lo: int, hi: int, apply: Callable
     return changed
 
 
+def replace_range(p: etree._Element, index: int, lo: int, hi: int, new: str) -> None:
+    """Write ``new`` in place of the characters ``lo <= i < hi`` of segment ``index``.
+
+    The first text node that holds any of those characters takes ``new`` (so the format of the first run
+    stays), the other nodes lose their part of the range. No node moves: a bookmark, a comment range,
+    a hyperlink or a field boundary around the text stays where it is. A run left without content goes.
+    """
+    pos, first, emptied = 0, True, []
+    for t in segments(p)[index]:
+        text = t.text or ""
+        start, end = pos, pos + len(text)
+        pos = end
+        if end <= lo or start >= hi:
+            continue
+        keep_before, keep_after = text[: max(0, lo - start)], text[min(len(text), hi - start):]
+        set_text(t, keep_before + (new if first else "") + keep_after)
+        first = False
+        if not (t.text or ""):
+            emptied.append(t.getparent())
+    for run in emptied:
+        if run.getparent() is not None and not _has_content(run):
+            run.getparent().remove(run)
+
+
 def is_bold_off(node: etree._Element) -> bool:
     return not is_on(node)
 

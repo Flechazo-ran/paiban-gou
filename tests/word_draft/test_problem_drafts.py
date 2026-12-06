@@ -63,11 +63,14 @@ def test_tracked_changes_stop_analyze_and_also_build(run_draft, make_draft, tmp_
         build_from_docx(structure, load_profile("bigc"), tmp_path / "r_out.docx")
 
 
-def test_duplicate_figure_numbers_are_kept_as_written_for_check_to_report(run_draft):
+def test_duplicate_figure_numbers_are_numbered_again_and_the_shared_label_is_warned(run_draft):
     run = run_draft("duplicate_figure")
-    assert diagnostics(run.result) == [COMMENT, table_header(34), formula_object(38)]
+    assert diagnostics(run.result) == [
+        COMMENT,
+        ("renumber", "第 30、32 个块", "「图1-1」被两个以上的题注使用（第 30、32 个块），正文里没有找到对它的引用，请手动核对每处引用指哪一个"),
+        table_header(34), formula_object(38)]
     assert run.result.problems == []
-    assert paragraphs(run.output, "FigureCaption") == ["图1-1 整体技术路线[4]", "图1-1 第二张图"]
+    assert paragraphs(run.output, "FigureCaption") == ["图1-1 整体技术路线[4]", "图1-2 第二张图"]
     assert paragraphs(run.output, "TableCaption") == ["表1-1 实验统计"]
 
 
@@ -135,7 +138,7 @@ def test_a_chapter_number_that_differs_from_the_order_is_renumbered_with_a_warni
     run = run_draft("chapter_number_mismatch")
     assert diagnostics(run.result) == [
         COMMENT, table_header(32),
-        ("heading", "第 37 个块", "初稿写的编号是「第三章」，按顺序重新编号成「第2章」。图、表、公式的编号和正文里的引用不会跟着改，请核对是否对得上"),
+        ("heading", "第 37 个块", "初稿写的编号是「第三章」，按顺序重新编号成「第2章」"),
         formula_object(36)]
     assert "第2章  方法设计" in paragraphs(run.output, "Heading1")
 

@@ -123,8 +123,7 @@ from docx_samples import _small_table  # noqa: E402
 from thesis_format.analyze.docx_analyzer import analyze_docx  # noqa: E402
 
 TABLE = _small_table(["类别", "数量"], ["划痕", "3"])
-SYMBOL_NOTE = "编号格式与学校要求的图1-1不同，请手动统一"
-FIELD_NOTE = "题注由 Word 题注域生成，更新域后编号可能变化，请更新后核对"
+FIELD_NOTE = "更新域后 Word 会按 SEQ 重新算编号，自动改的文字会被覆盖"
 
 
 def analyzed(tmp_path, *blocks_xml):
@@ -166,12 +165,11 @@ def test_a_sentence_that_starts_like_a_loose_caption_next_to_a_table_is_not_a_ca
     assert blocks[2].role == "body"
 
 
-@pytest.mark.parametrize("text, noted", [("表1 实验统计", True), ("表1-1 实验统计", False), ("表 1-1 实验统计", True),
-                                          ("表1.1 实验统计", True), ("表A-1 实验统计", False)])
-def test_a_caption_number_that_is_not_in_the_form_of_the_school_is_reported_and_not_rewritten(run_source, tmp_path, text, noted):
+@pytest.mark.parametrize("text", ["表1 实验统计", "表1-1 实验统计", "表 1-1 实验统计", "表1.1 实验统计", "表A-1 实验统计"])
+def test_a_caption_number_in_any_form_becomes_the_number_of_the_school_without_the_old_warning(run_source, tmp_path, text):
     result = build_tiny(run_source, tmp_path, H1, plain(text), TABLE)
-    assert [m for m in messages(result) if SYMBOL_NOTE in m] != [] if noted else not [m for m in messages(result) if SYMBOL_NOTE in m]
-    assert text in [para_text(p) for p in out_paragraphs(result)]
+    assert not [m for m in messages(result) if "编号格式与学校要求" in m]
+    assert "表1-1 实验统计" in [para_text(p) for p in out_paragraphs(result)]
 
 
 @pytest.mark.parametrize("caption", [
