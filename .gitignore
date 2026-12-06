@@ -12,3 +12,6 @@ examples/bigc-sample/out/
 # Office/WPS lock files
 .~*
 ~$*
+# user drafts and trial outputs (never commit)
+/*.docx
+/trial/
