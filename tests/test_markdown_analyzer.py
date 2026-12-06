@@ -382,3 +382,34 @@ def test_residual_image_syntax_is_reported_with_its_line(tmp_path, body, line):
     with pytest.raises(MarkdownError, match="路径含空格") as exc:
         parse_markdown(write(tmp_path, body))
     assert exc.value.line == line
+
+
+# ----- "$" is a formula delimiter only without inner spaces -----------------------------
+
+def test_dollar_amounts_are_not_formulas(tmp_path):
+    parsed = parse_markdown(write(tmp_path, "# 引言\n\n成本从 $5 涨到 $10，约 $ x $ 元。\n"))
+    body = next(b for b in parsed.blocks if b.role == "body")
+    assert not [t for t in body.tokens if t.type == "math_inline"]
+    assert "".join(t.content for t in body.tokens if t.type == "text") == "成本从 $5 涨到 $10，约 $ x $ 元。"
+
+
+def test_dollar_formula_without_inner_spaces_still_works(tmp_path):
+    parsed = parse_markdown(write(tmp_path, "# 引言\n\n令 $x_1$ 与 $\\alpha$ 为变量。\n"))
+    body = next(b for b in parsed.blocks if b.role == "body")
+    assert [t.content for t in body.tokens if t.type == "math_inline"] == ["x_1", "\\alpha"]
+
+
+# ----- file encoding ---------------------------------------------------------------------
+
+def test_utf8_bom_is_accepted(tmp_path):
+    path = write(tmp_path, "# 引言\n\n正文。\n")
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    parsed = parse_markdown(path)
+    assert any(b.role == "heading_1" for b in parsed.blocks)
+
+
+def test_non_utf8_file_gives_a_chinese_error(tmp_path):
+    path = tmp_path / "t.md"
+    path.write_bytes(("---\nabstract: 摘要\n---\n\n# 引言\n").encode("gbk"))
+    with pytest.raises(MarkdownError, match="文件不是 UTF-8 编码，请另存为 UTF-8"):
+        parse_markdown(path)

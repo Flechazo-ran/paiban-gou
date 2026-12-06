@@ -414,3 +414,27 @@ def test_a_heading_with_a_formula_is_built(md_file, build_md):
     docx, result = build_md(md_file("# 引言\n\n## 数组 $a[1]$ 的用法\n\n正文。\n"))
     heading = next(p for p in Document(str(docx)).paragraphs if p.style.style_id == "Heading2")
     assert heading.text.startswith("1.1  数组") and len(heading._p.xpath("m:oMath")) == 1
+
+
+# ----- header text is the rendered plain text ------------------------------------------
+
+def test_header_uses_rendered_text_not_markdown_source(md_file, build_md):
+    path = md_file("# 基于 **深度** 的 *F* 与 `code` 及 $F_1$\n\n正文。\n")
+    _, result = build_md(path)
+    chapter = next(p for p in result.plans if p.header_right.startswith("基于"))
+    assert chapter.header_right == "基于 深度 的 F 与 code 及 F_1"
+
+
+def test_header_length_warning_counts_rendered_text(md_file, build_md):
+    markup = "**" + "甲" * 20 + "**"  # 24 source characters, 20 rendered
+    _, result = build_md(md_file(f"# {markup}\n\n正文。\n"))
+    assert not [w for w in result.warnings if "页眉" in str(w)]
+    long = "乙" * 26
+    _, result = build_md(md_file(f"# **{long}**\n\n正文。\n"))
+    warning = next(w for w in result.warnings if "页眉" in str(w))
+    assert long in str(warning) and "**" not in str(warning)
+
+
+def test_appendix_header_uses_rendered_title(md_file, build_md):
+    _, result = build_md(md_file("# 引言\n\n正文。\n\n# 附录A **原始** 数据\n\n内容。\n"))
+    assert "原始 数据" in [p.header_right for p in result.plans]

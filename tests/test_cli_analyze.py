@@ -59,3 +59,18 @@ def test_analyze_refuses_to_overwrite_its_input(md_file, capsys):
     assert main(["analyze", str(path), "-o", str(path)]) == 1
     assert "覆盖原文件" in capsys.readouterr().err
     assert path.read_bytes() == before
+
+
+def test_cli_reports_a_non_utf8_file_without_a_traceback(tmp_path, capsys):
+    path = tmp_path / "t.md"
+    path.write_bytes("---\nabstract: 摘要\n---\n\n# 引言\n".encode("gbk"))
+    assert main(["analyze", str(path), "-o", str(tmp_path / "s.json")]) == 1
+    err = capsys.readouterr().err
+    assert "文件不是 UTF-8 编码，请另存为 UTF-8" in err and "Traceback" not in err
+    assert not (tmp_path / "s.json").exists()
+
+
+def test_cli_accepts_a_utf8_bom_file(md_file, tmp_path):
+    path = md_file("# 引言\n\n正文。\n")
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert main(["analyze", str(path), "-o", str(tmp_path / "s.json")]) == 0

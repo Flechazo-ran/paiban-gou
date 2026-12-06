@@ -11,7 +11,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from thesis_format.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from thesis_format.build.inline import InlineContext, render_inline
+from thesis_format.build.inline import InlineContext, plain_text, render_inline
 from thesis_format.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from thesis_format.build.selfcheck import selfcheck
 from thesis_format.errors import BuildError, refuse_overwrite
@@ -273,7 +273,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
             parts.append(_Part("front", header, lambda u=by_key["symbols"][0]: builder.symbols(u)))
 
     for u in by_key.get("chapter", []):
-        header = profile.part_header("conclusion") if u.lead.role == "conclusion" else u.lead.text
+        header = profile.part_header("conclusion") if u.lead.role == "conclusion" else plain_text(u.lead.tokens)
         parts.append(_Part("body", header, lambda u=u: builder.chapter(u)))
 
     for key in profile.back_order:
@@ -282,7 +282,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
                 parts.append(_Part("body", profile.part_header("references"), lambda u=u: builder.references(u)))
         elif key == "appendix":
             for u in by_key.get("appendix", []):
-                _, title = split_appendix(u.lead.text)
+                _, title = split_appendix(plain_text(u.lead.tokens))
                 header = title or builder.numbered.labels[u.lead.index]
                 parts.append(_Part("body", header, lambda u=u: builder.appendix(u)))
         elif key == "acknowledgement":

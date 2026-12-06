@@ -80,6 +80,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return {"analyze": _analyze, "build": _build}[args.command](args)
-    except (MarkdownError, StructureError, ProfileError, BuildError, OSError) as exc:
+    except (MarkdownError, StructureError, ProfileError, BuildError, OSError, UnicodeDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1

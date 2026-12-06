@@ -81,7 +81,7 @@ def make_parser() -> MarkdownIt:
         .enable("table")
         .use(front_matter_plugin)
         .use(footnote_plugin)
-        .use(dollarmath_plugin, allow_space=True, double_inline=False)
+        .use(dollarmath_plugin, allow_space=False, double_inline=False)
         .use(attrs_plugin, spans=False, allowed=["id"])
     )
 
@@ -577,7 +577,10 @@ class _Walker:
 # ----- whole document --------------------------------------------------------------
 
 def parse_markdown(path: Path) -> ParsedMarkdown:
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    try:
+        text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")  # -sig: tolerate a BOM
+    except UnicodeDecodeError as exc:
+        raise MarkdownError(None, f"文件不是 UTF-8 编码，请另存为 UTF-8（{path.name}）") from exc
     lines, equations = _extract_equations(text.split("\n"))
     parser = make_parser()
     tokens = parser.parse("\n".join(lines))

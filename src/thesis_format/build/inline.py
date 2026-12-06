@@ -103,3 +103,18 @@ def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, li
             p.append(ctx.collector.reference_run(ctx.collector.add(list(body))))
         else:
             raise MarkdownError(line, f"行内内容暂不支持：{kind}")
+
+
+def plain_text(tokens: list[Token]) -> str:
+    """The text a reader sees, without Markdown marks: no ``**``, ``*`` or backticks.
+
+    A formula keeps its LaTeX source (without the ``$``); a soft break becomes a space
+    only between Latin characters, like in :func:`render_inline`.
+    """
+    out = ""
+    for tok in tokens:
+        if tok.type in ("text", "code_inline", "math_inline"):
+            out += tok.content
+        elif tok.type == "softbreak" and out[-1:].isascii() and not out[-1:].isspace():
+            out += " "
+    return out.strip()
