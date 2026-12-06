@@ -432,3 +432,66 @@
   checks:
     - "string(/m:oMath/m:nary/m:e)='ai·bi×c⋯d'"
     - "count(/m:oMath/*)=1"
+
+# ---- 第三组：花括号配对、$、中文、\big 系列命令 ----
+- id: brace_unclosed
+  note: \text 的花括号没关，要报不支持，不能输出 {a
+  latex: '\text{a'
+  expect: unsupported
+  node: '{'
+
+- id: brace_stray_close
+  note: 多出来的右花括号要报不支持
+  latex: 'a}'
+  expect: unsupported
+  node: '}'
+
+- id: brace_escaped_literal
+  note: \{ 和 \} 是字面花括号，不参与配对，要正常转换
+  latex: '\{a\}'
+  expect: ok
+  checks:
+    - "string(/m:oMath)='{a}'"
+
+- id: dollar_refused
+  note: 输入里带 $ 要报不支持，调用方应该先去掉 $
+  latex: '$x$'
+  expect: unsupported
+  node: '$'
+
+- id: cjk_outside_text
+  note: \text 之外的中文，要输出成正体正文，不能是斜体的 Cambria Math
+  latex: '中文 x'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:r[m:rPr/m:nor])=2"
+    - "string(/m:oMath/m:r[m:rPr/m:nor][1])='中'"
+    - "string(/m:oMath/m:r[m:rPr/m:nor][2])='文'"
+    - "not(/m:oMath/m:r[m:rPr/m:nor]/w:rPr)"
+    - "boolean(/m:oMath/m:r[not(m:rPr/m:nor)][string(m:t)='x'])"
+
+- id: big_delimiter_bigl
+  note: \bigl \bigr 不能被静默丢掉，要报不支持，节点名是命令名
+  latex: '\bigl( x \bigr)'
+  expect: unsupported
+  node: '\bigl'
+
+- id: big_delimiter_Big
+  note: \Big 要报不支持
+  latex: '\Big| x'
+  expect: unsupported
+  node: '\Big'
+
+- id: big_delimiter_biggr
+  note: \biggr 要报不支持
+  latex: '( x \biggr)'
+  expect: unsupported
+  node: '\biggr'
+
+- id: bigcup_still_works
+  note: \bigcup 不是 \big 命令，要照常转成大算符
+  latex: '\bigcup_i A_i'
+  expect: ok
+  checks:
+    - "/m:oMath/m:nary/m:naryPr/m:chr/@m:val='⋃'"
+    - "string(/m:oMath/m:nary/m:e)='Ai'"

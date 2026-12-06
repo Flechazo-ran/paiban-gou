@@ -45,6 +45,13 @@ _UNSUPPORTED_SOURCE = re.compile(r"\\tag\b|\\operatorname\*")
 # latex2mathml loses the upright style of a single-letter \mathrm{d}.
 _SINGLE_MATHRM = re.compile(r"\\mathrm\{\s*([A-Za-z])\s*\}")
 
+# \big \Big \bigg \Bigg with an optional l, r or m. latex2mathml turns them into
+# a stretchy size hint that has no OMML counterpart, or drops them. \bigcup and
+# friends do not match: a letter after the command name means a different command.
+_BIG_DELIMITER = re.compile(r"\\(?:big|Big|bigg|Bigg)[lrm]?(?![A-Za-z])")
+# Han ideographs, CJK punctuation, full-width forms.
+_CJK = re.compile("[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef\U00020000-\U0002a6df]")
+
 # <mi mathvariant=...> to m:sty. Anything else (script, fraktur, ...) is refused.
 _VARIANT_STY = {"normal": "p", "bold": "b", "italic": "i", "bold-italic": "bi"}
 
@@ -59,8 +66,34 @@ _SPACES = {
 }
 
 
+def _check_braces_and_dollars(latex: str) -> None:
+    """Refuse unpaired { } and any unescaped $. `\\{`, `\\}` and `\\$` are literals."""
+    depth = 0
+    i = 0
+    while i < len(latex):
+        char = latex[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "$":
+            raise UnsupportedMath("$", latex, "strip the $ delimiters before converting")
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth < 0:
+                raise UnsupportedMath("}", latex, "unpaired closing brace")
+        i += 1
+    if depth:
+        raise UnsupportedMath("{", latex, "unpaired opening brace")
+
+
 def _preprocess(latex: str) -> str:
     """Reject or rewrite LaTeX that latex2mathml would mishandle."""
+    _check_braces_and_dollars(latex)
+    big = _BIG_DELIMITER.search(latex)
+    if big:
+        raise UnsupportedMath(big.group(0), latex, "sized delimiters are not supported")
     match = _UNSUPPORTED_SOURCE.search(latex)
     if match:
         raise UnsupportedMath(match.group(0), latex, "not supported")
@@ -182,6 +215,8 @@ class _Converter:
             self.fail(f"mi({text})", "unknown LaTeX command")
         if not text:
             return []
+        if _CJK.search(text):
+            return [run(text, nor=True)]  # Chinese outside \\text: upright body font
         variant = node.get("mathvariant")
         if variant is not None and variant not in _VARIANT_STY:
             self.fail(f"mi[mathvariant={variant}]")
