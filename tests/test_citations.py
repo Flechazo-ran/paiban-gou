@@ -38,3 +38,23 @@ def test_split_citations(text, expected):
 )
 def test_every_citation_is_a_superscript_even_after_the_word_wenxian(text, expected):
     assert split_citations(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("如[1]2020年的研究", [("如", False), ("[1]", True), ("2020年的研究", False)]),
+        ("共[1]3篇", [("共", False), ("[1]", True), ("3篇", False)]),
+        ("见[1]15-19", [("见", False), ("[1]15-19", True)]),
+        ("见[1]15，", [("见", False), ("[1]15", True), ("，", False)]),
+        ("见[1]15。", [("见", False), ("[1]15", True), ("。", False)]),
+        ("见[1]15", [("见", False), ("[1]15", True)]),
+        ("见[1]15页", [("见", False), ("[1]15", True), ("页", False)]),
+        ("见[1]15 页", [("见", False), ("[1]15", True), (" 页", False)]),
+        ("见[1]3个", [("见", False), ("[1]", True), ("3个", False)]),
+        ("见[1]3abc", [("见", False), ("[1]", True), ("3abc", False)]),
+        ("倒序[3-1]不是引用", [("倒序[3-1]不是引用", False)]),
+    ],
+)
+def test_page_number_after_citation_only_when_it_is_a_page(text, expected):
+    assert split_citations(text) == expected
