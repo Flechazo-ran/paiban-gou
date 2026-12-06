@@ -21,7 +21,7 @@
 
 ### 这份计划的代码验证过什么、没验证什么
 
-计划里的每一段代码都在 `mktemp -d` 建的临时目录里按任务顺序重放过：先按 P1 计划的文件搭出骨架（`pyproject.toml`、`cli.py`、冒烟测试取自 P1 计划，`math/` 下的三个文件取自 P1 重放目录里**真实的** `latex_to_omml.py` 和 `omml.py`），然后每个任务先只放测试、确认失败，再放实现、确认通过，再跑全量测试，再提交。重放时 213 个测试通过，另有 1 个可选的 schema 校验测试在没有 XSD 时跳过（其中 3 个是 P1 的冒烟测试，P1 自己的公式测试没有放进来）。故障注入的测试用 `fake_unsupported_math` 把 `latex_to_omml` 换成会抛 `UnsupportedMath` 的替身，其余全部走真实的 P1。最后用示例论文和长目录样例生成了 docx，python-docx 能重新打开，最小自检通过，没有警告。
+计划里的每一段代码都在 `mktemp -d` 建的临时目录里按任务顺序重放过：先按 P1 计划的文件搭出骨架（`pyproject.toml`、`cli.py`、冒烟测试取自 P1 计划，`math/` 下的三个文件取自 P1 重放目录里**真实的** `latex_to_omml.py` 和 `omml.py`），然后每个任务先只放测试、确认失败，再放实现、确认通过，再跑全量测试，再提交。重放时 269 个测试通过，另有 1 个可选的 schema 校验测试在没有 XSD 时跳过（其中 3 个是 P1 的冒烟测试，P1 自己的公式测试没有放进来）。故障注入的测试用 `fake_unsupported_math` 把 `latex_to_omml` 换成会抛 `UnsupportedMath` 的替身，其余全部走真实的 P1。最后用示例论文和长目录样例生成了 docx，python-docx 能重新打开，最小自检通过，没有警告。
 
 额外的结构校验：用 ECMA-376 Transitional 的 `wml.xsd`（含公式的 `shared-math.xsd`，路径取自 P1 记录的 XSD 目录）校验了生成的文档、样式表、设置、页眉页脚和脚注，全部通过（页眉模板的 `mc:Ignorable` 属性按 Word 的做法先去掉）。这个校验在计划里是可选测试，没有 XSD 时跳过。
 
@@ -61,7 +61,22 @@
 - **没有验证**：我手头没有官方文档逐字说明 `\f` 不带标识符时收录哪些 TC 域，也没有 WPS 是否识别 TC 域的资料。所以最后一个任务要求在 Word 和 WPS 里各把整个目录更新两次，核对声明只出现一项、全名正确、页码指向声明页。
 - 退路：WPS 不认 TC 域的话，在 `schools/bigc/declaration.yaml` 里删掉第一个标题的 `toc_entry`，写上 `in_toc: true`，重新生成。那样目录里的声明显示为「独创性声明」，第一个标题变成一级标题，主目录域不再带 `\f`。两种写法都有测试。
 
-### 4. 动手时发现的 python-docx 和 Markdown 解析器的行为
+### 4. 域上的 `w:dirty`
+
+- ECMA-376 的 `CT_FldChar` 有 `dirty` 属性（类型 `ST_OnOff`）。用 P1 记录的 XSD 目录里的 `wml.xsd` 核实过：`fldCharType` 必填，`fldLock`、`dirty` 可选；带 `dirty="true"` 的目录域通过了 schema 校验。
+- Word 是否认它：网上的说法不一致。[Stack Overflow 上「更新所有域」的回答](https://stackoverflow.com/questions/529607/dynamically-creating-office-open-xml-documents-update-all-fields-on-open)说把域标成 dirty，打开时就会更新；微软社区的一个提问（[The "dirty=true" attribute does not update the page numbers in the toc](https://learn.microsoft.com/en-us/answers/questions/491304/openxml-the-dirty-true-attribute-does-not-update-t)）里有回答说域没有 `w:dirty="true"` 时，即使全局设置打开了也不会更新，提问者却说 dirty 只显示出目录、没有更新页码。我没有 Word，没法验证。
+- WPS 是否认它没有资料。
+- 所以计划里的做法是两个机制都用：`settings.xml` 的 `updateFields` 加目录、图清单、表清单这三种域的 `w:dirty="true"`，成本很低。无论哪个生效，**用户都要手动更新域**（人工检查清单第 28 项记录两者在 WPS 里的实际表现）。
+
+### 5. 引用角标：句子成分里的 `[n]` 不设上标
+
+- 规则（你的决定）：`[n]` 紧跟在「文献」「参考文献」后面（中间允许有空格）时，是句子成分，不设上标，和正文同字号，如「文献[12]提出」「由文献[3,5]可知」；其余情况都设上标。正文、表格单元格、图题、表题、脚注用同一条规则。
+- 依据：GB/T 7714-2015 第 10 章「参考文献标注法」的顺序编码制（10.1）。
+- **条款号没有核实到，所以这里不写条款号。** 我在 `北京印刷学院研究生学位论文撰写规范/` 下的 GB/T 7714-2015 PDF 里核对过：这份 PDF 是扫描图片，没有文字层，我用 OCR 逐页读了一遍。OCR 读到的第 10.1 节有 10.1.1（序号置于方括号中）、10.1.2（同一处引用多篇文献，序号用逗号，连续序号用短横线；示例「裴伟[570,83]提出…」把序号放在人名后面作句子成分）、10.1.3（引文页码），但**没有找到**「角标」「上标」「句子成分」这类字样，也就是说「序号作句子成分时不写成角标」这条规则的原文我没有读到，示例里序号的字号也没法从扫描图上确认。OCR 对小字不可靠，可能漏读，所以结论是「没找到」，不是「标准里没有」。
+- 学校的规范 4.7.8 要求引用序号「置于所引内容最后一个字的右上角，用小四号字体的上角标」，没有区分句子成分的情形。按你的决定，句子成分的情形以 GB/T 7714 为准。
+- 触发条件只有「文献」「参考文献」两个词（`citations.SENTENCE_LEAD`）。「见[3]」「如[5]所示」这类仍设上标；`文献综述[2]` 中间有字，也设上标。要扩大范围，改这个常量和对应的测试。
+
+### 6. 动手时发现的 python-docx 和 Markdown 解析器的行为
 
 这些都已经写进代码，列在这里是为了你以后改代码时不要踩回去：
 
@@ -101,6 +116,13 @@
 | 20 | 标题里写引用是错误，不是警告：analyze 报「第 N 行：各级标题里不能有引用标注」并且不生成 `structure.json` | 设计文档 §3.2 说各级标题里不能有引用；表题里的引用是允许的，会正常设成上标 | `markdown_analyzer._check_inline` |
 | 21 | 摘要段落的 `index` 是真实的文件行号 | 审核意见：人和工具靠它定位 | `markdown_analyzer._paragraph_lines` |
 | 22 | `lists`、`abstract`、`keywords` 的类型错误先校验，报中文错误和行号 | 审核意见 | `markdown_analyzer._front_matter_blocks` |
+| 23 | 图题、表题保留行内内容：斜体、行内公式都渲染，不再原样输出 `$`、`*` | 审核意见：物理量符号常出现在图题表题里 | `from_markdown._caption` |
+| 24 | 引用角标：`[n]` 紧跟在「文献」「参考文献」后面（可有空格）时不设上标，其余设上标；正文、表格单元格、图题、表题、脚注用同一条规则 | 你的决定，依据 GB/T 7714-2015 顺序编码制的标注规则，见研究结论第 5 条。示例论文里「文献[12]方法」保持正文字号 | `citations.split_citations` |
+| 25 | 脚注支持加粗、斜体、行内代码、行内公式；不支持脚注里再放脚注和图片（analyze 报错）；多个段落用空格连起来；脚注里的 `[n]` 和正文同一条规则 | 审核意见：脚注可能含公式 | `footnotes.py`、`inline.py` |
+| 26 | 参考文献下用 `- [1] …` 列表写法时，去掉 `[n]` 并纳入顺序校验（不是禁止） | 作者两种写法都会用；去掉再校验，比报错更省事，也不会出现两个编号 | `markdown_analyzer._reference_entries` |
+| 27 | 图片高度也限制：不超过版心高度减去图前后间距和两行图题，等比缩放 | 审核意见：竖长图会被裁切，或者图和图题被拆到两页 | `figures.max_figure_size_mm` |
+| 28 | 紧挨着的两张超宽公式表格之间用 1 磅高的段落隔开 | Word 会合并相邻的表格，我没法验证，保留段落但不撑出整行空白 | `ThesisEquationGap` |
+| 29 | 目录、图清单、表清单的域带 `w:dirty="true"` | 见研究结论第 4 条 | `fields.complex_field` |
 
 ## 文件结构
 
@@ -1517,7 +1539,7 @@ git commit -m "feat(structure): add structure.json models with sha256 verificati
 对应设计文档 §7 的「样式」和「目录」中关于 `updateFields` 的部分。
 
 - `package.py`：不用 python-docx 自带的模板（那里有主题、`stylesWithEffects`、缩略图和一堆主题字体样式），而是自己写出最小的几个部件再让 python-docx 打开。`save_document` 把 zip 条目排序并固定时间戳，同一份输入每次得到完全相同的字节。
-- `styles.py`：按配置写出整张样式表。每个样式显式设好四种字体槽（eastAsia、ascii、hAnsi、cs），不出现任何主题字体引用；缩进同时写 `firstLineChars` 和 `firstLine`；目录样式用内置名 `toc 1/2/3`；页眉样式带 0.5 磅下边框，并显式清掉 Word 页眉样式默认的两个制表位（7.62 cm 居中、15.24 cm 右对齐）；参考文献按配置分三档悬挂缩进；正文样式有三个派生样式：`ThesisBodyAfterTable`（紧跟表格之后的正文，段前 20 磅，用来实现「表格下方与正文空一行」而不插空段落）、`ThesisBodyMath`（段落里有行内公式，行距由「固定 20 磅」改成「最小值 20 磅」，`lineRule="atLeast"`，高公式不会被截断）、`ThesisBodyAfterTableMath`（两者都有）；附录正文同理（16 磅）。其余属性和基础样式完全一样。
+- `styles.py`：按配置写出整张样式表。每个样式显式设好四种字体槽（eastAsia、ascii、hAnsi、cs），不出现任何主题字体引用；缩进同时写 `firstLineChars` 和 `firstLine`；目录样式用内置名 `toc 1/2/3`；页眉样式带 0.5 磅下边框，并显式清掉 Word 页眉样式默认的两个制表位（7.62 cm 居中、15.24 cm 右对齐）；参考文献按配置分三档悬挂缩进；正文样式有三个派生样式：`ThesisBodyAfterTable`（紧跟表格之后的正文，段前 20 磅，用来实现「表格下方与正文空一行」而不插空段落）、`ThesisBodyMath`（段落里有行内公式，行距由「固定 20 磅」改成「最小值 20 磅」，`lineRule="atLeast"`，高公式不会被截断）、`ThesisBodyAfterTableMath`（两者都有）；附录正文同理（16 磅）。其余属性和基础样式完全一样。另有 `ThesisEquationGap`：1 磅高的段落，只用来隔开紧挨着的两张超宽公式表格（见 Task 8）。
 - `settings.xml`：`updateFields=true`，兼容模式 15，公式字体 Cambria Math，不写 `attachedTemplate`。元素顺序按 schema，Word 对顺序很严格。
 - `xmlutil.py`：造元素的小工具。`text_of` 用来取文字，因为 lxml 的 `itertext` 在 python-docx 的元素类上会重复输出。
 
@@ -1701,6 +1723,13 @@ def test_inline_formula_variants_use_an_at_least_line_height(doc):
 def test_appendix_title_follows_the_heading_spacing_of_the_design(doc):
     spacing = style(doc, "AppendixTitle").find(qn("w:pPr")).find(qn("w:spacing"))
     assert (spacing.get(qn("w:before")), spacing.get(qn("w:after"))) == ("480", "360")  # 24 pt / 18 pt
+
+
+def test_equation_gap_style_is_one_point_high(doc):
+    gap = style(doc, "ThesisEquationGap")
+    spacing = gap.find(qn("w:pPr")).find(qn("w:spacing"))
+    assert (spacing.get(qn("w:line")), spacing.get(qn("w:lineRule"))) == ("20", "exact")  # 1 pt
+    assert gap.find(qn("w:rPr")).find(qn("w:sz")).get(qn("w:val")) == "2"
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -1943,6 +1972,7 @@ STYLE_IDS: dict[str, str] = {
 TEXT_KEYS = ("body", "appendix_body")
 _VARIANT_SUFFIX = {(True, False): "AfterTable", (False, True): "Math", (True, True): "AfterTableMath"}
 HYPERLINK_ID = "Hyperlink"
+EQUATION_GAP_ID = "ThesisEquationGap"  # 1 pt separator between two adjacent equation tables
 
 
 def style_id(key: str) -> str:
@@ -2135,6 +2165,11 @@ def build_styles(doc: Document, profile: Profile) -> None:
             ppr = _ppr(profile, spec, at_least=math)
             styles.append(_style(STYLE_IDS[key] + suffix, spec, profile, ppr=ppr))
 
+    gap = profile.styles["equation_cell"].model_copy(
+        update={"name": "公式间隔", "size": 1.0, "line": Length(1, "pt"), "before": Length(0, "pt"), "after": Length(0, "pt")}
+    )
+    styles.append(_style(EQUATION_GAP_ID, gap, profile))
+
     base = profile.styles["reference"]
     for i, tier in enumerate(profile.references.tiers):
         spec = base.model_copy(update={"name": f"{base.name}{i + 1}"})
@@ -2199,7 +2234,7 @@ def apply_settings(doc: Document, profile: Profile, *, footnotes: bool) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_layout_styles.py -q`
-Expected: `16 passed`
+Expected: `17 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -2223,6 +2258,7 @@ git commit -m "feat(layout): add blank document, style sheet and settings writer
 - 每节的 `sectPr` 放进本节最后一个内容段落的 `pPr` 里，不额外插空段落（原因见后面「研究结论」第 1 条）。节以表格结尾时才补一个空段落，因为 Word 要求表格后面有段落。
 - 每节写明 `w:pgNumType` 的 `fmt`；只有一组页码的第一节写 `start=1`，其余节续号。
 - 每节单独的页眉部件和页脚部件，不链接到前一节。页眉是「左边固定文字 + 制表符 + 右边章名」，制表位和下边框都在 `Header` 样式里。页脚是居中段落里放一个 `PAGE` 域，没有文本框、没有缩进。
+- 一个段落只能带一个 `sectPr`：如果本节没有任何内容、上一个段落已经带着 `sectPr`，就补一个新段落来放，不会在同一个 `pPr` 里写出两个 `sectPr`（违反 schema）。
 - A4 的 twips 固定写 11906 × 16838（Word 自己写的值）。直接换算 297 mm 会得到 16839。
 - 页眉右侧文字超过 `header.max_right_chars` 时往警告列表里加一条。
 - `report.py` 里的 `BuildWarning` 是整个 build 过程共用的警告类型。
@@ -2248,7 +2284,7 @@ from thesis_format.layout.package import new_document, save_document
 from thesis_format.layout.sections import SectionPlan, close_section
 from thesis_format.layout.settings import apply_settings
 from thesis_format.layout.styles import build_styles
-from thesis_format.layout.xmlutil import el, new_paragraph, text_run
+from thesis_format.layout.xmlutil import el, new_paragraph, text_of, text_run
 from thesis_format.profile import load_profile
 from thesis_format.report import BuildWarning
 
@@ -2345,6 +2381,40 @@ def test_long_header_text_warns(profile):
     para(doc, "x")
     close_section(doc, SectionPlan("chapter", "这是一个非常非常非常非常非常非常非常非常非常非常长的章名称啊啊啊", "decimal", 1), profile, last=True, warnings=warnings)
     assert [w.kind for w in warnings] == ["header"]
+
+
+def test_an_empty_section_gets_its_own_paragraph_so_no_paragraph_carries_two_sect_prs(profile, tmp_path):
+    doc = new_document()
+    build_styles(doc, profile)
+    para(doc, "内容")
+    close_section(doc, SectionPlan("a", "甲", "decimal", 1), profile, last=False)
+    close_section(doc, SectionPlan("b", "乙", "decimal", None), profile, last=False)  # nothing added in between
+    close_section(doc, SectionPlan("c", "丙", "decimal", None), profile, last=True)
+    paragraphs = doc.element.body.findall(qn("w:p"))
+    assert [len(p.xpath("w:pPr/w:sectPr")) for p in paragraphs] == [1, 1]
+    save_document(doc, tmp_path / "t.docx")
+    assert [s.header.paragraphs[0].text.split("\t")[1] for s in Document(tmp_path / "t.docx").sections] == ["甲", "乙", "丙"]
+
+
+def test_footer_is_a_complete_page_field_with_preserved_space(profile, tmp_path):
+    save_document(make(profile), tmp_path / "t.docx")
+    doc = Document(tmp_path / "t.docx")
+    for section in doc.sections:
+        (p,) = section.footer._element.findall(qn("w:p"))
+        steps = []
+        for run in p.findall(qn("w:r")):
+            fld = run.find(qn("w:fldChar"))
+            if fld is not None:
+                steps.append(fld.get(qn("w:fldCharType")))
+            elif run.find(qn("w:instrText")) is not None:
+                instr = run.find(qn("w:instrText"))
+                assert instr.get("{http://www.w3.org/XML/1998/namespace}space") == "preserve"
+                steps.append("instr:" + instr.text.strip())
+            else:
+                steps.append("text:" + text_of(run))
+        assert steps == ["begin", "instr:PAGE", "separate", "text:1", "end"]
+        assert all(f.get(qn("w:dirty")) is None for f in p.xpath(".//w:fldChar"))  # PAGE updates by itself
+        assert p.find(qn("w:pPr")).find(qn("w:ind")) is None
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -2387,8 +2457,8 @@ from lxml import etree
 from thesis_format.layout.xmlutil import el, text_run
 
 
-def _fld(kind: str) -> etree._Element:
-    return el("r", el("fldChar", fldCharType=kind))
+def _fld(kind: str, dirty: bool = False) -> etree._Element:
+    return el("r", el("fldChar", fldCharType=kind, dirty="true" if dirty else None))
 
 
 def tc_field(entry: str, level: int) -> list[etree._Element]:
@@ -2407,13 +2477,17 @@ def tc_field(entry: str, level: int) -> list[etree._Element]:
     ]
 
 
-def complex_field(instruction: str, placeholder: str) -> list[etree._Element]:
-    """Runs for a complete field. ``placeholder`` is the cached result text."""
+def complex_field(instruction: str, placeholder: str, *, dirty: bool = False) -> list[etree._Element]:
+    """Runs for a complete field. ``placeholder`` is the cached result text.
+
+    ``dirty`` sets ``w:dirty="true"`` on the begin mark (CT_FldChar in ECMA-376): the
+    result is stale and the application should update it when the file is opened.
+    """
     instr = el("instrText")
     instr.text = f" {instruction} "
     instr.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
     return [
-        _fld("begin"),
+        _fld("begin", dirty),
         el("r", instr),
         _fld("separate"),
         text_run(placeholder),
@@ -2526,7 +2600,8 @@ def close_section(doc: Document, plan: SectionPlan, profile: Profile, *,
     else:
         content = [c for c in body if c.tag != qn("w:sectPr")]
         tail = content[-1] if content else None
-        if tail is None or tail.tag != qn("w:p"):
+        # a paragraph can carry only one sectPr: an empty section gets a paragraph of its own
+        if tail is None or tail.tag != qn("w:p") or tail.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
             tail = new_paragraph()
             body.insert(len(content), tail)
         ppr = tail.find(qn("w:pPr"))
@@ -2550,7 +2625,7 @@ def close_section(doc: Document, plan: SectionPlan, profile: Profile, *,
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_layout_sections.py -q`
-Expected: `6 passed`
+Expected: `8 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -2573,6 +2648,7 @@ git commit -m "feat(layout): add sections, page number formats, headers and foot
 要点：
 - 域写成完整结构：begin、域代码、separate、占位文字都在第一个段落里，`end` 单独放在下一个段落里。这是 Word 自己生成目录的布局，更新域时只会改写域结果，不会碰到后面的分节符。
 - 主目录：`TOC \o "1-3" \h \z \u \f`。末尾的 `\f` 让目录同时收录 TC 域，声明页的那一项靠它进目录（见「研究结论」第 3 条）。声明页改用退路（`in_toc: true`）时不写 `\f`。图清单、表清单：`TOC \h \z \t "图题,1"`、`TOC \h \z \t "表题,1"`，样式名取自配置里 `figure_caption`、`table_caption` 的 `name`，保证和样式表里的名字完全一致。
+- 目录、图清单、表清单的域，`begin` 上带 `w:dirty="true"`（ECMA-376 的 `CT_FldChar` 里有这个属性，意思是域结果已经过期，打开时应当更新）。它和 `settings.xml` 里的 `updateFields` 互为补充，见「研究结论」第 4 条。PAGE 域不带，它本来就随页码自动更新。
 - 「目录」标题用 `TOC Heading` 样式，没有大纲级别，所以不进目录。图清单、表清单、主要符号说明的标题用 `Heading 1`，作为一级条目进目录（规范 4.5）。
 - 条目套用 `toc 1` 的说法，来自对 `\t` 开关行为的调研，没有官方文档逐字确认，见「研究结论」第 2 条，最后一个任务里有实测项。
 
@@ -2643,6 +2719,26 @@ def test_list_title_is_heading_1_so_it_is_listed_in_the_toc(profile):
     assert title.xpath("string(w:pPr/w:pStyle/@w:val)") == "Heading1"
     assert text_of(title) == "图清单"
     assert field_parts(first)[1] == 'instr:TOC \\h \\z \\t "图题,1"'
+
+
+def test_toc_and_list_fields_are_marked_dirty_so_they_update_when_opened(profile):
+    doc = new_document()
+    add_toc(doc, profile)
+    add_list(doc, profile, "tables")
+    begins = doc.element.body.xpath('.//w:fldChar[@w:fldCharType="begin"]')
+    assert [b.get(qn("w:dirty")) for b in begins] == ["true", "true"]
+    ends = doc.element.body.xpath('.//w:fldChar[@w:fldCharType="end"]')
+    assert [e.get(qn("w:dirty")) for e in ends] == [None, None]
+
+
+def test_table_list_uses_the_table_caption_style_name(profile):
+    doc = new_document()
+    add_list(doc, profile, "tables")
+    title, first, last = doc.element.body.findall(qn("w:p"))
+    assert text_of(title) == "表清单"
+    assert title.xpath("string(w:pPr/w:pStyle/@w:val)") == "Heading1"
+    assert field_parts(first) == ['begin', 'instr:TOC \\h \\z \\t "表题,1"', "separate", "text:请右键更新域以生成清单"]
+    assert field_parts(last) == ["end"]
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -2696,7 +2792,7 @@ def _add_field(doc: Document, profile: Profile, instruction: str, placeholder: s
     field end (and, here, the section break), so updating the field never
     touches the section properties.
     """
-    runs = complex_field(instruction, placeholder)
+    runs = complex_field(instruction, placeholder, dirty=True)
     first = new_paragraph(style_id("toc_1"))
     for run in runs[:-1]:
         first.append(run)
@@ -2725,7 +2821,7 @@ def add_list(doc: Document, profile: Profile, key: str) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_layout_toc.py -q`
-Expected: `3 passed`
+Expected: `5 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -2852,6 +2948,12 @@ def test_explicit_widths_are_used(profile):
     tbl = add_three_line_table(doc, profile, rows, 1, widths=[1000, 2000, 3000])
     assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["1000", "2000", "3000"]
     assert tbl.find(qn("w:tblPr")).find(qn("w:tblW")).get(qn("w:w")) == "6000"
+
+
+def test_table_level_rule_weights_are_1_5_pt(profile):
+    b = simple(profile).find(qn("w:tblPr")).find(qn("w:tblBorders"))
+    sizes = {s.tag.split("}")[1]: s.get(qn("w:sz")) for s in b}
+    assert sizes == {"top": "12", "left": None, "bottom": "12", "right": None, "insideH": None, "insideV": None}
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -2978,7 +3080,7 @@ def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableC
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_layout_tables.py -q`
-Expected: `6 passed`
+Expected: `7 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -3000,10 +3102,11 @@ git commit -m "feat(layout): add three-line table writer" -m "Co-Authored-By: Cl
 
 要点：
 - 普通公式：一个段落，居中制表位（75 mm）和右对齐制表位（150 mm）都在 `ThesisEquation` 样式里，内容是「制表符、公式、制表符、编号」。样式是单倍行距，不能用正文的固定 20 磅，否则分式会被截断。
-- 超宽公式：公式宽度超过半个版心（75 mm）时，居中制表位不再起作用，改用无边框的三列表格（左列空、中列公式、右列编号）。
+- 超宽公式：公式宽度超过半个版心（75 mm）时，居中制表位不再起作用，改用无边框的三列表格（左列空、中列公式、右列编号）。表格的单元格左右边距（`tblCellMar`）写成 0：默认每边留 108 twips（1.9 mm），右列 20 mm 只剩 16.2 mm，而最宽的编号「（10-12）」按 12 磅算约 18.3 mm（两个全角括号 24 磅，四个数字 24 磅，一个连字符 4 磅），放不下会折行；边距为 0 时右列有 20 mm，编号右端也正好落在版心右边界，和普通公式 150 mm 处的右制表位对齐。实际是否一行放得下，要在 WPS 里核对（Task 17 第 38 项）。
+- 估宽时所有空白字符（空格、换行、制表符）都跳过，用 `str.isspace()` 判断。多行的 `aligned` 公式在源码里带缩进和换行，不跳过的话每个换行都会被算成一个符号，多行公式会被误判成超宽。
 - 宽度没有渲染器就量不出来，所以用估算：把公式拆成「符号单位」，分式取分子分母较宽的一边，上下标按 0.7 个单位，多行取最宽的一行，乘以 `equation.est_char_width`（2.3 mm）。这是启发式，阈值附近的公式可能判错，需要在 WPS 里核对（见最后一个任务）。
 - 转换时行间公式传 `display=True`（求和、积分的上下限在符号正上方、正下方），行内公式传 `display=False`（上下限在符号侧边）。公式放进带制表位的段落以后，Word 或 WPS 会不会把行间公式的上下限压到侧边，没有渲染器看不出来，放在人工检查点里。
-- 两个超宽公式紧挨着时，中间补一个空段落，否则 Word 会把两张相邻的表格合并成一张。
+- 两个超宽公式紧挨着时，中间要有一个段落：Word 会把两张紧挨着的表格合并成一张。我没法在这里验证这个行为，所以保留这个段落，但用 1 磅高的 `ThesisEquationGap` 样式，不会撑出一整行的空白。
 - 估算器必须容忍不完整的输入（`\sqrt[3{x}`、结尾的反斜杠、没闭合的括号）：这类输入在转换失败、已经回退成红色原文之后不再估宽，直接保持普通版式，不会因为估宽抛异常而让整篇构建失败。
 - `UnsupportedMath` 被捕获后：保留 LaTeX 原文（行间公式写成 `$$…$$`，行内公式写成 `$…$`），红色，并往警告列表加一条（位置、不支持的节点名、原文）。只捕获 `UnsupportedMath`，其他异常不吞，以免掩盖 P1 的 bug。
 
@@ -3125,6 +3228,63 @@ def test_unsupported_latex_is_kept_in_red_and_reported(profile, fake_unsupported
 def test_width_estimate_tolerates_incomplete_input(broken, profile):
     assert units(broken) >= 0
     assert isinstance(is_wide(broken, profile), bool)
+
+
+MULTILINE = """\\begin{aligned}
+    a &= b + c \\\\
+    d &= e + f
+\\end{aligned}"""
+
+
+def test_whitespace_of_any_kind_is_ignored_by_the_width_estimate():
+    one_line = r"\begin{aligned} a &= b + c \\ d &= e + f \end{aligned}"
+    assert units(MULTILINE) == units(one_line) == 5  # not inflated by newlines and indentation
+    assert units("\\frac\n{a}\t{bb}") == units(r"\frac{a}{bb}") == 2
+    assert units("x^\n{2}") == units("x^{2}")
+    assert units("a\t+\r\nb") == units("a+b") == 3
+
+
+def test_a_tall_multiline_formula_is_not_wrongly_called_wide(profile):
+    assert not is_wide(MULTILINE, profile)
+
+
+def test_wide_equation_table_has_zero_cell_margins_and_a_fitting_number_column(profile):
+    doc = new_document()
+    long = "+".join(f"a_{{{i}}}x_{{{i}}}" for i in range(12))
+    add_equation(doc, profile, long, "（10-12）", location="t.md:1", warnings=[])
+    (tbl,) = doc.element.body.findall(qn("w:tbl"))
+    margins = tbl.find(qn("w:tblPr")).find(qn("w:tblCellMar"))
+    assert [(m.tag.split("}")[1], m.get(qn("w:w"))) for m in margins] == [("left", "0"), ("right", "0")]
+    # The widest number "（10-12）" in 12 pt: two full-width brackets (24 pt), four digits (6 pt each)
+    # and a hyphen (4 pt) = 52 pt = 18.3 mm. The right column is 20 mm wide, so it fits on one line
+    # only because the margins are 0 (with the default 108 twips each side only 16.2 mm are left).
+    right_column_mm = profile.equation.table_widths[2].mm()
+    assert right_column_mm == pytest.approx(20)
+    assert 52 * 25.4 / 72 < right_column_mm
+    assert 52 * 25.4 / 72 > right_column_mm - 2 * 108 / 1440 * 25.4
+    # the table is exactly as wide as the text block, so its right edge is the right tab stop
+    assert tbl.find(qn("w:tblPr")).find(qn("w:tblW")).get(qn("w:w")) == "8504"
+
+
+def test_adjacent_wide_equations_are_separated_by_a_one_point_paragraph(profile):
+    doc = new_document()
+    long = "+".join(f"a_{{{i}}}x_{{{i}}}" for i in range(12))
+    add_equation(doc, profile, long, None, location="a", warnings=[])
+    add_equation(doc, profile, long, None, location="b", warnings=[])
+    gap = doc.element.body.findall(qn("w:p"))[0]
+    assert gap.xpath("string(w:pPr/w:pStyle/@w:val)") == "ThesisEquationGap"
+    assert text_of(gap) == ""
+
+
+def test_the_number_survives_a_failed_conversion(profile, fake_unsupported_math):
+    doc = new_document()
+    warnings = []
+    add_equation(doc, profile, r"\unsupportedcmd", "（1-2）", location="t.md:3", warnings=warnings)
+    (p,) = doc.element.body.findall(qn("w:p"))
+    parts = [c for c in p if not c.tag.endswith("pPr")]
+    assert [("tab" if c.find(qn("w:tab")) is not None else text_of(c)) for c in parts] == [
+        "tab", r"$$\unsupportedcmd$$", "tab", "（1-2）",
+    ]
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -3154,7 +3314,7 @@ from docx.document import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from thesis_format.layout.styles import style_id
+from thesis_format.layout.styles import EQUATION_GAP_ID, style_id
 from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, tab_run, text_run
 from thesis_format.math.latex_to_omml import UnsupportedMath, latex_to_omml
 from thesis_format.profile import Profile
@@ -3168,7 +3328,7 @@ _FRAC = {"frac", "dfrac", "tfrac", "binom"}
 # ----- width estimate (heuristic; the real width needs a renderer) ----------
 
 def _group(s: str, i: int) -> tuple[str, int]:
-    while i < len(s) and s[i] == " ":
+    while i < len(s) and s[i].isspace():
         i += 1
     if i >= len(s):
         return "", i
@@ -3220,7 +3380,7 @@ def _row_units(s: str) -> float:
         elif c in "^_":
             a, i = _group(s, i + 1)
             total += 0.7 * units(a)
-        elif c in "{} &":
+        elif c.isspace() or c in "{}&":
             i += 1
         else:
             total += 1
@@ -3263,8 +3423,11 @@ def math_nodes(latex: str, *, display: bool, location: str,
 
 # ----- layout -----------------------------------------------------------------
 
-def _no_border_table(profile: Profile, widths_twips: list[int]) -> etree._Element:
+def _no_border_table(widths_twips: list[int]) -> etree._Element:
     nil = {"val": "nil"}
+    # zero left/right cell margins: the number in the right column then ends exactly at the
+    # right edge of the text block (like the right tab stop) and a long number keeps its line
+    no_margin = el("tblCellMar", el("left", w=0, type="dxa"), el("right", w=0, type="dxa"))
     return el(
         "tbl",
         el(
@@ -3273,6 +3436,7 @@ def _no_border_table(profile: Profile, widths_twips: list[int]) -> etree._Elemen
             el("jc", val="center"),
             el("tblBorders", *[el(side, **nil) for side in ("top", "left", "bottom", "right", "insideH", "insideV")]),
             el("tblLayout", type="fixed"),
+            no_margin,
         ),
         el("tblGrid", *[el("gridCol", w=w) for w in widths_twips]),
     )
@@ -3304,10 +3468,10 @@ def add_equation(doc: Document, profile: Profile, latex: str, number: str | None
     body = doc.element.body
     previous = [c for c in body if c.tag != qn("w:sectPr")][-1:] or [None]
     if previous[0] is not None and previous[0].tag == qn("w:tbl"):
-        # two adjacent tables would be merged into one by Word
-        append_to_body(doc, new_paragraph(style_id("equation")))
+        # two adjacent tables would be merged into one by Word: separate them with a 1 pt paragraph
+        append_to_body(doc, new_paragraph(EQUATION_GAP_ID))
     widths = [w.twips() for w in profile.equation.table_widths]
-    table = _no_border_table(profile, widths)
+    table = _no_border_table(widths)
     number_nodes = [text_run(number)] if number else []
     table.append(
         el(
@@ -3324,7 +3488,7 @@ def add_equation(doc: Document, profile: Profile, latex: str, number: str | None
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_layout_equations.py -q`
-Expected: `16 passed`
+Expected: `21 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -3345,11 +3509,11 @@ git commit -m "feat(layout): add equation layout with wide-formula table fallbac
 对应设计文档 §7 的「图」「引用上标」「参考文献」「声明页」，以及 §2 的「保留脚注」。
 
 要点：
-- 引用：识别 `[1]`、`[1,3-5]`、`[1，3–5]` 和带页码的 `[1]15-19`（页码在方括号外面，一起设成上标）。同一个函数 P3 处理 Word 初稿时也会用。
-- 图：图片段落居中、单倍行距、与下段同页（都在 `ThesisFigure` 样式里）；宽度不超过版心 150 mm，超过按比例缩小；题注写进图片的 `descr`。
+- 引用：识别 `[1]`、`[1,3-5]`、`[1，3–5]`、`[1～3]` 和带页码的 `[1]15-19`（页码在方括号外面，一起设成上标）。编号从 1 开始（`[1-9]\d*`），所以 `a[0]`、`b[01]` 不会被当成引用。**句子成分里的引用不设上标**：`[n]` 紧跟在「文献」或「参考文献」后面（中间可以有空格，「文献」也可以在前一个 run 里），如「文献[12]提出」「由参考文献 [3,5] 可知」，保持正文字号；其余情况一律上标。`split_citations(text, preceding)` 的 `preceding` 参数就是为「文献」和 `[n]` 分在两个 run 里准备的。依据见「研究结论」第 5 条。同一个函数 P3 处理 Word 初稿时也会用。
+- 图：图片段落居中、单倍行距、与下段同页（都在 `ThesisFigure` 样式里）；宽度不超过版心 150 mm，高度不超过「版心高度 242 mm 减去图前后的间距和两行图题」（约 216.8 mm），超过的按比例同时缩小，保持长宽比；题注写进图片的 `descr`。
 - 参考文献：`[n]`、制表符、正文。按编号位数选悬挂缩进的档位（1～9 一档，10～99 一档，100 以上一档）。
 - 声明页：按配置里的片段逐个生成。两个标题都用没有大纲级别的 `DeclarationTitle`，不会被 `\o`、`\u` 收进目录；第一个标题后面插一个隐藏的 TC 域 `TC "独创性声明和学位论文授权使用声明" \l 1`（三个带 `vanish` 的 run：begin、域代码、end），主目录的 `\f` 把它收成一项。签名行用制表位对齐，空白由 `space_before` 和全角空格控制。
-- 脚注：python-docx 没有脚注支持，这里自己写 `footnotes.xml`（含分隔符条目 -1 和 0），挂到文档部件上；`settings.xml` 里同步写 `footnotePr`。没有脚注时不生成这个部件。
+- 脚注：python-docx 没有脚注支持，这里自己写 `footnotes.xml`（含分隔符条目 -1 和 0），挂到文档部件上；`settings.xml` 里同步写 `footnotePr`。没有脚注时不生成这个部件。脚注内容是一串 run 和公式节点，不是纯文字：支持加粗、斜体、行内代码、行内公式（转不了的标红并进警告）；不支持脚注里再放脚注、图片（analyze 报错并给出行号）；同一个脚注的多个段落用一个空格连起来；脚注里的 `[n]` 和正文用同一条规则。
 
 **Files:**
 - Create: `src/thesis_format/layout/citations.py`
@@ -3381,11 +3545,42 @@ from thesis_format.layout.citations import split_citations
         ("过程[1]15-19。", [("过程", False), ("[1]15-19", True), ("。", False)]),
         ("没有引用", [("没有引用", False)]),
         ("数组 a[i] 和 [a,b]", [("数组 a[i] 和 [a,b]", False)]),
-        ("[1][2]", [("[1]", True), ("[2]", True)]),
+        ("[1][2]", [("[1][2]", True)]),  # neighbouring marks share one run
+        ("见[1～3]。", [("见", False), ("[1～3]", True), ("。", False)]),
+        ("数组 a[0] 和 b[01]", [("数组 a[0] 和 b[01]", False)]),
+        ("[10]与[1,20]", [("[10]", True), ("与", False), ("[1,20]", True)]),
     ],
 )
 def test_split_citations(text, expected):
     assert split_citations(text) == expected
+
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        # a citation that is part of the sentence stays in the running text
+        ("文献[12]提出", [("文献[12]提出", False)]),
+        ("由文献[3,5]可知", [("由文献[3,5]可知", False)]),
+        ("参考文献 [3-5] 中", [("参考文献 [3-5] 中", False)]),
+        ("见文献\u3000[7]和文献  [8]。", [("见文献\u3000[7]和文献  [8]。", False)]),
+        ("文献[1]15-19提出", [("文献[1]15-19提出", False)]),
+        # everything else is a superscript mark
+        ("研究[4]表明", [("研究", False), ("[4]", True), ("表明", False)]),
+        ("见文献中的结论[4]", [("见文献中的结论", False), ("[4]", True)]),
+        ("文献综述[2]", [("文献综述", False), ("[2]", True)]),
+        ("文献[12]提出，另见[13]", [("文献[12]提出，另见", False), ("[13]", True)]),
+        ("[5]在文献开头", [("[5]", True), ("在文献开头", False)]),
+    ],
+)
+def test_a_citation_after_the_word_wenxian_is_not_a_superscript(text, expected):
+    assert split_citations(text) == expected
+
+
+def test_the_word_may_sit_in_a_run_before_the_text():
+    assert split_citations("[12]提出", "这篇文献") == [("[12]提出", False)]
+    assert split_citations("[12]提出", "这篇文献 ") == [("[12]提出", False)]
+    assert split_citations("[12]提出", "这篇综述") == [("[12]", True), ("提出", False)]
 ```
 
 **`tests/test_layout_blocks.py`**
@@ -3394,6 +3589,7 @@ def test_split_citations(text, expected):
 import pytest
 from docx import Document
 from docx.oxml.ns import qn
+from lxml import etree
 
 from thesis_format.layout.declaration import add_declaration
 from thesis_format.layout.figures import add_caption, add_figure
@@ -3479,7 +3675,7 @@ def test_declaration_page_follows_the_fragments(doc, profile):
 
 def test_footnotes_part_is_written_and_related(doc, profile, tmp_path):
     collector = FootnoteCollector()
-    fid = collector.add("这是脚注。")
+    fid = collector.add([text_run("这是脚注。"), text_run("加粗", bold=True)])
     assert fid == 1
     p = doc.add_paragraph()._p
     p.append(collector.reference_run(fid))
@@ -3488,12 +3684,24 @@ def test_footnotes_part_is_written_and_related(doc, profile, tmp_path):
     import zipfile
 
     z = zipfile.ZipFile(tmp_path / "t.docx")
-    xml = z.read("word/footnotes.xml").decode("utf-8")
-    assert 'w:type="separator" w:id="-1"' in xml or 'w:id="-1"' in xml
-    assert "这是脚注。" in xml and "<w:footnoteRef/>" in xml
+    root = etree.fromstring(z.read("word/footnotes.xml"))
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    notes = {n.get(f"{{{W}}}id"): n for n in root.findall(f"{{{W}}}footnote")}
+    assert sorted(notes) == ["-1", "0", "1"]
+    assert notes["-1"].get(f"{{{W}}}type") == "separator" and notes["-1"].find(f".//{{{W}}}separator") is not None
+    assert notes["0"].get(f"{{{W}}}type") == "continuationSeparator"
+    assert notes["0"].find(f".//{{{W}}}continuationSeparator") is not None
+    real = notes["1"]
+    assert real.xpath("string(w:p/w:pPr/w:pStyle/@w:val)", namespaces={"w": W}) == "FootnoteText"
+    mark = real.find(f".//{{{W}}}footnoteRef")
+    assert mark.getparent().xpath("string(w:rPr/w:rStyle/@w:val)", namespaces={"w": W}) == "FootnoteReference"
+    assert "".join(real.xpath(".//w:t/text()", namespaces={"w": W})) == " 这是脚注。加粗"
+    assert real.xpath("count(.//w:r[w:rPr/w:b])", namespaces={"w": W}) == 1  # rich text survives
     assert "footnotes.xml" in z.read("word/_rels/document.xml.rels").decode()
     assert "footnotes+xml" in z.read("[Content_Types].xml").decode()
-    assert Document(tmp_path / "t.docx").paragraphs[0]._p.xpath(".//w:footnoteReference/@w:id") == ["1"]
+    body = Document(tmp_path / "t.docx").paragraphs[0]._p
+    assert body.xpath(".//w:footnoteReference/@w:id") == ["1"]
+    assert body.xpath("string(.//w:rStyle/@w:val)") == "FootnoteReference"
 
 
 def test_no_footnotes_means_no_part(doc, tmp_path):
@@ -3519,6 +3727,29 @@ def test_declaration_fallback_makes_the_first_title_a_heading(doc, profile):
     first, *_, last = doc.element.body.findall(qn("w:p"))
     assert first.xpath("string(w:pPr/w:pStyle/@w:val)") == "Heading1"
     assert first.xpath(".//w:instrText") == []
+
+
+def test_tall_pictures_are_limited_in_height_too(doc, profile, tmp_path, write_png):
+    from thesis_format.layout.figures import max_figure_size_mm
+
+    max_w, max_h = max_figure_size_mm(profile)
+    assert max_w == pytest.approx(150)
+    # text height 242 mm minus 20 pt + 20 pt spacing and two caption lines (2 x 1.5 x 10.5 pt)
+    assert max_h == pytest.approx(242 - (40 + 31.5) * 25.4 / 72)
+    tall, wide, small = tmp_path / "tall.png", tmp_path / "wide.png", tmp_path / "small.png"
+    write_png(tall, 400, 2000)
+    write_png(wide, 1600, 900)
+    write_png(small, 100, 50)
+    for path in (tall, wide, small):
+        add_figure(doc, profile, path, path.stem)
+    save_document(doc, tmp_path / "t.docx")
+    shapes = Document(tmp_path / "t.docx").inline_shapes
+    emu = 36000
+    assert shapes[0].height == pytest.approx(max_h * emu, abs=3)  # height is the binding limit
+    assert shapes[0].width == pytest.approx(max_h * emu * 400 / 2000, abs=3)  # same proportions
+    assert shapes[1].width == pytest.approx(150 * emu, abs=3)  # width is the binding limit
+    assert shapes[1].height / shapes[1].width == pytest.approx(900 / 1600, abs=1e-3)
+    assert shapes[2].width < 150 * emu and shapes[2].height < max_h * emu  # small stays as it is
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -3538,23 +3769,40 @@ from __future__ import annotations
 
 import re
 
-_DASH = "-–—~"
-_NUM = rf"\d+(?:\s*[{_DASH}]\s*\d+)?"
+_DASH = "-–—~～"
+_NUM = rf"[1-9]\d*(?:\s*[{_DASH}]\s*[1-9]\d*)?"  # reference numbers start at 1: a[0] is not a citation
 #: "[1]", "[1,3-5]", "[1，3–5]" and the page form "[1]15-19" (pages directly after "]")
 CITATION_RE = re.compile(rf"\[\s*{_NUM}(?:\s*[,，]\s*{_NUM})*\s*\](?:\d+(?:[{_DASH}]\d+)?)?")
 
 
-def split_citations(text: str) -> list[tuple[str, bool]]:
-    """Split ``text`` into ``(segment, is_citation)`` pieces, in order."""
+#: A citation that is part of the sentence ("文献[12]提出", "由参考文献 [3,5]可知") is not a
+#: superscript mark (GB/T 7714-2015, numeric style): it follows the word 文献 (also the end of
+#: 参考文献), spaces allowed in between, and has the size of the running text.
+SENTENCE_LEAD = "文献"
+
+
+def split_citations(text: str, preceding: str = "") -> list[tuple[str, bool]]:
+    """Split ``text`` into ``(segment, is_superscript)`` pieces, in order.
+
+    ``preceding`` is the text just before ``text`` in the same paragraph (it may sit in
+    another run), so that ``**文献**[12]`` is recognised too.
+    """
     out: list[tuple[str, bool]] = []
+
+    def add(piece: str, superscript: bool) -> None:
+        if out and out[-1][1] == superscript:
+            out[-1] = (out[-1][0] + piece, superscript)
+        else:
+            out.append((piece, superscript))
+
     pos = 0
     for match in CITATION_RE.finditer(text):
-        if match.start() > pos:
-            out.append((text[pos:match.start()], False))
-        out.append((match.group(0), True))
+        before = (preceding + text[:match.start()]).rstrip()
+        add(text[pos:match.start()], False) if match.start() > pos else None
+        add(match.group(0), not before.endswith(SENTENCE_LEAD))
         pos = match.end()
     if pos < len(text):
-        out.append((text[pos:], False))
+        add(text[pos:], False)
     return out
 ```
 
@@ -3576,15 +3824,35 @@ from thesis_format.layout.xmlutil import append_to_body, new_paragraph
 from thesis_format.profile import Profile
 
 
+def max_figure_size_mm(profile: Profile) -> tuple[float, float]:
+    """Largest picture that still fits on one page together with its caption.
+
+    Width: the text width. Height: the text height minus the space around the picture
+    and caption (their spacing from the styles, plus room for two caption lines).
+    """
+    page = profile.page
+    text_height = page.height.mm() - page.margin_top.mm() - page.margin_bottom.mm()
+    picture, caption = profile.styles["figure"], profile.styles["figure_caption"]
+    reserved_pt = (
+        picture.before.pt() + picture.after.pt() + caption.before.pt() + caption.after.pt()
+        + 2 * 1.5 * caption.size
+    )
+    return profile.page.text_width.mm(), text_height - reserved_pt * 25.4 / 72
+
+
 def add_figure(doc: Document, profile: Profile, image_path: Path, alt: str) -> None:
-    """Centred picture paragraph (single line spacing, keep with the caption)."""
+    """Centred picture paragraph (single line spacing, keep with the caption).
+
+    A picture larger than the limits of :func:`max_figure_size_mm` is scaled down
+    in proportion; a smaller one keeps its size.
+    """
     p = new_paragraph(style_id("figure"))
     append_to_body(doc, p)
     shape = Paragraph(p, doc._body).add_run().add_picture(str(image_path))
-    max_width = Emu(int(round(profile.page.text_width.mm() * 36000)))
-    if shape.width > max_width:
-        shape.height = Emu(int(shape.height * max_width / shape.width))
-        shape.width = max_width
+    max_w, max_h = (Emu(int(round(mm * 36000))) for mm in max_figure_size_mm(profile))
+    ratio = min(1.0, max_w / shape.width, max_h / shape.height)
+    if ratio < 1.0:
+        shape.width, shape.height = Emu(int(shape.width * ratio)), Emu(int(shape.height * ratio))
     shape._inline.docPr.set("descr", alt)
 
 
@@ -3678,19 +3946,19 @@ from docx.opc.part import Part
 from lxml import etree
 
 from thesis_format.layout.styles import style_id
-from thesis_format.layout.xmlutil import el
+from thesis_format.layout.xmlutil import M_NS, el, text_run
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
 class FootnoteCollector:
     def __init__(self) -> None:
-        self.texts: list[str] = []
+        self.entries: list[list[etree._Element]] = []
 
-    def add(self, text: str) -> int:
-        """Register a footnote and return its id (ids start at 1)."""
-        self.texts.append(text)
-        return len(self.texts)
+    def add(self, nodes: list[etree._Element]) -> int:
+        """Register a footnote (its runs and formulas) and return its id (ids start at 1)."""
+        self.entries.append(list(nodes))
+        return len(self.entries)
 
     def reference_run(self, footnote_id: int) -> etree._Element:
         return el(
@@ -3700,7 +3968,7 @@ class FootnoteCollector:
         )
 
     def __bool__(self) -> bool:
-        return bool(self.texts)
+        return bool(self.entries)
 
 
 def _separator(kind: str, fid: int) -> etree._Element:
@@ -3713,19 +3981,18 @@ def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
     """Create the footnotes part and relate it to the document (no-op when empty)."""
     if not collector:
         return
-    root = etree.Element(f"{{{_W}}}footnotes", nsmap={"w": _W})
+    root = etree.Element(f"{{{_W}}}footnotes", nsmap={"w": _W, "m": M_NS})
     root.append(_separator("separator", -1))
     root.append(_separator("continuationSeparator", 0))
-    for i, text in enumerate(collector.texts, start=1):
-        body = el("t")
-        body.text = f" {text}"
-        body.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    for i, nodes in enumerate(collector.entries, start=1):
         p = el(
             "p",
             el("pPr", el("pStyle", val=style_id("footnote_text"))),
             el("r", el("rPr", el("rStyle", val=style_id("footnote_ref"))), el("footnoteRef")),
-            el("r", body),
+            text_run(" "),
         )
+        for node in nodes:
+            p.append(node)
         root.append(el("footnote", p, id=i))
     blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
     package = doc.part.package
@@ -3736,7 +4003,7 @@ def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_citations.py tests/test_layout_blocks.py -q`
-Expected: `14 passed`
+Expected: `29 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -3769,13 +4036,15 @@ Markdown 约定（设计文档 §6.2，加上三处补充，用 ★ 标出）：
 | `[@fig:id]` `[@tbl:id]` `[@eq:id]` | 交叉引用，id 不存在会报错并给出行号 |
 | `[^1]` 和 `[^1]: …` | 脚注 |
 | `1.` `-` 列表 | ★ 按层级生成 (1)、1)、① 序号，当作正文段落 |
-| 参考文献下每行 `[n] …` | ★ 一个段落里可以连续写多行，每行一条；写了 `[n]` 就必须等于它的顺序号 |
+| 参考文献下每行 `[n] …`，或列表 `- [n] …` | ★ 一个段落里可以连续写多行，每行一条；写了 `[n]` 就必须等于它的顺序号，列表项里的 `[n]` 也会被去掉并检查，不会出现两个编号 |
 
 ★ 多行表头的写法是设计文档没有给出的：竖线表格只有一行表头，而示例论文需要多行表头，所以补了这套约定。
 
-其他检查：公式只有一个时不编号，此时引用它会报错；标识重复报错；三级以上标题、代码块、引用块等暂不支持的写法报错并给出行号；标题里有 `[1]` 这类引用也是错误（「各级标题里不能有引用标注」，带行号，不生成 `structure.json`）。
+「# 主要符号说明」下面没有表格会报错（不会被悄悄当成第 1 章）。图题、表题保留行内内容（斜体、公式）：表题要去掉开头的 `Table:` 和结尾的 `{#tbl:…}`，图题取图片 alt 的行内内容。把 `body` 改成 `list_item` 之后，列表序号在 `apply_structure` 里重新计算：解析器给过序号的保持原样，改出来的接着前面那一串往下数（不会出现 `(0)`）。
 
-元数据区的类型要先校验：`lists: 1`、`abstract: [a, b]` 这类写法报中文错误和行号，不会泄漏 `TypeError`。摘要每一段的 `index` 是它在文件里真实的物理行号（用于 `structure.json` 对号入座，也让报错能指到正确的行）。
+其他检查：公式只有一个时不编号，此时引用它会报错；标识重复报错；三级以上标题、代码块、引用块等暂不支持的写法报错并给出行号；标题里有 `[1]` 这类引用也是错误（只看普通文字：`$a[1]$` 公式和 `` `arr[1]` `` 代码里的方括号不算引用）（「各级标题里不能有引用标注」，带行号，不生成 `structure.json`）。
+
+元数据区的类型要先校验：`lists: 1`、`lists: 0`、`lists: false`、`lists: ""`、`abstract: [a, b]` 这类写法报中文错误和行号，不会泄漏 `TypeError`，也不会被当成空列表放过（只有 `lists:` 留空和 `lists: []` 算空）。摘要的段落行号如果没法确定（例如写成带 `\n\n` 的双引号单行），报错并让作者改用 `abstract: |` 的多行写法，不再猜一个可能和下一个键撞车的行号。摘要每一段的 `index` 是它在文件里真实的物理行号（用于 `structure.json` 对号入座，也让报错能指到正确的行）。
 
 `analyze` 的输出路径如果就是输入文件（包括符号链接、`./` 之类的另一种写法），写文件之前就拒绝，原文件一个字节都不会动（`errors.refuse_overwrite`，Task 13 的 build 也用它）。
 
@@ -4055,6 +4324,89 @@ def test_citation_in_a_heading_is_rejected_at_the_citation_line(tmp_path):
     with pytest.raises(MarkdownError, match="不能有引用") as info:
         parse_markdown(path)
     assert info.value.line == 10
+
+
+@pytest.mark.parametrize("heading", ["## 数组 $a[1]$ 的用法", "## 函数 `arr[1]` 的说明", "## 方法 $x_{[2]}$"])
+def test_brackets_inside_formulas_and_code_in_headings_are_not_citations(tmp_path, heading):
+    parsed = parse_markdown(write(tmp_path, f"# 引言\n\n{heading}\n"))
+    assert [b.role for b in parsed.blocks if b.index > 6] == ["heading_1", "heading_2"]
+
+
+def test_a_citation_next_to_a_formula_in_a_heading_is_still_rejected(tmp_path):
+    with pytest.raises(MarkdownError, match="不能有引用"):
+        parse_markdown(write(tmp_path, "# 引言\n\n## 数组 $a$ 的用法[2]\n"))
+
+
+def test_a_markdown_list_under_references_is_stripped_and_checked_like_lines(tmp_path):
+    body = "# 参考文献\n\n- [1] 甲. 乙[J].\n- [2] 丙. 丁[M].\n- 戊. 己[D].\n"
+    refs = [b for b in parse_markdown(write(tmp_path, body)).blocks if b.role == "reference_item"]
+    assert [(b.number, "".join(t.content for t in b.tokens)) for b in refs] == [
+        (1, "甲. 乙[J]."), (2, "丙. 丁[M]."), (0, "戊. 己[D].")
+    ]  # no second "[1]" is left in the text
+    with pytest.raises(MarkdownError, match=r"应为 \[2\]"):
+        parse_markdown(write(tmp_path, "# 参考文献\n\n- [1] 甲.\n- [5] 乙.\n"))
+
+
+@pytest.mark.parametrize("value", ["0", "false", '""', "{}"])
+def test_falsy_lists_values_are_type_errors_not_an_empty_list(tmp_path, value):
+    front = FRONT.replace("keywords_en: a; b", "keywords_en: a; b\nlists: " + value)
+    with pytest.raises(MarkdownError, match="lists 要写成列表"):
+        parse_markdown(write(tmp_path, "# 引言\n", front))
+
+
+def test_empty_and_missing_lists_are_fine(tmp_path):
+    for extra in ("lists: []", "lists:", ""):
+        front = FRONT.replace("keywords_en: a; b", "keywords_en: a; b\n" + extra if extra else "keywords_en: a; b")
+        assert parse_markdown(write(tmp_path, "# 引言\n", front)).lists == []
+
+
+def test_abstract_whose_paragraph_lines_cannot_be_determined_is_an_error(tmp_path):
+    front = FRONT.replace("abstract: 摘要内容。", 'abstract: "第一段\\n\\n第二段"')
+    with pytest.raises(MarkdownError, match="没法确定每一段在第几行") as info:
+        parse_markdown(write(tmp_path, "# 引言\n", front))
+    assert info.value.line == 2  # the key's own line, so no index can collide with the next key
+
+
+def test_symbols_heading_without_a_table_is_an_error(tmp_path):
+    with pytest.raises(MarkdownError, match="必须有一张三列表格") as info:
+        parse_markdown(write(tmp_path, "# 主要符号说明\n\n# 引言\n\n正文。\n"))
+    assert info.value.line == 8
+    with pytest.raises(MarkdownError, match="必须有一张三列表格"):
+        parse_markdown(write(tmp_path, "# 引言\n\n正文。\n\n# 主要符号说明\n"))
+
+
+def test_caption_tokens_keep_formulas_and_italics_without_the_markers(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    body = (
+        "# 引言\n\n![指标 *F* 与 $F_1$](a.png){#fig:a}\n\n"
+        "Table: 数据 $x$ 的统计 {#tbl:t header=1}\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    )
+    blocks = parse_markdown(write(tmp_path, body)).blocks
+    fig = next(b for b in blocks if b.role == "figure")
+    assert [t.type for t in fig.tokens] == ["text", "em_open", "text", "em_close", "text", "math_inline"]
+    cap = next(b for b in blocks if b.role == "table_caption")
+    assert [(t.type, t.content) for t in cap.tokens] == [("text", "数据 "), ("math_inline", "x"), ("text", " 的统计")]
+    assert cap.header_rows == 1 and cap.ident == "t"
+
+
+def test_edited_list_items_are_renumbered(tmp_path):
+    path = write(tmp_path, "# 引言\n\n- 甲\n- 乙\n\n丙段落\n\n丁段落\n")
+    structure = analyze_markdown(path, tmp_path / "s.json")
+    for block in structure.blocks:
+        if block.text in ("丙段落", "丁段落"):
+            block.role = "list_item"  # body -> list_item, directly after a real list
+    kept = apply_structure(parse_markdown(path), structure)
+    assert [(b.text, b.level, b.number) for b in kept if b.role == "list_item"] == [
+        ("甲", 0, 1), ("乙", 0, 2), ("丙段落", 0, 3), ("丁段落", 0, 4),  # continues the list, never "(0)"
+    ]
+    # edited paragraphs far away from any list start at 1
+    path = write(tmp_path, "# 引言\n\n甲段\n\n乙段\n\n## 节\n\n丙段\n")
+    structure = analyze_markdown(path, tmp_path / "u.json")
+    for block in structure.blocks:
+        if block.text.endswith("段"):
+            block.role = "list_item"
+    kept = apply_structure(parse_markdown(path), structure)
+    assert [(b.text, b.number) for b in kept if b.role == "list_item"] == [("甲段", 1), ("乙段", 2), ("丙段", 1)]
 ````
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -4178,7 +4530,7 @@ class ParsedMarkdown:
     path: Path
     lists: list[str]
     blocks: list[MdBlock]
-    footnotes: dict[str, str]
+    footnotes: dict[str, list[Token]]  # label -> inline tokens
 
 
 def make_parser() -> MarkdownIt:
@@ -4307,11 +4659,14 @@ def _front_matter_blocks(parser: MarkdownIt, token: Token) -> tuple[list[MdBlock
                 raise MarkdownError(line, f"{key} 要写成文字；分多段时用 | 的多行写法，段与段之间空一行")
             paragraphs = [p.strip() for p in re.split(r"\n\s*\n", value) if p.strip()]
             starts = _paragraph_lines(content_lines, key, offset)
+            if len(starts) != len(paragraphs):
+                raise MarkdownError(line, f"{key} 的写法太特殊，没法确定每一段在第几行：请改用 {key}: | 加缩进的多行写法")
             for n, para in enumerate(paragraphs):
                 children = parser.parseInline(" ".join(para.split("\n")))[0].children
-                para_line = starts[n] if len(starts) == len(paragraphs) else line + n
+                para_line = starts[n]
                 blocks.append(MdBlock(para_line, "paragraph", role, _short(para), tokens=children))
-    lists = meta.get("lists") or []
+    lists = meta.get("lists")
+    lists = [] if lists is None else lists  # an empty value is fine; 0, false and "" are type errors
     allowed = ("figures", "tables", "symbols")
     if not isinstance(lists, list) or any(not isinstance(x, str) or x not in allowed for x in lists):
         raise MarkdownError(_key_line(content_lines, "lists", offset), "lists 要写成列表，只能取 figures、tables、symbols，例如 lists: [figures, tables]")
@@ -4335,10 +4690,11 @@ class _Walker:
         self.equations = equations
         self.base_dir = base_dir
         self.blocks: list[MdBlock] = []
-        self.footnotes: dict[str, str] = {}
+        self.footnotes: dict[str, list[Token]] = {}
         self.section = "chapter"  # chapter | references | appendix | acknowledgement | symbols
         self.have_chapter = False
         self.pending_caption: Optional[MdBlock] = None
+        self.symbols_heading: Optional[int] = None  # line of an "# 主要符号说明" still waiting for its table
 
     # -- helpers
     @staticmethod
@@ -4348,9 +4704,10 @@ class _Walker:
     def _check_inline(self, inline: Token, line: int, *, heading: bool = False,
                       allow_image: bool = False) -> list[Token]:
         children = inline.children or []
-        if heading and CITATION_RE.search(inline.content):
-            raise MarkdownError(line, "各级标题里不能有引用标注")
         for child in children:
+            # only plain text: "$a[1]$" (formula) and "`arr[1]`" (code) are not citations
+            if heading and child.type == "text" and CITATION_RE.search(child.content):
+                raise MarkdownError(line, "各级标题里不能有引用标注")
             if child.type == "text" and _FOOTNOTE_LEFTOVER_RE.search(child.content):
                 raise MarkdownError(line, f"脚注标记 {child.content.strip()} 没有对应的脚注定义")
             if child.type == "image" and not allow_image:
@@ -4383,13 +4740,19 @@ class _Walker:
                 what = {"fence": "代码块", "code_block": "代码块", "blockquote_open": "引用块",
                         "hr": "分隔线", "html_block": "HTML"}.get(tok.type, tok.type)
                 raise MarkdownError(self._line(tok) if tok.map else None, f"暂不支持 {what}")
+        self._close_symbols()
         if self.pending_caption is not None:
             raise MarkdownError(self.pending_caption.index, "表题（Table: …）后面必须紧跟一张表格")
+
+    def _close_symbols(self) -> None:
+        if self.symbols_heading is not None:
+            raise MarkdownError(self.symbols_heading, "「# 主要符号说明」下面必须有一张三列表格（符号、含义、单位）；不需要这张表就把标题删掉")
 
     # -- headings
     _HAND_NUMBERED = re.compile(r"^(?:第\s*[\d一二三四五六七八九十]+\s*章|\d+(?:\.\d+)*(?:\s|、|\.\s))")
 
     def _heading(self, inline: Token, level: int, line: int) -> None:
+        self._close_symbols()
         text = inline.content.strip()
         children = self._check_inline(inline, line, heading=True)
         if level > 3:
@@ -4418,6 +4781,8 @@ class _Walker:
         }
         if text in table:
             role, self.section = table[text]
+            if text == "主要符号说明":
+                self.symbols_heading = line
         elif appendix:
             role, self.section = "appendix_heading", "appendix"
         else:
@@ -4502,7 +4867,19 @@ class _Walker:
             if not re.fullmatch(rf"fig:{ID}", str(ident)):
                 raise MarkdownError(line, "图的标识要写成 {#fig:名称}")
             ident = str(ident)[4:]
-        self._add(MdBlock(line, "figure", "figure", alt, src=path, ident=ident, caption=alt, tokens=[img]))
+        self._add(MdBlock(line, "figure", "figure", alt, src=path, ident=ident, caption=alt, tokens=list(img.children or [])))
+
+    @staticmethod
+    def _caption_tokens(children: list[Token]) -> list[Token]:
+        """The caption's inline tokens without the leading "Table:" and the trailing "{#tbl:…}"."""
+        tokens = list(children)
+        if tokens and tokens[0].type == "text":
+            tokens[0].content = re.sub(r"^Table:\s*", "", tokens[0].content)
+        if tokens and tokens[-1].type == "text":
+            tokens[-1].content = re.sub(r"\s*\{#tbl:[^}]*\}\s*$", "", tokens[-1].content)
+            if not tokens[-1].content:
+                tokens.pop()
+        return tokens
 
     def _table_caption(self, text: str, children: list[Token], line: int, following: Optional[Token]) -> None:
         match = _CAPTION_RE.match(text)
@@ -4517,7 +4894,7 @@ class _Walker:
             raise MarkdownError(line, f"表题花括号里不认识的内容：{rest}")
         block = MdBlock(
             line, "paragraph", "table_caption", match.group("cap"),
-            ident=match.group("id"), caption=match.group("cap"),
+            ident=match.group("id"), caption=match.group("cap"), tokens=self._caption_tokens(children),
             header_rows=int(header.group(1)) if header else 1,
         )
         self._require_chapter(line)
@@ -4547,6 +4924,7 @@ class _Walker:
                 raise MarkdownError(line, "主要符号说明下只能放一张表格")
             if len(rows[0]) != 3:
                 raise MarkdownError(line, "主要符号说明表必须是三列：符号、含义、单位")
+            self.symbols_heading = None
             self._add(MdBlock(line, "table", "symbol_table", _short(" ".join(c.text for c in rows[0])), rows=rows))
             return j + 1
         if caption is None:
@@ -4609,10 +4987,12 @@ class _Walker:
                     if self.section == "symbols":
                         raise MarkdownError(line, "「主要符号说明」下面只能放一张表格")
                     if self.section == "references":
-                        role = "reference_item"
+                        # "- [1] ..." works like a "[1] ..." line: the label is removed and checked
+                        self._reference_entries(children, line)
                     else:
                         role = "list_item" if first else "body"
-                    self._add(MdBlock(line, "paragraph", role, _short(inline.content), level=depth, number=number if role == "list_item" else 0, tokens=children))
+                        self._add(MdBlock(line, "paragraph", role, _short(inline.content), level=depth,
+                                          number=number if role == "list_item" else 0, tokens=children))
                     first = False
                     i += 3
                 elif tok.type in ("bullet_list_open", "ordered_list_open"):
@@ -4631,9 +5011,15 @@ class _Walker:
             if tok.type == "footnote_open":
                 label, parts = tok.meta["label"], []
             elif tok.type == "inline":
-                parts.append(tok.content.strip())
+                line = tok.map[0] + 1 if tok.map else None
+                children = self._check_inline(tok, line or 0)
+                if any(c.type == "footnote_ref" for c in children):
+                    raise MarkdownError(line, "脚注里不能再放脚注")
+                if parts:
+                    parts.append(_plain(" "))  # several paragraphs of one footnote are joined by a space
+                parts.extend(children)
             elif tok.type == "footnote_close":
-                self.footnotes[label] = " ".join(parts)
+                self.footnotes[label] = parts
             j += 1
         return j + 1
 
@@ -4737,7 +5123,26 @@ def apply_structure(parsed: ParsedMarkdown, structure: Structure) -> list[MdBloc
             block.role = role
         if block.role != "discard":
             kept.append(block)
+    _renumber_list_items(kept)
     return kept
+
+
+def _renumber_list_items(blocks: list[MdBlock]) -> None:
+    """Give list items that came from an edited role (``body`` -> ``list_item``) a number.
+
+    Items the parser numbered keep their number; an edited one (number 0, depth 0)
+    continues the count of its run of consecutive list items.
+    """
+    counters: dict[int, int] = {}
+    for block in blocks:
+        if block.role != "list_item":
+            counters = {}
+            continue
+        if block.number == 0:
+            block.number = counters.get(block.level, 0) + 1
+        counters[block.level] = block.number
+        for deeper in [d for d in counters if d > block.level]:
+            del counters[deeper]
 ````
 
 **`examples/bigc-sample/thesis.md`**
@@ -4888,7 +5293,7 @@ Table: 网络各层的主要参数 {#tbl:layers}
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_markdown_analyzer.py -q`
-Expected: `41 passed`
+Expected: `55 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -5081,7 +5486,7 @@ git commit -m "feat(cli): add the analyze command" -m "Co-Authored-By: Claude Op
 ### Task 12: 自动编号和行内内容渲染
 
 - `numbering.py`：章（`第1章`）、节（`1.1`）、小节（`1.1.1`）、附录（`附录A`，要求按 A、B、C 顺序）、图（`图1-1`）、表（`表1-1`）、公式（`（1-1）`）。图表公式的第一个数字是章号，附录里是字母（`图A-1`）。「# 主要符号说明」不算章。全文只有一个公式时公式不编号。
-- `inline.py`：把 markdown-it 的行内记号变成 Word 的文字片段（run）。直接格式只用于有语义的东西：加粗、斜体、上标（引用角标、脚注编号）、红色（转不了的公式）、行内代码用 Courier New。`[@fig:id]` 换成编号文字；`$…$` 换成 OMML（行内公式传 `display=False`；转不了的公式整段保留 LaTeX 原文标红）；脚注登记到 `FootnoteCollector`。段内换行（softbreak）在中文后面不加空格，在英文单词之间加一个空格。
+- `inline.py`：把 markdown-it 的行内记号变成 Word 的文字片段（run）；脚注的内容也走这里，所以脚注里的加粗、斜体、公式都保留。直接格式只用于有语义的东西：加粗、斜体、上标（引用角标、脚注编号）、红色（转不了的公式）、行内代码用 Courier New。`[@fig:id]` 换成编号文字；`$…$` 换成 OMML（行内公式传 `display=False`；转不了的公式整段保留 LaTeX 原文标红）；脚注登记到 `FootnoteCollector`。段内换行（softbreak）在中文后面不加空格，在英文单词之间加一个空格。
 
 **Files:**
 - Create: `src/thesis_format/build/__init__.py`
@@ -5172,15 +5577,21 @@ from markdown_it.token import Token
 
 from thesis_format.layout.xmlutil import text_of
 from thesis_format.analyze.markdown_analyzer import make_parser
-from thesis_format.build.inline import InlineContext, render_inline, render_plain
+from thesis_format.build.inline import InlineContext, render_inline
 from thesis_format.errors import MarkdownError
 from thesis_format.layout.footnotes import FootnoteCollector
+
+
+def _text_token(text):
+    token = Token("text", "", 0)
+    token.content = text
+    return token
 
 
 def make_ctx(**kw):
     ctx = dict(
         refs={"fig:a": "图1-1", "eq:e": "式（2-1）"},
-        footnote_texts={"1": "脚注内容"},
+        footnote_tokens={"1": [_text_token("脚注内容")]},
         collector=FootnoteCollector(),
         warnings=[],
         source_name="t.md",
@@ -5259,7 +5670,7 @@ def test_unsupported_inline_math_is_red_and_reported(fake_unsupported_math):
 
 def test_footnote_reference_registers_the_text():
     p, ctx = render("正文[^1]。")
-    assert ctx.collector.texts == ["脚注内容"]
+    assert [text_of(el_) for entry in ctx.collector.entries for el_ in entry] == ["脚注内容"]
     assert p.xpath("string(.//w:footnoteReference/@w:id)") == "1"
     assert p.xpath("string(.//w:rStyle/@w:val)") == "FootnoteReference"
 
@@ -5278,10 +5689,36 @@ def test_soft_break_adds_a_space_only_between_latin_words():
     assert text_of(p) == "中文继续"
 
 
-def test_render_plain_handles_captions():
-    p = OxmlElement("w:p")
-    render_plain(p, "某表[3]的数据，见[@fig:a]", make_ctx(), 7)
-    assert runs(p) == [("某表", False), ("[3]", True), ("的数据，见", False), ("图1-1", False)]
+def test_footnotes_keep_bold_italic_and_inline_formulas():
+    from thesis_format.analyze.markdown_analyzer import make_parser
+
+    inlines = [t for t in make_parser().parse("见[^1]\n\n[^1]: **粗**和*斜*以及 $x^2$ 公式。") if t.type == "inline"]
+    ctx = make_ctx(footnote_tokens={"1": inlines[1].children})
+    render_inline(OxmlElement("w:p"), inlines[0].children, ctx, 5)
+    (entry,) = ctx.collector.entries
+    assert [c.tag.split("}")[1] for c in entry] == ["r", "r", "r", "r", "oMath", "r"]
+    assert entry[0].find(qn("w:rPr")).find(qn("w:b")) is not None
+    assert entry[2].find(qn("w:rPr")).find(qn("w:i")) is not None
+    assert ctx.warnings == []
+
+
+def test_wenxian_citations_are_plain_in_every_context():
+    p, _ = render("文献[12]提出，**文献**[3]和 `x` 文献 [4]；研究[5]表明")
+    assert runs(p)[0] == ("文献[12]提出，", False)
+    texts = runs(p)
+    assert [t for t, sup in texts if sup] == ["[5]"]  # only the one that is not part of a sentence
+    assert "".join(t for t, _ in texts) == "文献[12]提出，文献[3]和 x 文献 [4]；研究[5]表明"
+
+
+def test_footnotes_follow_the_same_citation_rule():
+    from thesis_format.analyze.markdown_analyzer import make_parser
+
+    inlines = [t for t in make_parser().parse("见[^1]\n\n[^1]: 参考文献[7]指出，另见[8]。") if t.type == "inline"]
+    ctx = make_ctx(footnote_tokens={"1": inlines[1].children})
+    render_inline(OxmlElement("w:p"), inlines[0].children, ctx, 5)
+    (entry,) = ctx.collector.entries
+    got = [(text_of(r), r.find(qn("w:rPr")) is not None and r.find(qn("w:rPr")).find(qn("w:vertAlign")) is not None) for r in entry]
+    assert got == [("参考文献[7]指出，另见", False), ("[8]", True), ("。", False)]
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -5413,7 +5850,7 @@ CODE_FONT = "Courier New"
 @dataclass
 class InlineContext:
     refs: dict[str, str]          # "fig:id" -> "图1-1"
-    footnote_texts: dict[str, str]  # markdown label -> footnote text
+    footnote_tokens: dict[str, list[Token]]  # markdown label -> inline tokens of the footnote
     collector: FootnoteCollector
     warnings: list[BuildWarning]
     source_name: str = ""
@@ -5426,6 +5863,7 @@ class InlineContext:
 class _Marks:
     bold: int = 0
     italic: int = 0
+    tail: str = ""  # the last characters written before the current text (for "文献[12]")
 
 
 def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line: int,
@@ -5438,6 +5876,7 @@ def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line:
         if key not in ctx.refs:
             raise MarkdownError(line, f"引用了没有编号的 {key}")
         p.append(text_run(ctx.refs[key], bold=bool(marks.bold), italic=bool(marks.italic)))
+        marks.tail = ctx.refs[key]
         pos = match.end()
     _plain(p, text[pos:], marks, citations)
 
@@ -5445,9 +5884,10 @@ def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line:
 def _plain(p: etree._Element, text: str, marks: _Marks, citations: bool) -> None:
     if not text:
         return
-    pieces = split_citations(text) if citations else [(text, False)]
+    pieces = split_citations(text, marks.tail) if citations else [(text, False)]
     for piece, is_citation in pieces:
         p.append(text_run(piece, bold=bool(marks.bold), italic=bool(marks.italic), superscript=is_citation))
+    marks.tail = (marks.tail + text)[-40:]
 
 
 def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, line: int,
@@ -5476,31 +5916,30 @@ def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, li
             marks.italic -= 1
         elif kind == "code_inline":
             p.append(text_run(tok.content, font=CODE_FONT))
+            marks.tail = ""
         elif kind in ("link_open", "link_close"):
             continue
         elif kind == "math_inline":
             nodes, _ = math_nodes(tok.content, display=False, location=ctx.where(line), warnings=ctx.warnings)
             for node in nodes:
                 p.append(node)
+            marks.tail = ""
         elif kind == "footnote_ref":
             label = tok.meta["label"]
-            if label not in ctx.footnote_texts:
+            if label not in ctx.footnote_tokens:
                 raise MarkdownError(line, f"脚注 [^{label}] 没有定义")
-            p.append(ctx.collector.reference_run(ctx.collector.add(ctx.footnote_texts[label])))
+            body = el("p")  # footnotes keep bold, italic, inline formulas and the same citation rule
+            render_inline(body, ctx.footnote_tokens[label], ctx, line, citations=True)
+            p.append(ctx.collector.reference_run(ctx.collector.add(list(body))))
+            marks.tail = ""
         else:
             raise MarkdownError(line, f"行内内容暂不支持：{kind}")
-
-
-def render_plain(p: etree._Element, text: str, ctx: InlineContext, line: int,
-                 *, citations: bool = True) -> None:
-    """Captions and labels are plain strings; they still get citation marks and cross references."""
-    _text(p, text, _Marks(), ctx, line, citations=citations)
 ```
 
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_numbering.py tests/test_inline.py -q`
-Expected: `17 passed`
+Expected: `19 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -5526,9 +5965,11 @@ git commit -m "feat(build): add automatic numbering and inline rendering" -m "Co
 
 标题文字来自配置里的 `parts`，不来自 Markdown（Markdown 里的 `# 参考文献` 只用来识别）。
 
-最小自检（`selfcheck.py`）：用 python-docx 重新打开生成的文件，断言样式齐全、关键样式的字体和字号、节数、每节 `pgNumType`、每节页眉文字，以及域和设置。域和设置按命名空间读取，不搜字符串：每节页脚要有一个完整的 `PAGE` 复杂域（begin、`instrText`、separate、end 都在），正文里要有完整的 `TOC \o` 域，声明页要有对应的 TC 域并且目录域带 `\f`，`w:updateFields` 要存在且 `w:val` 不是 false。页脚里写着普通文字「PAGE」、正文里写着普通文字「TOC \o」、`updateFields` 设成 false，都必须被逐项报错（测试里有反例）。完整的 check 在 P4 做。
+最小自检（`selfcheck.py`）：用 python-docx 重新打开生成的文件，断言样式齐全、关键样式的字体和字号、节数、每节 `pgNumType`、每节页眉文字，以及域和设置。域和设置按命名空间读取，不搜字符串：每节页脚要有一个完整的 `PAGE` 复杂域（begin、`instrText`、separate、end 都在），正文里要有完整的 `TOC \o` 域，声明页要有对应的 TC 域并且目录域带 `\f`，`w:updateFields` 要存在且 `w:val` 不是 false。每一节的页脚都不能链接到前一节（链接了的话 python-docx 会读到上一节的页脚，PAGE 检查会假通过），启用了图清单、表清单时要有各自完整的 `TOC \t` 域，`settings.xml` 里不能有 `attachedTemplate`。页脚里写着普通文字「PAGE」、正文里写着普通文字「TOC \o」、`updateFields` 设成 false，都必须被逐项报错（测试里有反例）。完整的 check 在 P4 做。
 
-符号表在 build 时按符号的英文字母顺序排序（规范 3.4），整行一起移动；排序键是符号里的字母和数字（`$\alpha$` 按 alpha，`$s_i$` 按 si），不分大小写。表头行不动。
+符号表在 build 时按符号的英文字母顺序排序（规范 3.4），整行一起移动；排序键是符号里的字母和数字（`$\alpha$` 按 alpha，`$s_i$` 按 si），不分大小写，先去掉只起修饰作用的命令（`\hat`、`\bar`、`\vec`、`\tilde`、`\dot`、`\mathbf`、`\mathrm`、`\text` 等：`$\hat{I}$` 按 i，`$\mathbf{x}$` 按 x）。表头行不动。
+
+「紧跟表格之后」的状态只在一节之内有效：每一节开头都清零，所以以表格结尾的附录后面，致谢的第一段不会错套「表后正文」样式。图题、表题通过 `render_inline` 渲染，行内公式和斜体都保留；正文、表格单元格、图题、表题、脚注用同一条引用规则：`[n]` 紧跟在「文献」「参考文献」后面不设上标，其余设上标（摘要里不放引用）。示例论文里表3-2 的「文献[12]方法」因此保持正文字号。
 
 含行内公式的正文段落用 `Math` 派生样式（最小值 20 磅），没有行内公式的仍然固定 20 磅；转不了的公式是红色文字，不算公式，不改行距。
 
@@ -5564,10 +6005,12 @@ import zipfile
 import pytest
 from docx import Document
 from docx.oxml.ns import qn
+from lxml import etree
 
-from thesis_format.layout.xmlutil import text_of
 from thesis_format.analyze.markdown_analyzer import analyze_markdown
 from thesis_format.build.from_markdown import build_from_markdown
+from thesis_format.layout.xmlutil import text_of
+from thesis_format.profile import load_profile
 from thesis_format.structure import StructureError, load_structure, save_structure
 
 
@@ -5727,7 +6170,9 @@ def test_unsupported_math_stays_red_and_is_reported(built_sample, tmp_path, fake
     analyze_markdown(src, tmp_path / "s.json")
     result = build_from_markdown(tmp_path / "s.json", profile, tmp_path / "o.docx")
     assert [w.kind for w in result.warnings] == ["math"]
-    assert result.warnings[0].location == "t.md:132"  # first line of the table that holds the formula
+    table_line = next(i for i, line in enumerate(src.read_text(encoding="utf-8").split("\n"), 1) if "unsupportedcmd" in line)
+    first_table_line = max(i for i in range(1, table_line) if src.read_text(encoding="utf-8").split("\n")[i - 1].startswith("Table:")) + 1
+    assert result.warnings[0].location == f"t.md:{first_table_line}"  # first line of the table that holds the formula
     doc = Document(str(tmp_path / "o.docx"))
     red = doc.element.body.xpath('.//w:r[w:rPr/w:color/@w:val="FF0000"]')
     assert [text_of(r) for r in red] == ["$\\unsupportedcmd$"]
@@ -5834,6 +6279,140 @@ def test_declaration_fallback_builds_and_passes_the_self_check(built_sample, tmp
     with zipfile.ZipFile(tmp_path / "f.docx") as z:
         xml = z.read("word/document.xml").decode("utf-8")
     assert " TC " not in xml and "\\f " not in xml
+
+
+def test_first_paragraph_after_a_table_ending_section_is_plain_body(built_sample):
+    work, _, _ = built_sample
+    _, paragraphs = body_paragraphs(work / "thesis.docx")
+    i = paragraphs.index(("Heading1", "致谢"))  # the appendix before it ends with a table
+    assert paragraphs[i + 1][0] == "ThesisBody"
+    assert paragraphs[i - 1][0] != "ThesisBody"  # i.e. the appendix really does end with a table block
+
+
+def test_abstract_and_keywords_labels_are_bold_and_words_are_separated(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    by_style = [p for p in doc.paragraphs if p.style.style_id == "ThesisKeywords"]
+    zh, en = by_style
+    assert [(r.text, bool(r.font.bold)) for r in zh.runs] == [
+        ("关键词：", True), ("印刷品；缺陷检测；机器视觉；轻量卷积网络", False)
+    ]
+    assert [(r.text, bool(r.font.bold)) for r in en.runs] == [
+        ("KEYWORDS：", True), ("printed products; defect detection; machine vision; lightweight CNN", False)
+    ]
+    abstracts = [p.text for p in doc.paragraphs[:3]]
+    assert abstracts[0] == "摘要" and abstracts[1].startswith("针对印刷品表面缺陷检测")
+
+
+def test_appendix_text_after_a_table_uses_the_appendix_after_table_styles(md_file, build_md):
+    body = (
+        "# 引言\n\n正文。\n\n# 附录A 数据\n\n"
+        "Table: 表一 {#tbl:a}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n表后的附录正文。\n\n"
+        "Table: 表二 {#tbl:b}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n含公式 $x$ 的表后附录正文。\n"
+    )
+    docx, _ = build_md(md_file(body))
+    doc = Document(str(docx))
+    style_of = lambda prefix: next(p.style.style_id for p in doc.paragraphs if p.text.startswith(prefix))  # noqa: E731
+    assert style_of("表后的附录正文") == "ThesisAppendixBodyAfterTable"
+    assert style_of("含公式") == "ThesisAppendixBodyAfterTableMath"
+    ids = {s.get(qn("w:styleId")) for s in doc.styles.element.findall(qn("w:style"))}
+    assert {"ThesisAppendixBodyAfterTable", "ThesisAppendixBodyAfterTableMath"} <= ids  # both are defined
+
+
+def test_citations_in_table_cells_follow_the_same_rule_as_the_body(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    cell = next(c for t in doc.tables for row in t.rows for c in row.cells if c.text.startswith("文献"))
+    # "文献[12]方法": the number is part of the sentence, so it keeps the running-text size
+    assert [(r.text, bool(r.font.superscript)) for r in cell.paragraphs[0].runs] == [("文献[12]方法", False)]
+
+
+def test_one_rule_for_body_cells_captions_and_footnotes(md_file, build_md):
+    body = (
+        "# 引言\n\n文献[1]提出，研究[2]表明[^n]。\n\n"
+        "Table: 文献[3]的数据[4] {#tbl:a}\n| 来源 | 备注 |\n|---|---|\n| 文献[5] | 见[6] |\n\n"
+        "[^n]: 参考文献[7]指出[8]。\n"
+    )
+    docx, _ = build_md(md_file(body))
+    doc = Document(str(docx))
+    sup = lambda paragraph: [r.text for r in paragraph.runs if r.font.superscript]  # noqa: E731
+    body_p = next(p for p in doc.paragraphs if p.text.startswith("文献[1]"))
+    assert sup(body_p) == ["[2]"]
+    caption = next(p for p in doc.paragraphs if p.style.style_id == "TableCaption")
+    assert sup(caption) == ["[4]"] and "文献[3]的数据" in caption.text
+    cells = [c.paragraphs[0] for c in doc.tables[0].rows[1].cells]
+    assert [sup(c) for c in cells] == [[], ["[6]"]]
+    with zipfile.ZipFile(docx) as z:
+        note = etree.fromstring(z.read("word/footnotes.xml"))
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    marked = note.xpath('//w:footnote[@w:id="1"]//w:r[w:rPr/w:vertAlign]/w:t/text()', namespaces={"w": W})
+    assert marked == ["[8]"]
+
+
+def test_caption_formulas_and_italics_are_rendered(md_file, build_md, write_png, tmp_path):
+    write_png(tmp_path / "a.png", 8, 8)
+    body = (
+        "# 引言\n\n![指标 *F* 与 $F_1$](a.png){#fig:a}\n\n"
+        "Table: 数据 $x$ 的统计 {#tbl:t}\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+    )
+    docx, _ = build_md(md_file(body))
+    doc = Document(str(docx))
+    figure = next(p for p in doc.paragraphs if p.style.style_id == "FigureCaption")._p
+    assert [c.tag.split("}")[1] for c in figure if not c.tag.endswith("pPr")] == ["r", "r", "r", "r", "oMath"]  # label, text, italic F, text, formula
+    assert figure.xpath("count(w:r[w:rPr/w:i])") == 1
+    assert "$" not in text_of(figure) and "*" not in text_of(figure)
+    table = next(p for p in doc.paragraphs if p.style.style_id == "TableCaption")._p
+    assert len(table.xpath("m:oMath")) == 1
+    assert text_of(table) == "表1-1 数据  的统计"  # no "{#tbl:t}" and no "Table:" left behind
+
+
+def test_symbol_sort_ignores_decoration_commands(md_file, build_md):
+    body = (
+        "# 主要符号说明\n\n| 符号 | 含义 | 单位 |\n|---|---|---|\n"
+        "| $\\mathbf{x}$ | 第四 | m |\n| $\\hat{I}$ | 第二 | A |\n| $\\mathrm{max}$ | 第三 | - |\n"
+        "| $\\bar{a}$ | 第一 | s |\n\n# 引言\n\n正文。\n"
+    )
+    docx, _ = build_md(md_file(body))
+    rows = [[c.text for c in row.cells] for row in Document(str(docx)).tables[0].rows]
+    assert [r[1] for r in rows[1:]] == ["第一", "第二", "第三", "第四"]  # a, i, max, x
+
+
+def test_symbol_key_examples():
+    from thesis_format.build.from_markdown import _symbol_key
+
+    expected = {
+        r"$\hat{I}$": "i", r"$\mathbf{x}$": "x", r"$\mathrm{max}$": "max",
+        r"$\alpha$": "alpha", r"$\vec{v}_0$": "v0", "$s_i$": "si",
+    }
+    assert {text: _symbol_key(text)[0] for text in expected} == expected
+
+
+def test_edited_list_items_get_real_numbers_in_the_document(md_file, tmp_path):
+    path = md_file("# 引言\n\n- 甲\n- 乙\n\n丙段落\n")
+    analyze_markdown(path, tmp_path / "s.json")
+    structure = load_structure(tmp_path / "s.json")
+    next(b for b in structure.blocks if b.text == "丙段落").role = "list_item"
+    save_structure(structure, tmp_path / "s.json")
+    build_from_markdown(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o.docx")
+    _, paragraphs = body_paragraphs(tmp_path / "o.docx")
+    assert [t for _, t in paragraphs if t[:1] == "("] == ["(1)甲", "(2)乙", "(3)丙段落"]
+
+
+def test_footnotes_keep_rich_text_and_formulas_in_the_document(md_file, build_md):
+    docx, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 见**粗体**、*斜体*和 $x^2$。\n"))
+    assert result.problems == [] and result.warnings == []
+    with zipfile.ZipFile(docx) as z:
+        root = etree.fromstring(z.read("word/footnotes.xml"))
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "m": "http://schemas.openxmlformats.org/officeDocument/2006/math"}
+    note = root.xpath('w:footnote[@w:id="1"]', namespaces=ns)[0]
+    assert len(note.xpath(".//m:oMath", namespaces=ns)) == 1
+    assert len(note.xpath(".//w:r[w:rPr/w:b]", namespaces=ns)) == 1 and len(note.xpath(".//w:r[w:rPr/w:i]", namespaces=ns)) == 1
+
+
+def test_a_heading_with_a_formula_is_built(md_file, build_md):
+    docx, result = build_md(md_file("# 引言\n\n## 数组 $a[1]$ 的用法\n\n正文。\n"))
+    heading = next(p for p in Document(str(docx)).paragraphs if p.style.style_id == "Heading2")
+    assert heading.text.startswith("1.1  数组") and len(heading._p.xpath("m:oMath")) == 1
 ```
 
 **`tests/test_selfcheck.py`**
@@ -5848,18 +6427,18 @@ from thesis_format.build.selfcheck import selfcheck
 
 def test_selfcheck_passes_on_the_sample(built_sample):
     work, profile, result = built_sample
-    assert selfcheck(work / "thesis.docx", profile, result.plans) == []
+    assert selfcheck(work / "thesis.docx", profile, result.plans, result.lists) == []
 
 
 def test_selfcheck_reports_wrong_section_count_header_and_format(built_sample):
     work, profile, result = built_sample
     plans = list(result.plans)
-    problems = selfcheck(work / "thesis.docx", profile, plans[:-1])
+    problems = selfcheck(work / "thesis.docx", profile, plans[:-1], result.lists)
     assert any("节数是 14，应为 13" in p for p in problems)
 
     plans[1] = dataclasses.replace(plans[1], header_right="别的")
     plans[7] = dataclasses.replace(plans[7], num_fmt="upperRoman")
-    problems = selfcheck(work / "thesis.docx", profile, plans)
+    problems = selfcheck(work / "thesis.docx", profile, plans, result.lists)
     assert any("第 2 节的页眉" in p for p in problems)
     assert any("第 8 节的页码格式不是 upperRoman" in p for p in problems)
 
@@ -5867,7 +6446,7 @@ def test_selfcheck_reports_wrong_section_count_header_and_format(built_sample):
 def test_selfcheck_reports_unreadable_files(built_sample, tmp_path):
     _, profile, result = built_sample
     (tmp_path / "x.docx").write_bytes(b"not a zip")
-    assert "无法重新打开" in selfcheck(tmp_path / "x.docx", profile, result.plans)[0]
+    assert "无法重新打开" in selfcheck(tmp_path / "x.docx", profile, result.plans, result.lists)[0]
 
 
 # ---- counter-examples: look-alikes must not pass for the real thing ----------
@@ -5888,7 +6467,7 @@ def test_plain_text_page_in_a_footer_is_not_a_page_field(built_sample, tmp_path)
     work, profile, result = built_sample
     fake = lambda xml: re.sub(r"<w:p>.*</w:p>", '<w:p><w:r><w:t>PAGE</w:t></w:r></w:p>', xml, flags=re.S)  # noqa: E731
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/footer1.xml", fake)
-    problems = selfcheck(path, profile, result.plans)
+    problems = selfcheck(path, profile, result.plans, result.lists)
     assert problems == ["第 1 节的页脚没有完整的 PAGE 域（begin、separate、end）"]
 
 
@@ -5896,7 +6475,7 @@ def test_page_field_without_end_is_incomplete(built_sample, tmp_path):
     work, profile, result = built_sample
     drop_end = lambda xml: xml.replace('<w:fldChar w:fldCharType="end"/>', "")  # noqa: E731
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/footer2.xml", drop_end)
-    assert selfcheck(path, profile, result.plans) == ["第 2 节的页脚没有完整的 PAGE 域（begin、separate、end）"]
+    assert selfcheck(path, profile, result.plans, result.lists) == ["第 2 节的页脚没有完整的 PAGE 域（begin、separate、end）"]
 
 
 def test_plain_text_toc_in_the_body_is_not_a_toc_field(built_sample, tmp_path):
@@ -5907,7 +6486,7 @@ def test_plain_text_toc_in_the_body_is_not_a_toc_field(built_sample, tmp_path):
         return xml.replace("</w:body>", '<w:p><w:r><w:t>TOC \\o "1-3"</w:t></w:r></w:p></w:body>')
 
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/document.xml", edit)
-    problems = selfcheck(path, profile, result.plans)
+    problems = selfcheck(path, profile, result.plans, result.lists)
     assert any("没有完整的目录域" in p for p in problems), problems
 
 
@@ -5919,7 +6498,7 @@ def test_toc_field_without_separate_is_incomplete(built_sample, tmp_path):
         return xml.replace(marker, "", 1) if "TOC \\o" in xml else xml
 
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/document.xml", edit)
-    problems = selfcheck(path, profile, result.plans)
+    problems = selfcheck(path, profile, result.plans, result.lists)
     assert any("没有完整的目录域" in p for p in problems), problems
 
 
@@ -5927,15 +6506,44 @@ def test_update_fields_switched_off_is_reported(built_sample, tmp_path):
     work, profile, result = built_sample
     off = lambda xml: xml.replace('<w:updateFields w:val="true"/>', '<w:updateFields w:val="false"/>')  # noqa: E731
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/settings.xml", off)
-    assert selfcheck(path, profile, result.plans) == ["settings.xml 里的 updateFields 没有打开"]
+    assert selfcheck(path, profile, result.plans, result.lists) == ["settings.xml 里的 updateFields 没有打开"]
 
 
 def test_missing_declaration_tc_entry_is_reported(built_sample, tmp_path):
     work, profile, result = built_sample
     drop = lambda xml: xml.replace("TC &quot;", "XX &quot;").replace('TC "', 'XX "')  # noqa: E731
     path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/document.xml", drop)
-    problems = selfcheck(path, profile, result.plans)
+    problems = selfcheck(path, profile, result.plans, result.lists)
     assert any("缺少目录条目的 TC 域" in p for p in problems), problems
+
+
+def test_footer_linked_to_the_previous_section_is_reported(built_sample, tmp_path):
+    work, profile, result = built_sample
+
+    def unlink_third(xml):  # drop the footer reference of the third section: it now inherits the second
+        refs = list(re.finditer(r"<w:footerReference [^>]*/>", xml))
+        return xml[: refs[2].start()] + xml[refs[2].end():]
+
+    path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/document.xml", unlink_third)
+    assert selfcheck(path, profile, result.plans, result.lists) == ["第 3 节的页脚链接到了前一节"]
+
+
+def test_enabled_lists_need_their_own_toc_t_field(built_sample, tmp_path):
+    work, profile, result = built_sample
+    assert result.lists == ["figures", "tables", "symbols"]
+    rename = lambda xml: xml.replace('\\t &quot;表题,1&quot;', "\\t &quot;别的,1&quot;").replace('\\t "表题,1"', '\\t "别的,1"')  # noqa: E731
+    path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/document.xml", rename)
+    problems = selfcheck(path, profile, result.plans, result.lists)
+    assert len(problems) == 1 and "表清单" in problems[0] and "TOC \\h \\z \\t" in problems[0]
+    # a list that is switched off needs no field
+    assert selfcheck(path, profile, result.plans, ["figures"]) == []
+
+
+def test_attached_template_in_settings_is_reported(built_sample, tmp_path):
+    work, profile, result = built_sample
+    add = lambda xml: xml.replace("<w:zoom", '<w:attachedTemplate r:id="rId9"/><w:zoom')  # noqa: E731
+    path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/settings.xml", add)
+    assert "settings.xml 里有 attachedTemplate" in selfcheck(path, profile, result.plans, result.lists)
 ```
 
 **`tests/test_xml_order.py`**
@@ -6243,6 +6851,7 @@ from lxml import etree
 
 from thesis_format.layout.sections import SectionPlan
 from thesis_format.layout.styles import STYLE_IDS
+from thesis_format.layout.toc import LIST_STYLE_KEY, list_instruction
 from thesis_format.profile import Profile
 
 
@@ -6284,8 +6893,12 @@ def _complete(field: Field) -> bool:
     return field.separated and field.closed
 
 
-def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan]) -> list[str]:
-    """Return a list of problems (empty when the file looks right)."""
+def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan],
+              lists: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """Return a list of problems (empty when the file looks right).
+
+    ``lists`` are the lists that were built; a figure or table list needs its own ``TOC \\t`` field.
+    """
     problems: list[str] = []
     try:
         doc = Document(str(path))
@@ -6326,6 +6939,8 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan]) -> list[st
             expected = f"{profile.header.left_text}\t{plan.header_right}"
             if text != expected:
                 problems.append(f"第 {n} 节的页眉是 {text!r}，应为 {expected!r}")
+        if section.footer.is_linked_to_previous:
+            problems.append(f"第 {n} 节的页脚链接到了前一节")
         page_fields = [f for f in read_fields(section.footer._element) if f.instruction.strip() == "PAGE"]
         if not any(_complete(f) for f in page_fields):
             problems.append(f"第 {n} 节的页脚没有完整的 PAGE 域（begin、separate、end）")
@@ -6341,6 +6956,10 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan]) -> list[st
     toc = [f for f in fields if f.instruction.strip().startswith("TOC \\o")]
     if not any(_complete(f) for f in toc):
         problems.append("文档里没有完整的目录域（TOC \\o，需要 begin、separate、end）")
+    for key in (k for k in lists if k in LIST_STYLE_KEY):  # figures and tables have a TOC \\t field
+        wanted = list_instruction(profile, key)
+        if not any(f.instruction.strip() == wanted and _complete(f) for f in fields):
+            problems.append(f"启用了「{profile.parts[key].title}」，但文档里没有完整的域 {wanted}")
     entry = profile.declaration_toc_entry
     if entry:
         if not any(f.instruction.strip().startswith(f'TC "{entry}"') and "\\l 1" in f.instruction for f in fields):
@@ -6348,7 +6967,9 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan]) -> list[st
         if toc and not any("\\f" in f.instruction.split() for f in toc):
             problems.append("目录域没有 \\f 开关，收不到声明页的 TC 条目")
 
-    # settings: updateFields must be switched on, not merely present
+    # settings: no attached template (§7); updateFields must be switched on, not merely present
+    if settings_xml.find(qn("w:attachedTemplate")) is not None:
+        problems.append("settings.xml 里有 attachedTemplate")
     if profile.toc.update_fields_on_open and not _is_true(settings_xml.find(qn("w:updateFields"))):
         problems.append("settings.xml 里的 updateFields 没有打开")
     return problems
@@ -6370,7 +6991,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from thesis_format.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from thesis_format.build.inline import InlineContext, render_inline, render_plain
+from thesis_format.build.inline import InlineContext, render_inline
 from thesis_format.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from thesis_format.build.selfcheck import selfcheck
 from thesis_format.errors import BuildError, refuse_overwrite
@@ -6400,6 +7021,7 @@ class BuildResult:
     warnings: list[BuildWarning]
     plans: list[SectionPlan]
     problems: list[str]  # failures of the minimal self-check
+    lists: list[str] = field(default_factory=list)  # the figure/table/symbol lists that were built
 
 
 @dataclass
@@ -6432,9 +7054,19 @@ def _group(blocks: list[MdBlock]) -> list[_Unit]:
     return units
 
 
+#: LaTeX commands that only decorate a symbol; they are not part of its sort key
+_DECORATIONS = re.compile(
+    r"\\(?:hat|widehat|bar|overline|underline|vec|tilde|widetilde|dot|ddot|breve|check|acute|grave"
+    r"|mathbf|mathrm|mathit|mathsf|mathtt|mathcal|mathbb|mathfrak|boldsymbol|bm|text|operatorname)(?![A-Za-z])"
+)
+
+
 def _symbol_key(text: str) -> tuple[str, str]:
-    """Sort key of a symbol such as ``$\\alpha$`` or ``$s_i$``: its letters and digits, ignoring case."""
-    return re.sub(r"[^A-Za-z0-9]", "", text).lower(), text
+    """Sort key of a symbol such as ``$\\alpha$`` or ``$\\hat{I}$``: its letters and digits, ignoring case.
+
+    ``\\hat{I}`` sorts as ``i`` and ``\\mathbf{x}`` as ``x``; ``\\alpha`` sorts as ``alpha``.
+    """
+    return re.sub(r"[^A-Za-z0-9]", "", _DECORATIONS.sub("", text)).lower(), text
 
 
 class _Builder:
@@ -6471,10 +7103,11 @@ class _Builder:
     def _title(self, text: str, key: str = "heading_1") -> None:
         self._paragraph(style_id(key), [text_run(text)])
 
-    def _caption(self, key: str, label: str, text: str, line: int) -> None:
+    def _caption(self, key: str, label: str, tokens, line: int) -> None:
+        """Label, separator and the caption's inline content (italics, formulas, citation marks)."""
         p = el("p")
         p.append(text_run(f"{label}{self.profile.numbering.caption_separator}"))
-        render_plain(p, text, self.ctx, line)
+        render_inline(p, tokens, self.ctx, line, citations=True)
         add_caption(self.doc, key, list(p))
 
     # ----- parts -------------------------------------------------------------
@@ -6531,6 +7164,7 @@ class _Builder:
 
     # ----- blocks ------------------------------------------------------------
     def blocks(self, blocks: list[MdBlock], *, appendix: bool) -> None:
+        self.last = ""  # a new section never inherits "the previous block was a table"
         for b in blocks:
             after_table = self.last == "table"
             kind = b.role
@@ -6540,7 +7174,7 @@ class _Builder:
                 self.heading(b)
             elif b.role == "figure":
                 add_figure(self.doc, self.profile, b.src, b.caption)
-                self._caption("figure_caption", self.numbered.labels[b.index], b.caption, b.index)
+                self._caption("figure_caption", self.numbered.labels[b.index], b.tokens, b.index)
             elif b.role == "table_caption":
                 self.table_caption = b
                 continue  # emitted together with its table
@@ -6568,7 +7202,7 @@ class _Builder:
             return f"({number})"
         if depth == 1:
             return f"{number})"
-        return _CIRCLED[number - 1] if number <= len(_CIRCLED) else f"({number})"
+        return _CIRCLED[number - 1] if 1 <= number <= len(_CIRCLED) else f"({number})"
 
     def table(self, b: MdBlock, *, symbols: bool) -> None:
         if not symbols:
@@ -6576,12 +7210,12 @@ class _Builder:
             self.table_caption = None
             if caption is None:
                 raise BuildError(f"第 {b.index} 行：表格缺少表题（table_caption）")
-            self._caption("table_caption", self.numbered.labels[caption.index], caption.caption, caption.index)
+            self._caption("table_caption", self.numbered.labels[caption.index], caption.tokens, caption.index)
         rows = []
         for row in b.rows:
             cells = []
             for cell in row:
-                nodes = [] if cell.vmerge == "continue" else self._scratch(cell.tokens, b.index, citations=False)
+                nodes = [] if cell.vmerge == "continue" else self._scratch(cell.tokens, b.index, citations=True)
                 cells.append(TableCell(nodes, cell.colspan, cell.vmerge))
             rows.append(cells)
         widths = [w.twips() for w in self.profile.table.symbol_widths] if symbols else None
@@ -6679,13 +7313,15 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     apply_settings(builder.doc, profile, footnotes=bool(builder.collector))
     output.parent.mkdir(parents=True, exist_ok=True)
     save_document(builder.doc, output)
-    return BuildResult(output, builder.warnings, plans, selfcheck(output, profile, plans))
+    # a requested symbols list without its table has already stopped the build in _plan_parts
+    problems = selfcheck(output, profile, plans, lists)
+    return BuildResult(output, builder.warnings, plans, problems, lists)
 ```
 
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_build_markdown.py tests/test_selfcheck.py tests/test_xml_order.py tests/test_overwrite_guard.py tests/test_package_relations.py tests/test_schema_validation.py -q`
-Expected: `40 passed, 1 skipped`
+Expected: `54 passed, 1 skipped`
 
 其中 `tests/test_schema_validation.py` 在没有 `OOXML_XSD_DIR` 时是跳过的（`1 skipped`）。有 XSD 的话再跑一次，这一次应该真的校验：
 
@@ -7237,7 +7873,7 @@ git commit -m "test: add a long-TOC sample generator for the manual check" -m "C
 | 15 | 跨页重复表头 | 需要一张长表 | 示例里的表都很短，看不到。要验证的话：在 WPS 里把表3-1 复制若干行直到跨页，看第二页顶部有没有重复表头。（这一项用 `tblHeader` 实现，只能这样验证。）此外，「表1-1（续表）」本来就要用户手动加，程序不做 |
 | 16 | 公式 | 式（2-1）、（2-2）、（2-3） | 单独成行居中；编号写成全角括号「（2-1）」，右端对齐版心右边界，公式和编号之间没有点线；公式没有被截断（分式、求和完整显示）；式（2-3）里的求和上下限在符号上下还是右侧（P1 按行间公式生成上下限，进了带制表位的段落后可能被压到侧边，两种都能接受，但要记下来）。**式（2-2）是超宽公式，应该用无边框三列表格排版，公式在中间一列，编号在右列，不会被挤到下一行。** 如果它没有走表格，或者普通公式（2-1）也被误判成宽公式，把现象告诉我，调 `equation.est_char_width` |
 | 17 | 公式字体 | 点一个公式 | Cambria Math |
-| 18 | 引用角标 | 1.1 节、2.1 节等 | `[1]`、`[2,3]`、`[4-6]` 是上标，跟随正文小四；标题里没有引用 |
+| 18 | 引用角标 | 1.1 节、2.1 节、3.1 节、表3-2 | `[1]`、`[2,3]`、`[4-6]` 是上标，跟随正文小四；标题里没有引用；表3-2 里「文献[12]方法」的 `[12]` **不是**上标，和正文同字号（句子成分，GB/T 7714 的标注规则）。示例论文里别的「文献[n]」写法同理 |
 | 19 | 脚注 | 2.2.1 节 | 页面底部有脚注，编号是上标，脚注文字小五宋体 |
 | 20 | 参考文献 | 参考文献一页 | 从新的一页开始；标题三号黑体居中；条目五号，行距 16 磅；`[1]`～`[9]` 的悬挂缩进 0.64 cm，`[10]`～`[12]` 为 0.74 cm；编号后面是制表符，**首行文字和续行文字左端对齐**（看换行的条目，如 `[5]`、`[6]`） |
 | 21 | 附录 | 附录A | 「附录A」和「网络结构参数」各占一行，居中，三号黑体；目录里只有「附录A」；内容五号宋体，行距 16 磅 |
@@ -7252,7 +7888,7 @@ git commit -m "test: add a long-TOC sample generator for the manual check" -m "C
 | 25 | **章标题位置（§3.3 第 16 条）** | 把第 1、2、3、4 章第一页并排看，量标题距页眉线的距离 | 四章一样。这是研究结论第 1 条里没查清的：WPS 是否保留章首页的段前 24 磅。不一样的话，记下哪几章、差多少 |
 | 26 | 更新目录后分节还在 | 目录更新后翻到目录页之后 | 图清单还是从新的一页开始，页码还是罗马数字（目录域和分节符在不同段落里，应该不受影响） |
 | 27 | 目录条目的外观 | 看目录 | 条目是黑色，没有蓝色下划线（`Hyperlink` 样式被定义成「和正文一样」） |
-| 28 | 打开时的更新提示 | 重新打开文件 | 设置了 `updateFields`，WPS 可能提示、也可能不提示（设计文档 §12 已经说明不能依赖它），记下 WPS 的实际表现 |
+| 28 | 打开时的更新提示 | 重新打开文件 | 文件同时设置了 `updateFields`，目录和清单的域上还有 `w:dirty="true"`。WPS（以及 Word）可能提示更新、可能自动更新、也可能什么都不做（设计文档 §12 已经说明不能依赖它），记下实际表现：弹不弹提示、更新后页码对不对。无论怎样，用户手动更新域这一步不能省 |
 | 29 | **声明页的目录项（TC 域，Word 和 WPS 各做一遍）** | 在目录上右键 → 更新域 → 更新整个目录，**做两次**；每次更新后看目录最后一部分，再按 Alt+F9 看目录域代码 | 目录域代码是 `TOC \o "1-3" \h \z \u \f`。目录里声明**只出现一项**（两次更新后都是），条目全名是「独创性声明和学位论文授权使用声明」，不是「独创性声明」，也不是两项；页码指向声明页（最后一页）；第二次更新后没有多出重复项。声明页上的两个标题本身还在、格式不变，页面上看不到多余的字。**退路：** 如果 WPS 不认 TC 域（更新后目录里没有声明这一项，或者出现了域代码文字），按 `schools/bigc/declaration.yaml` 文件头的说明改成 `in_toc: true` 重新生成。那样目录里只显示「独创性声明」，这是可以接受的退路，请把 WPS 的表现告诉我 |
 | 30 | 附录两行的间距 | 附录A 页 | 「附录A」和「网络结构参数」各占一行，居中三号黑体，两行都是段前 24 磅、段后 18 磅（照规范），所以中间约 42 磅。看着是否太松；要改的话在 `appendix_title` 样式里调 |
 | 31 | 行内公式的行距 | 2.1、2.2、3.1 节里含 $I$、$\mu$、$s_i$、$F_1$ 的段落 | 这些段落的行距是「最小值 20 磅」：公式不被截断，行距和旁边没有公式的段落基本一致（有高公式时允许稍高）。没有公式的段落仍是固定 20 磅。段落对话框里应该分别显示「最小值 20 磅」和「固定值 20 磅」。需要时自己加一个行内分式 `$\frac{a}{b}$` 试一下 |
@@ -7261,6 +7897,9 @@ git commit -m "test: add a long-TOC sample generator for the manual check" -m "C
 | 34 | 主要符号说明表的顺序 | 主要符号说明那一页 | 示例论文里写的顺序是 s_i、R、N、P，页面上应该是 N、P、R、s_i（按英文字母），每行的含义和单位跟着符号走 |
 | 35 | **长目录：节、页眉、页码续号（`long-toc.docx`，Word 和 WPS 各做一遍）** | 打开 `long-toc.docx`，更新整个目录，保存，关闭，重新打开，再更新一次 | 目录占三页左右；节数是 16（文档属性或「节」导航里看）；目录之后的「图清单」仍从新的一页开始，图清单页的页眉右边是「图清单」；页码接着目录最后一页往下数（罗马数字连续）；第 1 章第一页页码是 1；重新打开后页眉和页码与保存前一样。如果目录变长以后节分隔符丢了、页眉串到下一节，记下是更新哪一步出现的 |
 | 36 | 声明页上的隐藏文字 | 在 WPS 里打开「显示隐藏文字」（或「显示/隐藏编辑标记」） | 声明页第一个标题后面能看到 TC 域的标记；关掉显示后页面上没有任何多余的字 |
+| 37 | **含行内公式的段落，行距是否均匀** | 2.1、2.2、3.1 节：把含 $I$、$\mu$、$s_i$、$F_1$ 的段落和相邻没有公式的段落比 | 行距看起来均匀，不是「忽大忽小」。WPS 处理「最小值」行距和字号混合时的取整方式和 Word 可能不同，公式高度正好是 20 磅附近时可能多出 1～2 磅。多出一点属于工具差异，记下来；明显不均匀，请截图 |
+| 38 | **编号能否一行放下** | 在 WPS 里把式（2-2）（超宽公式，用表格排版）的编号手动改成「（10-12）」 | 编号在右列里一行放得下，右端和普通公式（2-1）的编号右端对齐。放不下说明右列（20 mm）太窄，要调 `equation.table_widths` |
+| 39 | 紧挨着的两张超宽公式 | 示例里没有，需要时在式（2-2）后面复制一个同样的超宽公式 | 两个公式之间只隔一条很窄的空隙，没有被并成一张表，也没有一整行的空白 |
 
 - [ ] **Step 4: 记录结果**
 
