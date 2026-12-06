@@ -310,7 +310,8 @@ class _Walker:
             raise MarkdownError(self.symbols_heading, "「# 主要符号说明」下面必须有一张三列表格（符号、含义、单位）；不需要这张表就把标题删掉")
 
     # -- headings
-    _HAND_NUMBERED = re.compile(r"^(?:第\s*[\d一二三四五六七八九十]+\s*章|\d+(?:\.\d+)*(?:\s|、|\.\s))")
+    # "3 种方法" is a title that starts with a count, not a hand-written number: a measure word follows
+    _HAND_NUMBERED = re.compile(r"^(?:第\s*[\d一二三四五六七八九十]+\s*章|\d+(?:\.\d+)*(?:\s(?!\s*[种个类项步次条级阶维层组位])|、|\.\s))")
 
     def _heading(self, inline: Token, level: int, line: int) -> None:
         self._close_symbols()

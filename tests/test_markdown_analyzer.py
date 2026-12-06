@@ -557,3 +557,14 @@ def test_figure_attributes_other_than_the_id_are_reported_as_unsupported(tmp_pat
             parse_markdown(write(tmp_path, f"# 引言\n\n![图题](a.png){attrs}\n"))
         assert "单独成段" not in exc.value.message and exc.value.line == 10
 
+
+@pytest.mark.parametrize("heading", ["3 种方法的比较", "5 个指标", "2 类样本"])
+def test_a_number_and_a_measure_word_is_not_hand_numbering(tmp_path, heading):
+    parsed = parse_markdown(write(tmp_path, f"# 引言\n\n## {heading}\n"))
+    assert any(b.role == "heading_2" and b.text == heading for b in parsed.blocks)
+
+
+@pytest.mark.parametrize("heading", ["1 引言", "1.1 背景", "2、方法", "3. 结果", "第二章 方法"])
+def test_real_hand_numbering_is_still_rejected(tmp_path, heading):
+    with pytest.raises(MarkdownError, match="不要手写编号"):
+        parse_markdown(write(tmp_path, f"# 引言\n\n## {heading}\n"))
