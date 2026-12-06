@@ -1,0 +1,6291 @@
+# thesis-format P2：核心排版层与 Markdown 输入 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 用一份 Markdown 示例论文生成符合北京印刷学院硕士学位论文（专业学位）格式要求的 docx，生成的文件能被 python-docx 重新打开并通过最小自检，最后由用户在 WPS 里打开、更新域、逐项核对。
+
+**Architecture:** `profile.py` 把学校的格式参数读成带校验的模型；`layout/` 是共用排版层（样式、分节、页眉页脚、目录域、三线表、图、公式、参考文献、声明页、脚注），只依赖 profile，不依赖输入格式（P3 的 Word 初稿也会用它）；`analyze/markdown_analyzer.py` 把 Markdown 解析成带角色的块并写成 `structure.json`；`build/from_markdown.py` 重新解析源文件，套用 `structure.json` 里的角色，从空白文档按配置生成 docx。公式转换只调用 P1 的 `latex_to_omml`：行间公式传 `display=True`，行内公式传 `display=False`。
+
+**Tech Stack:** Python 3.10+、python-docx ≥ 1.2、lxml、pydantic ≥ 2、pyyaml、markdown-it-py 加 mdit-py-plugins（front matter、脚注、行内公式、属性）、pytest、uv。没有新增依赖：示例图片用标准库写 PNG，不需要 Pillow。
+
+---
+
+## 范围和前提
+
+- 对应设计文档 `docs/specs/2026-12-05-thesis-format-design.md` 的 §3、§4、§5、§6 开头的 structure.json、§6.2、§7，以及路线图里的 P2。
+- **不做**：`check`、`format` 子命令（P4）；Word 初稿的识别和副本修改（P3）；LaTeX 转 OMML 本身（P1，这里只调用）；SKILL.md、CI、LibreOffice 渲染测试（P4）。
+- 开始前 P1 已经完成：`pyproject.toml`、`src/thesis_format/__init__.py`、带 `--version` 的 `cli.py`、`math/latex_to_omml.py`（`latex_to_omml(latex, display=True) -> <m:oMath>`，不支持的写法抛 `UnsupportedMath`，异常带 `node`、`latex`、`detail` 属性；P1 的 `cli.py` 里有 `build_parser()`，`--version` 打印 `thesis-format 0.1.0`）。
+- 所有命令在仓库根目录 `./` 执行，用 `uv run …`。
+- 每个任务结束提交一次。提交信息用英文、Conventional Commits 格式，结尾的 `Co-Authored-By` 行按路线图的共用约定写。
+- 代码注释用英文，面向用户的提示和报错用中文。
+
+### 这份计划的代码验证过什么、没验证什么
+
+计划里的每一段代码都在 `mktemp -d` 建的临时目录里按任务顺序重放过：先按 P1 计划里的文件搭出骨架（`pyproject.toml`、`cli.py`、冒烟测试原样取自 P1 计划；P1 的 `latex_to_omml` 用了一个接口相同、只为跑通测试的替身，不在这份计划里），然后每个任务先只放测试、确认失败，再放实现、确认通过，再跑全量测试，再提交。重放时全部 165 个测试通过（其中 3 个是 P1 的冒烟测试；真实 P1 还有 LaTeX 转换的测试，所以你的仓库里总数会更多）。最后用示例论文生成了 docx，python-docx 能重新打开，最小自检通过。
+
+**没有验证的**：本机没有 Word 和 LibreOffice，没有渲染过任何一页。所以页面上的实际效果（段前距、制表位位置、线宽、两个声明是否同页、目录更新后的样子）全部没有验证过，凡是这类内容都标成了 **【需在 WPS 里人工核对】**，集中在最后一个任务的清单里。Word 对 OOXML 子元素顺序很严格，没有 Word 可用，所以加了 `test_xml_order.py` 做顺序检查，但这不等于 Word 一定能打开，只是排除了最常见的损坏原因。
+
+## 研究结论（设计文档里的两个待核假设）
+
+### 1. 章标题在页首的段前 24 磅会不会被吞掉
+
+设计文档 §3.3 第 16 条和 §7「章标题位置」要求所有章标题离页顶的距离一致。查到的情况：
+
+- Word 对「页首段前距」的规则取决于分页是怎么来的。自然分页落到页首的段落，段前距会被忽略；手动分页符、分节符强制换页的，段前距保留。微软社区的回答者给过一条经验规则：「你自己造成的分页，Word 会保留段前距；Word 自己造成的分页，会忽略」，另一位回答者说「首页和分节符之后，段前距永远不会被忽略」。tips.net 的文章也列出「段落紧跟分节符」是保留段前距的情形。这些都是社区回答和第三方文章，不是微软的规范文档（[Space Before after a Section Break](https://learn.microsoft.com/en-us/answers/questions/4773434/space-before-after-a-section-break)，[Trying to suppress extra line spacing at top of page](https://learn.microsoft.com/en-us/answers/questions/4769760/trying-to-suppress-extra-line-spacing-at-top-of-pa)，[tips.net：Eliminating "Before Spacing" at the Top of a Page](https://wordribbon.tips.net/T008254_Eliminating_Before_Spacing_at_the_Top_of_a_Page.html)）。
+- 兼容性选项里和这件事有关的有两个：
+  - `w:suppressSpBfAfterPgBrk`（界面里叫「在硬分页符或分栏符后禁止段前距」，[OpenXML SDK 文档](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.suppressspacingbeforeafterpagebreak?view=openxml-3.0.1)）。它只管手动分页符和分栏符，**对分节符不起作用**。
+  - 「禁止页首多余行距」（只出现在低版本兼容模式的选项列表里）。它只管行距，不管段前距。
+- 本设计里每一章都是单独的「下一页」分节，所以按以上来源，Word 应该会保留 24 磅，**不需要设置任何兼容性选项**。计划里没有写 `suppressSpBfAfterPgBrk`，`settings.xml` 里只写 `compatibilityMode=15`。
+- tips.net 那篇文章下有一条读者评论提醒：分节符前面如果还有一个独立的段落标记，会影响段前距是否保留。这是单个读者的经验，没有核实过，但做起来没有代价，所以已经照做：分节符写在本节最后一个内容段落里，不额外插空段落（`close_section` 里实现）。
+- **没查到的**：①`compatibilityMode=15` 和 14 在页首段前距上有没有区别，没有找到官方说明；②WPS 的处理方式：搜了一次中文和英文的 WPS 说明，没有找到相关内容。这两条放进最后的人工检查点：四章首页的章标题离页眉线的距离要一样。如果不一样，记下是哪几章、差多少，再决定怎么办。已知的备选做法有：在标题样式里加框架（社区回答提到过这个办法）、改用 `pageBreakBefore`、给章标题单独的样式。
+
+### 2. 图清单、表清单的条目会套用哪个样式
+
+设计文档 §7 说用 `TOC \h \z \t "图题,1"` 时条目套用 `toc 1`，要求实测。查到的情况：
+
+- `\t "样式名,级别"` 把指定样式的段落收进目录，并按给定的级别排；样式名要写样式的显示名，且要和样式表里完全一致（[Office Tooltips：TOC 开关](https://www.officetooltips.com/word/tips/table_of_figures_and_table_of_contents_switches.html)）。计划里图清单用的名字是配置里 `figure_caption.name`，两处同源。
+- Word 的「图表目录」用的是另一个开关 `\c "Figure"`，条目套「Table of Figures」样式；只有 `\t` 的域按目录处理，一级条目套 `toc 1`。微软社区的版主说「目录和图表目录都是 TOC 域，区别在开关」，并且「域代码里没有 `\c` 就会更新成目录」（[Update Table of Figures replaces it with Table of Contents](https://learn.microsoft.com/en-us/answers/questions/5112043/update-table-of-figures-replaces-it-with-table-of)；[Creating two tables of contents with different formatting](https://learn.microsoft.com/en-us/answers/questions/5021848/creating-two-tables-of-contents-with-different-for)）。
+- 结论：按来源推断，`\t "图题,1"` 的条目套 `toc 1`，格式和目录一级条目相同，符合规范 4.6。**这是推断，没有官方文档逐字确认，WPS 的行为更没有资料。** 人工检查点要看更新后条目的样式是不是「目录 1」。
+- 另一个已知风险：`\t` 里「样式名,级别」的分隔符取决于系统的列表分隔符（中文 Windows 是逗号，有些区域设置是分号）。如果更新后清单是空的，在 WPS 里按 Alt+F9 看域代码，把逗号改成分号再更新一次，并把结果告诉我，那就要在配置里加一个分隔符选项。
+
+### 3. 动手时发现的 python-docx 和 Markdown 解析器的行为
+
+这些都已经写进代码，列在这里是为了你以后改代码时不要踩回去：
+
+- python-docx 自带的空白模板带主题部件、`stylesWithEffects.xml`、缩略图和一堆引用主题字体的样式。`package.py` 自己写最小的几个部件再交给 python-docx，样式表整张重写，所以不存在主题字体。
+- python-docx 的 `doc.add_section()` 会在末尾多插一个空段落，所以分节自己写 `sectPr`（`layout/sections.py`），再用 `Section(sectPr, doc.part)` 借用 python-docx 创建页眉页脚部件的能力。
+- python-docx 没有脚注支持，`layout/footnotes.py` 自己写 `footnotes.xml` 并用 `Part` 挂上。
+- python-docx 把样式名 `header` 显示成 `Header`（`style.name`），测试里用 `style_id` 比较。
+- markdown-it-py 的 `attrs` 插件能解析图片后面的 `{#fig:id}`，但是 `$$ … $$ {#eq:id}` 在 `dollarmath` 里不是块公式，所以 `markdown_analyzer.py` 先把行间公式抽成占位符，同时保持行数不变，行号才不会错位。
+- 竖线表格可以直接跟在 `Table:` 行后面，不需要空行，markdown-it 会让表格打断段落。
+- lxml 的 `itertext()` 在 python-docx 的元素类上会把文字重复输出，所有取文字的地方用 `xmlutil.text_of`。
+
+## 设计文档没写、这份计划替你定了的事
+
+下表每一行都是一个决定。有异议的，改完对应的位置再重跑测试就行。
+
+| # | 决定 | 原因 | 在哪里 |
+|---|---|---|---|
+| 1 | 声明页片段放在 `schools/bigc/declaration.yaml`，不是 `declaration.md` | §4 的目录树写 `declaration.md`，§5 又要求结构化片段，两处矛盾，按 §5 | `profile.declaration_file` |
+| 2 | 目录里声明只显示「独创性声明」，不合并成「独创性声明和学位论文授权使用声明」 | 目录是域，条目文字取自标题段落，域更新时没有办法让两个标题合成一条。模板里的合并条目是作者手改的。如果要合并，需要在更新目录后手改一次（再更新就会丢），或者给标题加隐藏文字，这两种都不稳，所以没做 | `declaration.yaml` 的 `in_toc` |
+| 3 | 页眉右侧：摘要页「摘要」，ABSTRACT 页「ABSTRACT」，目录页「目录」，图清单、表清单、主要符号说明各写自己的标题，各章写章名（不带「第N章」），结论写「结论」，附录写附录标题（没有标题时写「附录A」），声明页写「独创性声明和学位论文授权使用声明」 | 你确认过的口径；附录用标题而不是「附录A」是照「各章写章名不带编号」类推的，要改见 `_plan_parts` | `profile.parts`、`from_markdown._plan_parts` |
+| 4 | 「小七」不支持 | Word 和 WPS 的号数表到「八号」为止，其中没有「小七」，写了会报错 | `FONT_SIZE_PT` |
+| 5 | 「附录A」那一行和下面的标题行之间是 18 磅，不是 42 磅 | §3.2 说所有标题类段落都是段前 24 磅、段后 18 磅，两行叠起来中间会空 42 磅。标题行（`AppendixTitle`）改成段前 0 | `styles.appendix_title` |
+| 6 | 附录正文在「五号宋体、固定行距 16 磅」之外，保留首行缩进 2 字符、两端对齐 | 规范没写附录正文的缩进 | `styles.appendix_body` |
+| 7 | 行间公式段前段后各 6 磅 | 规范只说「与周围文字留有足够的空间」，没给数 | `styles.equation` |
+| 8 | 「表格下方与正文空一行」用「表后正文」样式（段前 20 磅）实现，只在表格后面紧跟正文段落时用 | 表格本身没有段后距；不允许插空段落 | `ThesisBodyAfterTable` |
+| 9 | 表内文字居中；表头不加粗 | 规范只说五号字、三线表 | `styles.table_text` |
+| 10 | Markdown 多行表头的写法：`{#tbl:id header=2}`，单元格写 `<` 并入左边、`^` 并入上边 | §6.2 只说「竖线表格」，竖线表格只有一行表头，示例论文需要多行表头 | `markdown_analyzer._merge_header_cells` |
+| 11 | 「# 主要符号说明」标题的角色是 `heading_1`，靠「后面紧跟 `symbol_table`」识别，不计入章编号 | §6 的角色清单里没有给这个标题的角色，不新增角色 | `numbering.is_symbol_heading` |
+| 12 | 参考文献写了 `[n]` 就必须等于顺序号 | 编号由程序按顺序生成，写错的编号只会让作者以为文献顺序是对的 | `markdown_analyzer.validate` |
+| 13 | 超宽公式用估算宽度判断 | 没有渲染器量不出实际宽度 | `equations.estimate_width_mm` |
+| 14 | Markdown 里 front matter 摘要、关键词的 `index` 是「键所在行 + 段序号」 | 它们没有自己的行 | `markdown_analyzer._front_matter_blocks` |
+| 15 | 目录条目的超链接样式 `Hyperlink` 定义成「和正文一样」，不是蓝色下划线 | 目录域带 `\h`，更新后每个条目都是超链接，Word 默认的样式会让目录变蓝 | `styles.build_styles` |
+| 16 | 分节顺序、页眉顺序按配置的 `front_order`、`back_order`，不按 Markdown 里的先后 | §5 说前后置部分的顺序由配置决定 | `profile.front_order` |
+| 17 | 固定 20 磅行距里的行内公式（`$\frac{a}{b}$`）可能被截断 | 设计文档 §3.2 只处理了行间公式。行内高公式没有好办法，只能作者自己避免，或者之后给正文加一个例外 | Task 16 第 31 项 |
+
+## 文件结构
+
+```
+schools/bigc/
+  profile.yaml                    bigc 的全部格式参数（设计文档 §3.2）
+  declaration.yaml                声明页的结构化片段
+src/thesis_format/
+  profile.py                      配置模型、单位换算、加载与报错（键路径 + 行号）
+  structure.py                    structure.json 的模型、读写、sha256 校验
+  errors.py                       MarkdownError、BuildError
+  report.py                       BuildWarning
+  analyze/markdown_analyzer.py    Markdown -> 带角色的块 -> structure.json；套用角色
+  layout/                         共用排版层，只依赖 profile
+    xmlutil.py                    造 OOXML 元素的小工具
+    package.py                    空白文档、确定性保存
+    styles.py                     整张样式表
+    settings.py                   settings.xml
+    sections.py  fields.py        分节、页码格式、页眉页脚；域
+    toc.py                        目录域、图清单、表清单
+    tables.py                     三线表
+    figures.py                    图和题注
+    equations.py                  公式版式、宽度估算、转不了的公式回退
+    citations.py                  引用角标的识别
+    references.py                 参考文献条目
+    declaration.py                声明页
+    footnotes.py                  脚注部件
+  build/
+    numbering.py                  标题、图、表、公式的自动编号
+    inline.py                     行内内容 -> run
+    from_markdown.py              从 Markdown 生成 docx
+    selfcheck.py                  最小自检
+  cli.py                          analyze、build 子命令
+examples/bigc-sample/
+  thesis.md                       示例论文（提交）
+  make_images.py                  生成示例图片（提交）；figures/ 和 out/ 不提交
+tests/
+  conftest.py                     公用 fixture：示例论文构建、公式替身
+  test_*.py                       每个模块一份
+```
+
+---
+
+
+## Tasks
+
+### Task 1: 测试公用文件和示例图片脚本
+
+P2 的测试要用到三样公用的东西：示例图片、`tests/conftest.py` 里的公用 fixture、被 git 忽略的输出目录。图片由脚本生成，不提交二进制文件。脚本只用标准库写 PNG，所以不需要给项目加 Pillow 依赖。
+
+`conftest.py` 里有三个 fixture 要先说明：`built_sample` 会把示例论文走完 analyze 和 build，整个测试会话只做一次；`fake_unsupported_math` 把 `latex_to_omml` 换成一个遇到 `\unsupportedcmd` 就抛 `UnsupportedMath` 的替身，这样测试不依赖 P1 到底支持哪些命令；`make_figures` 生成示例图片。`built_sample` 引用的模块在后面的任务里才会出现，所以它在函数里才导入，当前任务不会触发它。
+
+**Files:**
+- Create: `tests/conftest.py`
+- Create: `tests/test_make_images.py`
+- Create: `examples/bigc-sample/make_images.py`
+- Modify: `.gitignore`
+
+- [ ] **Step 1: 确认 P1 可用**
+
+先确认 P1 的成果可用。下面三条命令都不应该报错：
+
+```bash
+cd .
+git status --short
+uv sync
+uv run pytest -q
+uv run python -c "from thesis_format.math.latex_to_omml import latex_to_omml, UnsupportedMath; print(latex_to_omml('x^2').tag)"
+```
+
+预期：`git status --short` 没有输出（工作区干净），`pytest` 全部通过，最后一条打印出以 `}oMath` 结尾的标签。任何一条失败，先回去修 P1，不要在这份计划里绕过去。
+
+- [ ] **Step 2: 写失败的测试**
+
+把下面的文件原样写入：`tests/conftest.py`、`tests/test_make_images.py`。
+
+**`tests/conftest.py`**
+
+```python
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(scope="session")
+def root() -> Path:
+    return ROOT
+
+
+def _load_make_images():
+    path = ROOT / "examples" / "bigc-sample" / "make_images.py"
+    spec = importlib.util.spec_from_file_location("make_images", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture()
+def fake_unsupported_math(monkeypatch):
+    """Make ``\\unsupportedcmd`` fail like an unsupported LaTeX command, whatever P1 supports."""
+    from thesis_format.layout import equations
+
+    real = equations.latex_to_omml
+
+    class Unsupported(equations.UnsupportedMath):
+        def __init__(self, latex, node):  # bypass P1's constructor signature (node, latex, detail)
+            Exception.__init__(self, f"unsupported {node}")
+            self.latex, self.node = latex, node
+
+    def fake(latex, display=True):
+        if "unsupportedcmd" in latex:
+            raise Unsupported(latex, "unsupportedcmd")
+        return real(latex, display=display)
+
+    monkeypatch.setattr(equations, "latex_to_omml", fake)
+
+
+@pytest.fixture(scope="session")
+def write_png():
+    return _load_make_images().write_png
+
+
+@pytest.fixture(scope="session")
+def make_figures():
+    """Callable ``make_figures(dir)`` that writes the sample figures into ``dir``."""
+    return _load_make_images().main
+
+
+@pytest.fixture(scope="session")
+def built_sample(tmp_path_factory, root):
+    """The sample thesis analyzed and built once per test session."""
+    import shutil
+
+    from thesis_format.analyze.markdown_analyzer import analyze_markdown
+    from thesis_format.build.from_markdown import build_from_markdown
+    from thesis_format.profile import load_profile
+
+    work = tmp_path_factory.mktemp("sample")
+    shutil.copy(root / "examples/bigc-sample/thesis.md", work / "thesis.md")
+    _load_make_images().main(work / "figures")
+    analyze_markdown(work / "thesis.md", work / "structure.json")
+    profile = load_profile("bigc")
+    result = build_from_markdown(work / "structure.json", profile, work / "thesis.docx")
+    return work, profile, result
+```
+
+**`tests/test_make_images.py`**
+
+```python
+import struct
+
+from docx.image.image import Image
+
+
+def test_sample_figures_are_valid_pngs(tmp_path, make_figures):
+    make_figures(tmp_path / "figures")
+    system = (tmp_path / "figures" / "fig-system.png").read_bytes()
+    assert system[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", system[16:24]) == (640, 360)
+    result = Image.from_file(str(tmp_path / "figures" / "fig-result.png"))  # python-docx can read it
+    assert (result.px_width, result.px_height) == (1600, 900)
+
+
+def test_write_png_makes_the_requested_size(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 7, 5)
+    assert struct.unpack(">II", (tmp_path / "a.png").read_bytes()[16:24]) == (7, 5)
+```
+
+- [ ] **Step 3: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_make_images.py -q`
+Expected: FAIL，`FileNotFoundError`，找不到 `examples/bigc-sample/make_images.py`（`make_figures` fixture 读不到脚本）
+
+- [ ] **Step 4: 写实现**
+
+把示例图片和生成的输出目录加进 `.gitignore`（追加两行）：
+
+```bash
+printf 'examples/bigc-sample/figures/\nexamples/bigc-sample/out/\n' >> .gitignore
+```
+
+把下面的文件原样写入：`examples/bigc-sample/make_images.py`。
+
+**`examples/bigc-sample/make_images.py`**
+
+```python
+"""Generate the sample figures (plain PNG files, standard library only).
+
+Usage: python make_images.py [output-dir]   (default: ./figures)
+"""
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+
+def write_png(path: Path, width: int, height: int, rgb=(70, 130, 180)) -> None:
+    """Write a width x height PNG with a simple diagonal gradient."""
+    rows = []
+    for y in range(height):
+        row = bytearray([0])  # filter type 0
+        for x in range(width):
+            shade = (x + y) * 60 // (width + height)
+            row += bytes(min(255, c + shade) for c in rgb)
+        rows.append(bytes(row))
+    raw = b"".join(rows)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+    path.write_bytes(png)
+
+
+def main(out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    write_png(out / "fig-system.png", 640, 360, (70, 130, 180))
+    write_png(out / "fig-result.png", 1600, 900, (180, 100, 70))  # wider than the text block
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path("figures"))
+```
+
+- [ ] **Step 5: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_make_images.py -q`
+Expected: `2 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 6: 提交**
+
+
+```bash
+git add .gitignore tests/conftest.py tests/test_make_images.py examples/bigc-sample/make_images.py
+git commit -m "test: add shared fixtures and a stdlib PNG generator for the sample figures" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 2: 学校配置：单位换算、pydantic 模型、bigc 的 profile.yaml
+
+对应设计文档 §5 和 §3.2。这个任务做三件事：
+
+- `profile.py`：号数表（初号～八号，小初～小六；Word 和 WPS 里没有「小七」，写了会报错）、长度换算（mm、cm、pt、磅、字符）、pydantic 模型。加载 YAML 时校验，出错报出键的完整路径和行号。
+- `schools/bigc/profile.yaml`：§3.2 的全部参数。
+- `schools/bigc/declaration.yaml`：声明页的结构化片段（标题、正文段落、带制表位和空白的签名行），文字逐字取自学校模板，已和模板 PDF 的文字逐字比对过。
+
+要点：
+- 字符单位（`2字符`）要拿到字号才能换算成 twips：2 字符的小四 = 24 磅 = 480 twips。
+- 制表位超出版心宽度、编号格式里写了不存在的占位符、参考文献档位顺序不对，都会在加载时报错。
+- 版心宽度 = 页宽 − 左右边距 − 装订线 = 150 mm，由 `Page.text_width` 算出，页眉右制表位和目录前导符制表位都写 `150mm`，加载时校验不超过它。
+- `schools_dir()` 先找包内的 `thesis_format/schools`，再找源码仓库根目录的 `schools/`。P4 做发布时要在 `pyproject.toml` 里把 `schools/` 打进 wheel（hatch 的 `force-include`），这里不做。
+
+**Files:**
+- Create: `src/thesis_format/profile.py`
+- Create: `schools/bigc/profile.yaml`
+- Create: `schools/bigc/declaration.yaml`
+- Test: `tests/test_profile.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_profile.py`。
+
+**`tests/test_profile.py`**
+
+```python
+from pathlib import Path
+
+import pytest
+
+from thesis_format.profile import (
+    FONT_SIZE_PT,
+    Length,
+    ProfileError,
+    load_profile,
+    parse_font_size,
+    parse_length,
+    schools_dir,
+)
+
+
+def test_font_size_table_is_complete():
+    assert FONT_SIZE_PT == {
+        "初号": 42, "小初": 36, "一号": 26, "小一": 24, "二号": 22, "小二": 18,
+        "三号": 16, "小三": 15, "四号": 14, "小四": 12, "五号": 10.5, "小五": 9,
+        "六号": 7.5, "小六": 6.5, "七号": 5.5, "八号": 5,
+    }
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("小四", 12), ("三号", 16), ("五号", 10.5), ("12pt", 12), ("10.5磅", 10.5), (9, 9)],
+)
+def test_parse_font_size(text, expected):
+    assert parse_font_size(text) == expected
+
+
+@pytest.mark.parametrize("bad", ["小七", "四号字", "12.3pt", "0pt", None])
+def test_parse_font_size_rejects(bad):
+    with pytest.raises(ValueError):
+        parse_font_size(bad)
+
+
+@pytest.mark.parametrize(
+    "text,twips",
+    [("25mm", 1417), ("150mm", 8504), ("0.5pt", 10), ("20磅", 400), ("0.64cm", 363), ("30mm", 1701)],
+)
+def test_length_to_twips(text, twips):
+    assert parse_length(text).twips() == twips
+
+
+def test_char_length_needs_font_size():
+    two = parse_length("2字符")
+    assert two == Length(2, "char")
+    assert two.twips(12) == 480  # 2 chars of 小四 = 24 pt = 480 twips
+    assert two.twips(10.5) == 420
+    with pytest.raises(ValueError):
+        two.twips()
+
+
+@pytest.mark.parametrize("bad", ["25", "25 inch", 25, "mm"])
+def test_parse_length_rejects(bad):
+    with pytest.raises(ValueError):
+        parse_length(bad)
+
+
+def test_load_bigc():
+    p = load_profile("bigc")
+    assert p.page.text_width.mm() == pytest.approx(150)
+    assert p.twips(p.page.margin_top) == 1701
+    assert p.twips(p.page.gutter) == 567
+    assert p.styles["heading_1"].size == 16
+    assert p.styles["body"].line == Length(20, "pt")
+    assert p.twips(p.styles["body"].first_line, "body") == 480
+    assert p.references.tier_index(9) == 0
+    assert p.references.tier_index(10) == 1
+    assert p.references.tier_index(99) == 1
+    assert p.references.tier_index(100) == 2
+    assert [f.kind for f in p.declaration.fragments][:2] == ["title", "para"]
+
+
+def _write_variant(tmp_path: Path, old: str, new: str) -> Path:
+    src = schools_dir() / "bigc"
+    for f in ("profile.yaml", "declaration.yaml"):
+        text = (src / f).read_text(encoding="utf-8")
+        if f == "profile.yaml":
+            assert old in text
+            text = text.replace(old, new, 1)
+        (tmp_path / f).write_text(text, encoding="utf-8")
+    return tmp_path / "profile.yaml"
+
+
+def test_error_names_key_and_line(tmp_path):
+    path = _write_variant(tmp_path, "margin_top: 30mm", "margin_top: 30")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    issue = info.value.issues[0]
+    assert issue.key == "page.margin_top"
+    assert issue.line == 10
+    assert "profile.yaml:10: page.margin_top" in str(info.value)
+
+
+def test_error_on_bad_font_size(tmp_path):
+    path = _write_variant(tmp_path, "size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1", "size: 三号字, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    assert info.value.issues[0].key == "styles.heading_1.size"
+
+
+def test_error_on_unknown_key_and_missing_key(tmp_path):
+    path = _write_variant(tmp_path, "gutter: 10mm", "gutter: 10mm\n  gutterr: 1mm")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    assert any(i.key == "page.gutterr" and i.message == "不认识的键" for i in info.value.issues)
+
+    path = _write_variant(tmp_path, "  gutter: 10mm\n", "")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    assert any(i.key == "page.gutter" and i.message == "缺少必填项" for i in info.value.issues)
+
+
+def test_tab_beyond_text_width_is_rejected(tmp_path):
+    path = _write_variant(tmp_path, "tabs: [{pos: 150mm, align: right}], clear_tabs", "tabs: [{pos: 160mm, align: right}], clear_tabs")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    assert "版心宽度" in str(info.value)
+
+
+def test_numbering_placeholder_check(tmp_path):
+    path = _write_variant(tmp_path, 'figure: "图{chapter}-{n}"', 'figure: "图{chap}-{n}"')
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    assert info.value.issues[0].key == "numbering"
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_profile.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.profile'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/profile.py`、`schools/bigc/profile.yaml`、`schools/bigc/declaration.yaml`。
+
+**`src/thesis_format/profile.py`**
+
+```python
+"""School profile: pydantic models, unit conversion and YAML loading.
+
+Units
+-----
+* Font sizes: Chinese size names (``小四``) or points (``12pt`` / ``12磅``).
+* Lengths: ``mm``, ``cm``, ``pt`` (``磅``) and ``字符`` (characters, which depend
+  on the font size of the paragraph that uses them).
+"""
+from __future__ import annotations
+
+import re
+import string
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal, Optional, Union
+
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    PlainValidator,
+    ValidationError,
+    model_validator,
+)
+
+# ---------------------------------------------------------------------------
+# Units
+# ---------------------------------------------------------------------------
+
+#: Chinese font size names -> points. This is the complete Word/WPS table.
+FONT_SIZE_PT: dict[str, float] = {
+    "初号": 42.0,
+    "小初": 36.0,
+    "一号": 26.0,
+    "小一": 24.0,
+    "二号": 22.0,
+    "小二": 18.0,
+    "三号": 16.0,
+    "小三": 15.0,
+    "四号": 14.0,
+    "小四": 12.0,
+    "五号": 10.5,
+    "小五": 9.0,
+    "六号": 7.5,
+    "小六": 6.5,
+    "七号": 5.5,
+    "八号": 5.0,
+}
+
+_LENGTH_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|pt|磅|字符)\s*$")
+_PT_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:pt|磅)?\s*$")
+
+
+@dataclass(frozen=True)
+class Length:
+    """A length with its original unit. ``char`` needs a font size to resolve."""
+
+    value: float
+    unit: str  # "mm" | "cm" | "pt" | "char"
+
+    def pt(self, font_pt: float | None = None) -> float:
+        if self.unit == "mm":
+            return self.value * 72.0 / 25.4
+        if self.unit == "cm":
+            return self.value * 72.0 / 2.54
+        if self.unit == "pt":
+            return self.value
+        if font_pt is None:
+            raise ValueError("字符单位需要知道字号才能换算")
+        return self.value * font_pt
+
+    def twips(self, font_pt: float | None = None) -> int:
+        return int(round(self.pt(font_pt) * 20))
+
+    def mm(self) -> float:
+        if self.unit == "char":
+            raise ValueError("字符单位不能换算成毫米")
+        return self.pt() * 25.4 / 72.0
+
+    @property
+    def is_chars(self) -> bool:
+        return self.unit == "char"
+
+
+def parse_length(value: object) -> Length:
+    if isinstance(value, Length):
+        return value
+    if not isinstance(value, str):
+        raise ValueError(f"长度要写成带单位的字符串，例如 '25mm'，收到 {value!r}")
+    m = _LENGTH_RE.match(value)
+    if not m:
+        raise ValueError(f"无法识别的长度 {value!r}，可用单位：mm、cm、pt、磅、字符")
+    unit = {"磅": "pt", "字符": "char"}.get(m.group(2), m.group(2))
+    return Length(float(m.group(1)), unit)
+
+
+def parse_font_size(value: object) -> float:
+    """Return the font size in points (always a multiple of 0.5)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        pt = float(value)
+    elif isinstance(value, str) and value.strip() in FONT_SIZE_PT:
+        pt = FONT_SIZE_PT[value.strip()]
+    elif isinstance(value, str) and _PT_RE.match(value):
+        pt = float(_PT_RE.match(value).group(1))
+    else:
+        raise ValueError(
+            f"无法识别的字号 {value!r}，可写号数（初号～八号、小初～小六）或 '12pt'"
+        )
+    if pt <= 0 or (pt * 2) % 1 != 0:
+        raise ValueError(f"字号必须是 0.5 磅的整数倍，收到 {pt}")
+    return pt
+
+
+def parse_line_spacing(value: object) -> Union[Literal["single"], Length]:
+    if value == "single":
+        return "single"
+    length = parse_length(value)
+    if length.unit == "char":
+        raise ValueError("行距不能用字符作单位")
+    return length
+
+
+LengthT = Annotated[Length, PlainValidator(parse_length)]
+FontSizeT = Annotated[float, PlainValidator(parse_font_size)]
+LineSpacingT = Annotated[
+    Union[Literal["single"], Length], PlainValidator(parse_line_spacing)
+]
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+
+class Page(_Model):
+    width: LengthT
+    height: LengthT
+    margin_top: LengthT
+    margin_bottom: LengthT
+    margin_left: LengthT
+    margin_right: LengthT
+    gutter: LengthT
+    header_distance: LengthT
+    footer_distance: LengthT
+
+    @property
+    def text_width(self) -> Length:
+        mm = (
+            self.width.mm()
+            - self.margin_left.mm()
+            - self.margin_right.mm()
+            - self.gutter.mm()
+        )
+        return Length(mm, "mm")
+
+
+class Fonts(_Model):
+    cjk_body: str
+    cjk_heading: str
+    latin: str
+    math: str
+
+
+class HeaderCfg(_Model):
+    left_text: str
+    right_tab: LengthT
+    border: LengthT
+    max_right_chars: int
+
+
+class PageNumbers(_Model):
+    front_format: Literal["upperRoman", "lowerRoman", "decimal"]
+    body_format: Literal["upperRoman", "lowerRoman", "decimal"]
+
+
+class PartTitles(_Model):
+    title: str
+    header: Optional[str] = None
+
+    @property
+    def header_text(self) -> str:
+        return self.header if self.header is not None else self.title
+
+
+class Labels(_Model):
+    keywords: str
+    keywords_en: str
+    keywords_sep: str
+    keywords_en_sep: str
+
+
+class Numbering(_Model):
+    chapter: str
+    section: str
+    subsection: str
+    heading_separator: str
+    figure: str
+    table: str
+    equation: str
+    equation_ref: str
+    appendix: str
+    caption_separator: str
+
+    @model_validator(mode="after")
+    def _check_placeholders(self):
+        allowed = {
+            "chapter": {"n"},
+            "section": {"chapter", "n"},
+            "subsection": {"chapter", "section", "n"},
+            "figure": {"chapter", "n"},
+            "table": {"chapter", "n"},
+            "equation": {"chapter", "n"},
+            "equation_ref": {"number"},
+            "appendix": {"letter"},
+        }
+        for key, names in allowed.items():
+            fmt = getattr(self, key)
+            used = {f for _, f, _, _ in string.Formatter().parse(fmt) if f}
+            if not used <= names:
+                raise ValueError(
+                    f"numbering.{key} 里只能用占位符 {sorted(names)}，收到 {sorted(used - names)}"
+                )
+        return self
+
+
+class TabStop(_Model):
+    pos: LengthT
+    align: Literal["left", "center", "right"] = "left"
+    leader: Literal["none", "dot"] = "none"
+
+
+class StyleSpec(_Model):
+    name: str
+    kind: Literal["paragraph", "character"] = "paragraph"
+    font: Literal["body", "heading"] = "body"
+    size: FontSizeT
+    bold: bool = False
+    superscript: bool = False
+    align: Literal["left", "center", "right", "justify"] = "left"
+    line: LineSpacingT = "single"
+    before: LengthT = Length(0, "pt")
+    after: LengthT = Length(0, "pt")
+    first_line: Optional[LengthT] = None
+    left_indent: Optional[LengthT] = None
+    outline_level: Optional[int] = None  # 1..3, written as w:outlineLvl 0..2
+    keep_next: bool = False
+    keep_lines: bool = False
+    tabs: list[TabStop] = []
+    clear_tabs: list[LengthT] = []
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.outline_level is not None and not 1 <= self.outline_level <= 9:
+            raise ValueError("outline_level 取 1～9")
+        return self
+
+
+class RefTier(_Model):
+    up_to: Optional[int] = None  # None = every larger number
+    indent: LengthT
+
+
+class References(_Model):
+    label: str
+    tiers: list[RefTier]
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not self.tiers or self.tiers[-1].up_to is not None:
+            raise ValueError("最后一档的 up_to 必须留空（表示其余所有编号）")
+        ups = [t.up_to for t in self.tiers[:-1]]
+        if any(u is None for u in ups) or ups != sorted(ups):
+            raise ValueError("up_to 必须从小到大，且只有最后一档可以留空")
+        used = {f for _, f, _, _ in string.Formatter().parse(self.label) if f}
+        if used != {"n"}:
+            raise ValueError("references.label 必须且只能包含 {n}")
+        return self
+
+    def tier_index(self, n: int) -> int:
+        for i, tier in enumerate(self.tiers):
+            if tier.up_to is None or n <= tier.up_to:
+                return i
+        raise AssertionError("unreachable")
+
+
+class TableCfg(_Model):
+    top_rule: LengthT
+    header_rule: LengthT
+    bottom_rule: LengthT
+    space_after: LengthT
+    symbol_widths: list[LengthT]
+
+
+class EquationCfg(_Model):
+    wide_threshold: LengthT
+    est_char_width: LengthT
+    table_widths: list[LengthT]
+
+
+class TocCfg(_Model):
+    levels: int
+    placeholder: str
+    list_placeholder: str
+    update_fields_on_open: bool = True
+
+
+class DeclTitle(_Model):
+    kind: Literal["title"]
+    text: str
+    in_toc: bool = False
+
+
+class DeclPara(_Model):
+    kind: Literal["para"]
+    text: str
+
+
+class DeclLine(_Model):
+    kind: Literal["line"]
+    text: str  # "\t" moves to the next tab stop
+    space_before: LengthT = Length(0, "pt")
+    tabs: list[TabStop] = []
+
+
+class Declaration(_Model):
+    fragments: list[Union[DeclTitle, DeclPara, DeclLine]]
+
+
+PART_KEYS = (
+    "abstract",
+    "abstract_en",
+    "toc",
+    "figures",
+    "tables",
+    "symbols",
+    "references",
+    "acknowledgement",
+    "declaration",
+    "conclusion",
+)
+STYLE_KEYS = (
+    "normal", "heading_1", "heading_2", "heading_3", "toc_title", "toc_1",
+    "toc_2", "toc_3", "body", "keywords", "appendix_body", "figure",
+    "figure_caption", "table_caption", "table_text", "equation",
+    "equation_cell", "equation_number", "reference", "appendix_title",
+    "header", "footer", "footnote_text", "footnote_ref", "decl_title",
+    "decl_body", "decl_line",
+)
+FRONT_PARTS = ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")
+BACK_PARTS = ("references", "appendix", "acknowledgement", "declaration")
+
+
+class Profile(_Model):
+    school: str
+    name: str
+    page: Page
+    fonts: Fonts
+    header: HeaderCfg
+    page_numbers: PageNumbers
+    parts: dict[str, PartTitles]
+    front_order: list[str]
+    back_order: list[str]
+    labels: Labels
+    numbering: Numbering
+    styles: dict[str, StyleSpec]
+    references: References
+    table: TableCfg
+    equation: EquationCfg
+    toc: TocCfg
+    declaration_file: str
+    declaration: Optional[Declaration] = None  # filled in by load_profile
+
+    @model_validator(mode="after")
+    def _check(self):
+        missing = [k for k in PART_KEYS if k not in self.parts]
+        if missing:
+            raise ValueError(f"parts 缺少 {missing}")
+        extra = [k for k in self.parts if k not in PART_KEYS]
+        if extra:
+            raise ValueError(f"parts 里有不认识的键 {extra}")
+        missing = [k for k in STYLE_KEYS if k not in self.styles]
+        if missing:
+            raise ValueError(f"styles 缺少 {missing}")
+        extra = [k for k in self.styles if k not in STYLE_KEYS]
+        if extra:
+            raise ValueError(f"styles 里有不认识的键 {extra}")
+        for order, allowed, label in (
+            (self.front_order, FRONT_PARTS, "front_order"),
+            (self.back_order, BACK_PARTS, "back_order"),
+        ):
+            if sorted(order) != sorted(allowed):
+                raise ValueError(f"{label} 必须恰好包含 {list(allowed)} 各一次")
+        limit = self.page.text_width.mm() + 0.5
+        for key, style in self.styles.items():
+            for tab in style.tabs:
+                if tab.pos.mm() > limit:
+                    raise ValueError(
+                        f"styles.{key} 的制表位 {tab.pos.mm():.1f}mm 超出版心宽度 {limit - 0.5:.1f}mm"
+                    )
+        if self.header.right_tab.mm() > limit:
+            raise ValueError("header.right_tab 超出版心宽度")
+        total = sum(w.mm() for w in self.equation.table_widths)
+        if len(self.equation.table_widths) != 3 or abs(total - self.page.text_width.mm()) > 0.5:
+            raise ValueError("equation.table_widths 必须是三列，且总宽等于版心宽度")
+        if len(self.table.symbol_widths) != 3:
+            raise ValueError("table.symbol_widths 必须是三列（符号、含义、单位）")
+        return self
+
+    # ----- helpers used by the layout code ---------------------------------
+    def font_pt(self, style_key: str) -> float:
+        return self.styles[style_key].size
+
+    def twips(self, length: Length, style_key: str | None = None) -> int:
+        """Convert a length to twips; character units use the style's font size."""
+        font = self.styles[style_key].size if style_key else None
+        return length.twips(font)
+
+    def part_header(self, key: str) -> str:
+        return self.parts[key].header_text
+
+
+# ---------------------------------------------------------------------------
+# Loading with key paths and line numbers in error messages
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ProfileIssue:
+    key: str
+    line: Optional[int]
+    message: str
+
+
+class ProfileError(Exception):
+    def __init__(self, path: Path, issues: list[ProfileIssue]):
+        self.path = path
+        self.issues = issues
+        lines = []
+        for i in issues:
+            where = f"{path.name}:{i.line}" if i.line else path.name
+            lines.append(f"{where}: {i.key or '(根)'}: {i.message}")
+        super().__init__("\n".join(lines))
+
+
+def _line_of(root: yaml.Node, loc: tuple) -> Optional[int]:
+    node = root
+    for key in loc:
+        if isinstance(node, yaml.MappingNode):
+            for k, v in node.value:
+                if k.value == str(key):
+                    node = v
+                    break
+            else:
+                break
+        elif isinstance(node, yaml.SequenceNode) and isinstance(key, int):
+            if key >= len(node.value):
+                break
+            node = node.value[key]
+        else:
+            break
+    return node.start_mark.line + 1
+
+
+def _validate(model, path: Path, text: str):
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        raise ProfileError(
+            path, [ProfileIssue("", mark.line + 1 if mark else None, f"YAML 语法错误：{exc}")]
+        ) from exc
+    root = yaml.compose(text)
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        issues = []
+        for err in exc.errors():
+            loc = tuple(err["loc"])
+            msg = err["msg"].removeprefix("Value error, ")
+            if err["type"] == "missing":
+                msg = "缺少必填项"
+            elif err["type"] == "extra_forbidden":
+                msg = "不认识的键"
+            issues.append(
+                ProfileIssue(".".join(str(p) for p in loc), _line_of(root, loc), msg)
+            )
+        raise ProfileError(path, issues) from exc
+
+
+def schools_dir() -> Path:
+    """Directory that holds ``<school>/profile.yaml``.
+
+    A wheel ships it as package data (``thesis_format/schools``); a source
+    checkout keeps it next to ``src``.
+    """
+    packaged = Path(__file__).resolve().parent / "schools"
+    if packaged.is_dir():
+        return packaged
+    return Path(__file__).resolve().parents[2] / "schools"
+
+
+def load_profile(school: str | Path) -> Profile:
+    """Load a profile by school name (``bigc``) or by path to a profile.yaml."""
+    candidate = Path(school)
+    path = candidate if candidate.suffix in (".yaml", ".yml") else schools_dir() / str(school) / "profile.yaml"
+    if not path.is_file():
+        raise ProfileError(path, [ProfileIssue("", None, "找不到配置文件")])
+    profile = _validate(Profile, path, path.read_text(encoding="utf-8"))
+    decl_path = path.parent / profile.declaration_file
+    if not decl_path.is_file():
+        raise ProfileError(path, [ProfileIssue("declaration_file", None, f"找不到 {decl_path.name}")])
+    profile.declaration = _validate(Declaration, decl_path, decl_path.read_text(encoding="utf-8"))
+    return profile
+```
+
+**`schools/bigc/profile.yaml`**
+
+```yaml
+# Beijing Institute of Graphic Communication (BIGC), master's thesis (professional degree).
+# Source of every value: docs/specs/2026-12-05-thesis-format-design.md section 3.2.
+# Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符.
+school: bigc
+name: 北京印刷学院硕士学位论文（专业学位）
+
+page:
+  width: 210mm
+  height: 297mm
+  margin_top: 30mm
+  margin_bottom: 25mm
+  margin_left: 25mm
+  margin_right: 25mm
+  gutter: 10mm
+  header_distance: 16mm
+  footer_distance: 15mm
+
+fonts:
+  cjk_body: 宋体
+  cjk_heading: 黑体
+  latin: Times New Roman
+  math: Cambria Math
+
+header:
+  left_text: 北京印刷学院硕士学位论文
+  right_tab: 150mm        # text width = 210 - 25 - 25 - 10 (gutter)
+  border: 0.5pt
+  max_right_chars: 25     # longer right-hand text gets a warning
+
+page_numbers:
+  front_format: upperRoman   # abstract .. lists
+  body_format: decimal       # chapter 1 .. declaration
+
+# title = heading text, header = right-hand header text (defaults to title)
+parts:
+  abstract: {title: 摘要}
+  abstract_en: {title: ABSTRACT}
+  toc: {title: 目录}
+  figures: {title: 图清单}
+  tables: {title: 表清单}
+  symbols: {title: 主要符号说明}
+  conclusion: {title: 结论}
+  references: {title: 参考文献}
+  acknowledgement: {title: 致谢}
+  declaration: {title: 独创性声明和学位论文授权使用声明}
+
+front_order: [abstract, abstract_en, toc, figures, tables, symbols]
+back_order: [references, appendix, acknowledgement, declaration]
+
+labels:
+  keywords: "关键词："
+  keywords_en: "KEYWORDS："
+  keywords_sep: "；"
+  keywords_en_sep: "; "
+
+numbering:
+  chapter: "第{n}章"
+  section: "{chapter}.{n}"
+  subsection: "{chapter}.{section}.{n}"
+  heading_separator: "  "
+  figure: "图{chapter}-{n}"
+  table: "表{chapter}-{n}"
+  equation: "（{chapter}-{n}）"
+  equation_ref: "式{number}"
+  appendix: "附录{letter}"
+  caption_separator: " "
+
+styles:
+  normal:   {name: Normal, size: 小四, font: body, line: single}
+  heading_1: {name: heading 1, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1, keep_next: true, keep_lines: true}
+  heading_2: {name: heading 2, size: 小三, font: heading, align: left, line: single, before: 24pt, after: 18pt, outline_level: 2, keep_next: true, keep_lines: true}
+  heading_3: {name: heading 3, size: 四号, font: heading, align: left, line: single, before: 24pt, after: 18pt, outline_level: 3, keep_next: true, keep_lines: true}
+  toc_title: {name: TOC Heading, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
+  toc_1: {name: toc 1, size: 小四, font: body, line: single, before: 6pt, after: 0pt, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_2: {name: toc 2, size: 小四, font: body, line: single, before: 6pt, after: 0pt, left_indent: 2字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_3: {name: toc 3, size: 小四, font: body, line: single, before: 6pt, after: 0pt, left_indent: 4字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  body: {name: 论文正文, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  keywords: {name: 关键词, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  appendix_body: {name: 附录正文, size: 五号, font: body, align: justify, line: 16pt, first_line: 2字符}
+  figure: {name: 图片, size: 小四, font: body, align: center, line: single, before: 20pt, after: 0pt, keep_next: true}
+  figure_caption: {name: 图题, size: 五号, font: body, align: center, line: single, before: 0pt, after: 20pt}
+  table_caption: {name: 表题, size: 五号, font: body, align: center, line: single, before: 20pt, after: 0pt, keep_next: true}
+  table_text: {name: 表内文字, size: 五号, font: body, align: center, line: single}
+  equation: {name: 公式, size: 小四, font: body, align: left, line: single, before: 6pt, after: 6pt, tabs: [{pos: 75mm, align: center}, {pos: 150mm, align: right}]}
+  equation_cell: {name: 公式单元格, size: 小四, font: body, align: center, line: single}
+  equation_number: {name: 公式编号, size: 小四, font: body, align: right, line: single}
+  reference: {name: 参考文献条目, size: 五号, font: body, align: justify, line: 16pt}
+  appendix_title: {name: 附录标题, size: 三号, font: heading, align: center, line: single, before: 0pt, after: 18pt, keep_next: true}
+  # clear_tabs removes the centre/right tab stops (7.62 cm / 15.24 cm) that the
+  # built-in header style carries in Word templates.
+  header: {name: header, size: 五号, font: body, line: single, tabs: [{pos: 150mm, align: right}], clear_tabs: [7.62cm, 15.24cm]}
+  footer: {name: footer, size: 小五, font: body, align: center, line: single, clear_tabs: [7.62cm, 15.24cm]}
+  footnote_text: {name: footnote text, size: 小五, font: body, align: justify, line: single}
+  footnote_ref: {name: footnote reference, kind: character, size: 小四, font: body, superscript: true}
+  decl_title: {name: 声明标题, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
+  decl_body: {name: 声明正文, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  decl_line: {name: 声明签名行, size: 小四, font: body, align: left, line: 20pt}
+
+references:
+  label: "[{n}]"
+  tiers:
+    - {up_to: 9, indent: 0.64cm}
+    - {up_to: 99, indent: 0.74cm}
+    - {indent: 0.9cm}
+
+table:
+  top_rule: 1.5pt
+  header_rule: 0.75pt
+  bottom_rule: 1.5pt
+  space_after: 20pt
+  symbol_widths: [30mm, 90mm, 30mm]
+
+equation:
+  wide_threshold: 75mm     # wider formulas switch to the 3-column table layout
+  est_char_width: 2.3mm    # heuristic width of one formula symbol at 12 pt
+  table_widths: [20mm, 110mm, 20mm]
+
+toc:
+  levels: 3
+  placeholder: 请右键更新域以生成目录
+  list_placeholder: 请右键更新域以生成清单
+  update_fields_on_open: true
+
+declaration_file: declaration.yaml
+```
+
+**`schools/bigc/declaration.yaml`**
+
+```yaml
+# Declaration page, copied from the school template (spec 3.9 / 4.11). Do not edit the wording.
+# kind: title (in_toc: true -> heading 1, goes into the TOC), para, line (tabs + blank space).
+fragments:
+  - {kind: title, text: 独创性声明, in_toc: true}
+  - kind: para
+    text: 【请从学校模板复制独创性声明原文（第一段），见 README】
+  - kind: para
+    text: 【请从学校模板复制独创性声明原文（第二段），见 README】
+  - {kind: para, text: 特此声明。}
+  - kind: line
+    space_before: 40pt
+    tabs: [{pos: 83.5mm, align: left}]
+    text: "学位论文作者签名：\t签字日期：　　　年　　月　　日"
+  - {kind: title, text: 学位论文授权使用声明}
+  - kind: para
+    text: 【请从学校模板复制学位论文授权使用声明原文，见 README】
+  - {kind: para, text: （保密期限：　　　年　　月至　　　年　　月）}
+  - {kind: para, text: （保密的学位论文在解密后使用本授权说明）}
+  - kind: line
+    space_before: 20pt
+    tabs: [{pos: 76.2mm, align: left}]
+    text: "学位论文作者签名：\t导师签名："
+  - kind: line
+    space_before: 40pt
+    tabs: [{pos: 76.2mm, align: left}]
+    text: "签字日期：　　　年　　月　　日\t签字日期：　　　年　　月　　日"
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_profile.py -q`
+Expected: `29 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/profile.py schools/bigc tests/test_profile.py
+git commit -m "feat(profile): add profile models, unit conversion and the bigc profile" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 3: structure.json 的读写和 sha256 校验
+
+对应设计文档 §6 开头。`structure.json` 只记录「源文件里每一块是什么角色」，不保存正文；build 会回到源文件取内容，并在 sha256 对不上时拒绝运行。
+
+要点：
+- `role` 的取值是设计文档 §6 列出的 21 个值，写错会报出 `blocks.0.role` 这样的路径。
+- `index` 对 Markdown 是 1-based 行号。front matter 里的摘要、关键词没有自己的行，约定为「键所在的行 + 段序号（从 0 起）」。
+- `source` 存相对于 `structure.json` 所在目录的路径，换目录整体搬走也能用。
+- 低于 0.8 置信度且未确认的块由 `needs_review()` 列出。Markdown 的识别是规则性的，置信度都是 1.0，这个接口留给 P3。
+
+**Files:**
+- Create: `src/thesis_format/structure.py`
+- Test: `tests/test_structure.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_structure.py`。
+
+**`tests/test_structure.py`**
+
+```python
+import pytest
+
+from thesis_format.structure import (
+    Block,
+    Structure,
+    StructureError,
+    load_structure,
+    resolve_source,
+    save_structure,
+    sha256_of,
+)
+
+
+def make(tmp_path):
+    src = tmp_path / "thesis.md"
+    src.write_text("# 引言\n", encoding="utf-8")
+    structure = Structure(
+        source="thesis.md",
+        sha256=sha256_of(src),
+        options={"lists": ["figures"]},
+        blocks=[Block(id=1, kind="paragraph", index=1, role="heading_1", text="引言")],
+    )
+    path = tmp_path / "structure.json"
+    save_structure(structure, path)
+    return src, path
+
+
+def test_roundtrip(tmp_path):
+    _, path = make(tmp_path)
+    loaded = load_structure(path)
+    assert loaded.blocks[0].role == "heading_1"
+    assert loaded.options.lists == ["figures"]
+    assert '"confirmed": false' in path.read_text(encoding="utf-8")
+
+
+def test_source_change_is_detected(tmp_path):
+    src, path = make(tmp_path)
+    assert resolve_source(load_structure(path), path) == src.resolve()
+    src.write_text("# 引言\n\n新增\n", encoding="utf-8")
+    with pytest.raises(StructureError, match="sha256"):
+        resolve_source(load_structure(path), path)
+
+
+def test_unknown_role_names_the_field(tmp_path):
+    _, path = make(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace("heading_1", "heading_9"), encoding="utf-8")
+    with pytest.raises(StructureError, match="blocks.0.role"):
+        load_structure(path)
+
+
+def test_low_confidence_blocks_need_review():
+    s = Structure(
+        source="a.md",
+        sha256="x",
+        blocks=[
+            Block(id=1, kind="paragraph", index=1, role="body", text="a", confidence=0.5),
+            Block(id=2, kind="paragraph", index=2, role="body", text="b", confidence=0.5, confirmed=True),
+            Block(id=3, kind="paragraph", index=3, role="body", text="c"),
+        ],
+    )
+    assert [b.id for b in s.needs_review()] == [1]
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_structure.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.structure'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/structure.py`。
+
+**`src/thesis_format/structure.py`**
+
+```python
+"""structure.json: the role annotation list that sits between analyze and build.
+
+It stores *which role each block of the source file has*, not the content.
+``build`` goes back to the source file for the content and refuses to run when
+the source changed after ``analyze`` (sha256 mismatch).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+Role = Literal[
+    "abstract", "abstract_en", "keywords", "keywords_en", "conclusion",
+    "acknowledgement",
+    "heading_1", "heading_2", "heading_3", "body", "list_item",
+    "figure", "figure_caption", "table", "table_caption", "equation",
+    "symbol_table",
+    "references_heading", "reference_item", "appendix_heading", "appendix_title",
+    "discard",
+]
+ROLES: tuple[str, ...] = Role.__args__  # type: ignore[attr-defined]
+
+LOW_CONFIDENCE = 0.8
+
+
+class StructureError(Exception):
+    """structure.json is malformed, or does not match its source file."""
+
+
+class Block(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    kind: Literal["paragraph", "table", "figure", "equation"]
+    index: int  # Markdown: 1-based line number; Word: paragraph/table position
+    role: Role
+    text: str
+    confidence: float = 1.0
+    confirmed: bool = False
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lists: list[Literal["figures", "tables", "symbols"]] = []
+
+
+class Structure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: str  # path of the source file, relative to the structure.json folder
+    sha256: str
+    options: Options = Options()
+    blocks: list[Block]
+
+    def needs_review(self) -> list[Block]:
+        return [b for b in self.blocks if b.confidence < LOW_CONFIDENCE and not b.confirmed]
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def save_structure(structure: Structure, path: Path) -> None:
+    path.write_text(
+        json.dumps(structure.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def load_structure(path: Path) -> Structure:
+    try:
+        return Structure.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        loc = ".".join(str(p) for p in first["loc"])
+        raise StructureError(f"{path.name}: {loc}: {first['msg']}") from exc
+    except ValueError as exc:
+        raise StructureError(f"{path.name}: 不是合法的 JSON：{exc}") from exc
+
+
+def resolve_source(structure: Structure, structure_path: Path) -> Path:
+    """Return the source file path and verify it was not changed since analyze."""
+    source = (structure_path.parent / structure.source).resolve()
+    if not source.is_file():
+        raise StructureError(f"找不到源文件 {source}")
+    if sha256_of(source) != structure.sha256:
+        raise StructureError(
+            f"源文件 {source.name} 在 analyze 之后被改过（sha256 不一致），请重新运行 analyze"
+        )
+    return source
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_structure.py -q`
+Expected: `4 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/structure.py tests/test_structure.py
+git commit -m "feat(structure): add structure.json models with sha256 verification" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 4: 排版层地基：空白文档、样式表、settings.xml
+
+对应设计文档 §7 的「样式」和「目录」中关于 `updateFields` 的部分。
+
+- `package.py`：不用 python-docx 自带的模板（那里有主题、`stylesWithEffects`、缩略图和一堆主题字体样式），而是自己写出最小的几个部件再让 python-docx 打开。`save_document` 把 zip 条目排序并固定时间戳，同一份输入每次得到完全相同的字节。
+- `styles.py`：按配置写出整张样式表。每个样式显式设好四种字体槽（eastAsia、ascii、hAnsi、cs），不出现任何主题字体引用；缩进同时写 `firstLineChars` 和 `firstLine`；目录样式用内置名 `toc 1/2/3`；页眉样式带 0.5 磅下边框，并显式清掉 Word 页眉样式默认的两个制表位（7.62 cm 居中、15.24 cm 右对齐）；参考文献按配置分三档悬挂缩进；`ThesisBodyAfterTable` 是「紧跟表格之后的正文」，段前 20 磅，用来实现「表格下方与正文空一行」而不插空段落。
+- `settings.xml`：`updateFields=true`，兼容模式 15，公式字体 Cambria Math，不写 `attachedTemplate`。元素顺序按 schema，Word 对顺序很严格。
+- `xmlutil.py`：造元素的小工具。`text_of` 用来取文字，因为 lxml 的 `itertext` 在 python-docx 的元素类上会重复输出。
+
+**Files:**
+- Create: `src/thesis_format/layout/__init__.py`
+- Create: `src/thesis_format/layout/xmlutil.py`
+- Create: `src/thesis_format/layout/package.py`
+- Create: `src/thesis_format/layout/styles.py`
+- Create: `src/thesis_format/layout/settings.py`
+- Test: `tests/test_layout_styles.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_layout_styles.py`。
+
+**`tests/test_layout_styles.py`**
+
+```python
+import zipfile
+
+import pytest
+from docx.oxml.ns import qn
+
+from thesis_format.layout.package import new_document, save_document
+from thesis_format.layout.settings import apply_settings
+from thesis_format.layout.styles import STYLE_IDS, build_styles
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+@pytest.fixture()
+def doc(profile):
+    d = new_document()
+    build_styles(d, profile)
+    apply_settings(d, profile, footnotes=False)
+    return d
+
+
+def style(doc, sid):
+    return doc.styles.element.xpath(f'w:style[@w:styleId="{sid}"]')[0]
+
+
+def test_every_paragraph_style_has_four_font_slots(doc):
+    for sid in STYLE_IDS.values():
+        fonts = style(doc, sid).find(qn("w:rPr")).find(qn("w:rFonts"))
+        for slot in ("ascii", "hAnsi", "eastAsia", "cs"):
+            assert fonts.get(qn(f"w:{slot}")), (sid, slot)
+        assert fonts.get(qn("w:ascii")) == "Times New Roman"
+
+
+def test_no_theme_font_reference_anywhere(doc):
+    xml = doc.styles.element.xml
+    assert "Theme" not in xml and "theme" not in xml
+
+
+def test_heading_1_is_san_hao_heiti_centered(doc):
+    s = style(doc, "Heading1")
+    fonts = s.find(qn("w:rPr")).find(qn("w:rFonts"))
+    assert fonts.get(qn("w:eastAsia")) == "黑体"
+    assert s.find(qn("w:rPr")).find(qn("w:sz")).get(qn("w:val")) == "32"
+    spacing = s.find(qn("w:pPr")).find(qn("w:spacing"))
+    assert (spacing.get(qn("w:before")), spacing.get(qn("w:after"))) == ("480", "360")
+    assert spacing.get(qn("w:lineRule")) == "auto" and spacing.get(qn("w:line")) == "240"
+    assert s.find(qn("w:pPr")).find(qn("w:jc")).get(qn("w:val")) == "center"
+    assert s.find(qn("w:pPr")).find(qn("w:outlineLvl")).get(qn("w:val")) == "0"
+    assert s.find(qn("w:pPr")).find(qn("w:keepNext")) is not None
+
+
+def test_body_has_char_and_twip_first_line_indent(doc):
+    ppr = style(doc, "ThesisBody").find(qn("w:pPr"))
+    ind = ppr.find(qn("w:ind"))
+    assert ind.get(qn("w:firstLineChars")) == "200"
+    assert ind.get(qn("w:firstLine")) == "480"
+    spacing = ppr.find(qn("w:spacing"))
+    assert (spacing.get(qn("w:line")), spacing.get(qn("w:lineRule"))) == ("400", "exact")
+    assert ppr.find(qn("w:jc")).get(qn("w:val")) == "both"
+
+
+def test_toc_styles_use_builtin_names_and_indents(doc):
+    names = [style(doc, f"TOC{i}").find(qn("w:name")).get(qn("w:val")) for i in (1, 2, 3)]
+    assert names == ["toc 1", "toc 2", "toc 3"]
+    ind2 = style(doc, "TOC2").find(qn("w:pPr")).find(qn("w:ind"))
+    ind3 = style(doc, "TOC3").find(qn("w:pPr")).find(qn("w:ind"))
+    assert (ind2.get(qn("w:leftChars")), ind2.get(qn("w:left"))) == ("200", "480")
+    assert (ind3.get(qn("w:leftChars")), ind3.get(qn("w:left"))) == ("400", "960")
+    tab = style(doc, "TOC1").find(qn("w:pPr")).find(qn("w:tabs")).find(qn("w:tab"))
+    assert (tab.get(qn("w:val")), tab.get(qn("w:leader")), tab.get(qn("w:pos"))) == ("right", "dot", "8504")
+    spacing = style(doc, "TOC1").find(qn("w:pPr")).find(qn("w:spacing"))
+    assert spacing.get(qn("w:before")) == "120"
+
+
+def test_header_style_clears_inherited_tabs_and_sets_right_tab(doc):
+    tabs = style(doc, "Header").find(qn("w:pPr")).find(qn("w:tabs"))
+    got = [(t.get(qn("w:val")), t.get(qn("w:pos"))) for t in tabs]
+    assert got == [("clear", "4320"), ("right", "8504"), ("clear", "8640")]  # sorted by position
+
+
+def test_reference_tiers_have_hanging_indents(doc):
+    got = []
+    for i in (1, 2, 3):
+        ind = style(doc, f"ThesisReference{i}").find(qn("w:pPr")).find(qn("w:ind"))
+        got.append((ind.get(qn("w:left")), ind.get(qn("w:hanging"))))
+    assert got == [("363", "363"), ("420", "420"), ("510", "510")]
+
+
+def test_after_table_variant_adds_space_before(doc):
+    spacing = style(doc, "ThesisBodyAfterTable").find(qn("w:pPr")).find(qn("w:spacing"))
+    assert spacing.get(qn("w:before")) == "400"
+
+
+def test_footnote_reference_is_superscript_character_style(doc):
+    s = style(doc, "FootnoteReference")
+    assert s.get(qn("w:type")) == "character"
+    assert s.find(qn("w:rPr")).find(qn("w:vertAlign")).get(qn("w:val")) == "superscript"
+
+
+def test_settings_update_fields_and_compat(doc):
+    xml = doc.settings.element.xml
+    assert '<w:updateFields w:val="true"/>' in xml
+    assert 'w:name="compatibilityMode"' in xml and 'w:val="15"' in xml
+    assert "attachedTemplate" not in xml
+
+
+def test_save_is_deterministic(doc, tmp_path):
+    save_document(doc, tmp_path / "a.docx")
+    save_document(doc, tmp_path / "b.docx")
+    assert (tmp_path / "a.docx").read_bytes() == (tmp_path / "b.docx").read_bytes()
+    names = zipfile.ZipFile(tmp_path / "a.docx").namelist()
+    assert names[0] == "[Content_Types].xml"
+    assert not any("theme" in n or "thumbnail" in n for n in names)
+
+
+def test_header_style_has_half_point_bottom_border(doc):
+    bottom = style(doc, "Header").find(qn("w:pPr")).find(qn("w:pBdr")).find(qn("w:bottom"))
+    assert (bottom.get(qn("w:val")), bottom.get(qn("w:sz"))) == ("single", "4")
+    assert style(doc, "Footer").find(qn("w:pPr")).find(qn("w:pBdr")) is None
+
+
+def test_figure_style_is_single_spaced_centered_and_kept_with_the_caption(doc):
+    ppr = style(doc, "ThesisFigure").find(qn("w:pPr"))
+    spacing = ppr.find(qn("w:spacing"))
+    assert (spacing.get(qn("w:line")), spacing.get(qn("w:lineRule"))) == ("240", "auto")
+    assert (spacing.get(qn("w:before")), spacing.get(qn("w:after"))) == ("400", "0")
+    assert ppr.find(qn("w:keepNext")) is not None
+    assert ppr.find(qn("w:jc")).get(qn("w:val")) == "center"
+    caption = style(doc, "FigureCaption").find(qn("w:pPr")).find(qn("w:spacing"))
+    assert caption.get(qn("w:after")) == "400"
+
+
+def test_footer_and_equation_styles(doc):
+    footer = style(doc, "Footer")
+    assert footer.find(qn("w:rPr")).find(qn("w:sz")).get(qn("w:val")) == "18"  # 小五
+    assert footer.find(qn("w:pPr")).find(qn("w:ind")) is None  # no first-line indent
+    assert footer.find(qn("w:pPr")).find(qn("w:jc")).get(qn("w:val")) == "center"
+    eq = style(doc, "ThesisEquation").find(qn("w:pPr"))
+    assert eq.find(qn("w:spacing")).get(qn("w:lineRule")) == "auto"  # not the body's exact 20 pt
+    tabs = [(t.get(qn("w:val")), t.get(qn("w:pos"))) for t in eq.find(qn("w:tabs"))]
+    assert tabs == [("center", "4252"), ("right", "8504")]
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_layout_styles.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout'`
+
+- [ ] **Step 3: 写实现**
+
+```bash
+mkdir -p src/thesis_format/layout && touch src/thesis_format/layout/__init__.py
+```
+
+把下面的文件原样写入：`src/thesis_format/layout/xmlutil.py`、`src/thesis_format/layout/package.py`、`src/thesis_format/layout/styles.py`、`src/thesis_format/layout/settings.py`。
+
+**`src/thesis_format/layout/xmlutil.py`**
+
+```python
+"""Small helpers for building WordprocessingML elements."""
+from __future__ import annotations
+
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from lxml import etree
+
+M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+def el(tag: str, *children, **attrs) -> etree._Element:
+    """Create ``<w:tag w:key="value">`` (``tag`` may carry its own prefix)."""
+    element = OxmlElement(tag if ":" in tag else f"w:{tag}")
+    for key, value in attrs.items():
+        if value is None:
+            continue
+        name = key.rstrip("_")
+        element.set(qn(name if ":" in name else f"w:{name}"), str(value))
+    for child in children:
+        element.append(child)
+    return element
+
+
+def text_run(text: str, *, bold=False, italic=False, superscript=False,
+             color: str | None = None, font: str | None = None,
+             style: str | None = None) -> etree._Element:
+    """A run with a single ``w:t`` and only the semantic direct formats."""
+    rpr = el("rPr")
+    if style:
+        rpr.append(el("rStyle", val=style))
+    if font:
+        rpr.append(el("rFonts", ascii=font, hAnsi=font, cs=font))
+    if bold:
+        rpr.append(el("b"))
+    if italic:
+        rpr.append(el("i"))
+    if color:
+        rpr.append(el("color", val=color))
+    if superscript:
+        rpr.append(el("vertAlign", val="superscript"))
+    run = el("r")
+    if len(rpr):
+        run.append(rpr)
+    t = el("t")
+    t.text = text
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    run.append(t)
+    return run
+
+
+def tab_run() -> etree._Element:
+    return el("r", el("tab"))
+
+
+def new_paragraph(style_id: str | None = None) -> etree._Element:
+    p = el("p")
+    if style_id:
+        p.append(el("pPr", el("pStyle", val=style_id)))
+    return p
+
+
+def add_to_ppr(p: etree._Element, child: etree._Element) -> None:
+    """Append ``child`` to the paragraph's ``pPr`` (created when missing)."""
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = el("pPr")
+        p.insert(0, ppr)
+    ppr.append(child)
+
+
+def append_to_body(doc, element: etree._Element) -> etree._Element:
+    """Insert ``element`` at the end of the body, before the body-level sectPr."""
+    body = doc.element.body
+    sect = body.find(qn("w:sectPr"))
+    if sect is None:
+        body.append(element)
+    else:
+        sect.addprevious(element)
+    return element
+
+
+def text_of(element: etree._Element) -> str:
+    """All ``w:t`` text below ``element`` (``itertext`` misbehaves on python-docx element classes)."""
+    return "".join(element.xpath(".//w:t/text()"))
+```
+
+**`src/thesis_format/layout/package.py`**
+
+```python
+"""Blank document creation and deterministic saving.
+
+The blank document is built from a handful of parts written here, not from
+python-docx's bundled template, so no theme, no theme fonts and no leftover
+styles can leak into the output.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import zipfile
+from pathlib import Path
+
+from docx import Document
+from docx.document import Document as DocumentType
+
+_CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>
+</Types>"""
+_ROOT_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>"""
+_DOC_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
+</Relationships>"""
+_W = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+)
+_DOCUMENT = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document {_W}><w:body><w:sectPr/></w:body></w:document>'
+_STYLES = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles {_W}/>'
+_SETTINGS = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings {_W}/>'
+
+#: Fixed timestamp so the same input always produces the same bytes.
+FIXED_TIME = dt.datetime(2026, 1, 1, 0, 0, 0)
+_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+
+
+def new_document() -> DocumentType:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", _CONTENT_TYPES)
+        zf.writestr("_rels/.rels", _ROOT_RELS)
+        zf.writestr("word/document.xml", _DOCUMENT)
+        zf.writestr("word/_rels/document.xml.rels", _DOC_RELS)
+        zf.writestr("word/styles.xml", _STYLES)
+        zf.writestr("word/settings.xml", _SETTINGS)
+    buffer.seek(0)
+    doc = Document(buffer)
+    props = doc.core_properties
+    props.author = ""
+    props.last_modified_by = ""
+    props.title = ""
+    props.created = FIXED_TIME
+    props.modified = FIXED_TIME
+    return doc
+
+
+def save_document(doc: DocumentType, path: Path) -> None:
+    """Save with sorted entries and a fixed timestamp (byte-for-byte repeatable)."""
+    raw = io.BytesIO()
+    doc.save(raw)
+    raw.seek(0)
+    with zipfile.ZipFile(raw) as src:
+        names = sorted(src.namelist(), key=lambda n: (n != "[Content_Types].xml", n))
+        payload = {n: src.read(n) for n in names}
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for name in names:
+            info = zipfile.ZipInfo(name, _ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o600 << 16
+            out.writestr(info, payload[name])
+```
+
+**`src/thesis_format/layout/styles.py`**
+
+```python
+"""Write the style sheet (``styles.xml``) from a profile.
+
+Every style sets all four font slots (eastAsia, ascii, hAnsi, cs) and never
+refers to a theme font. Indents are written twice: ``firstLineChars`` (units of
+1/100 character) and the equivalent ``firstLine`` in twips.
+"""
+from __future__ import annotations
+
+from docx.document import Document
+
+from thesis_format.layout.xmlutil import el
+from thesis_format.profile import Length, Profile, StyleSpec, TabStop
+
+#: profile style key -> w:styleId
+STYLE_IDS: dict[str, str] = {
+    "normal": "Normal",
+    "heading_1": "Heading1",
+    "heading_2": "Heading2",
+    "heading_3": "Heading3",
+    "toc_title": "TOCHeading",
+    "toc_1": "TOC1",
+    "toc_2": "TOC2",
+    "toc_3": "TOC3",
+    "body": "ThesisBody",
+    "keywords": "ThesisKeywords",
+    "appendix_body": "ThesisAppendixBody",
+    "figure": "ThesisFigure",
+    "figure_caption": "FigureCaption",
+    "table_caption": "TableCaption",
+    "table_text": "TableText",
+    "equation": "ThesisEquation",
+    "equation_cell": "ThesisEquationCell",
+    "equation_number": "ThesisEquationNumber",
+    "appendix_title": "AppendixTitle",
+    "header": "Header",
+    "footer": "Footer",
+    "footnote_text": "FootnoteText",
+    "footnote_ref": "FootnoteReference",
+    "decl_title": "DeclarationTitle",
+    "decl_body": "DeclarationBody",
+    "decl_line": "DeclarationLine",
+}
+#: derived styles: same as the base style but with space above (below a table)
+AFTER_TABLE_IDS = {"body": "ThesisBodyAfterTable", "appendix_body": "ThesisAppendixBodyAfterTable"}
+HYPERLINK_ID = "Hyperlink"
+
+
+def style_id(key: str) -> str:
+    return STYLE_IDS[key]
+
+
+def after_table_id(key: str) -> str:
+    return AFTER_TABLE_IDS[key]
+
+
+def reference_style_id(tier: int) -> str:
+    return f"ThesisReference{tier + 1}"
+
+
+_JC = {"left": "left", "center": "center", "right": "right", "justify": "both"}
+
+
+def _rfonts(profile: Profile, font: str):
+    cjk = profile.fonts.cjk_heading if font == "heading" else profile.fonts.cjk_body
+    latin = profile.fonts.latin
+    return el("rFonts", ascii=latin, hAnsi=latin, eastAsia=cjk, cs=latin)
+
+
+def _rpr(profile: Profile, spec: StyleSpec):
+    half_points = int(round(spec.size * 2))
+    rpr = el("rPr", _rfonts(profile, spec.font))
+    if spec.bold:
+        rpr.append(el("b"))
+        rpr.append(el("bCs"))
+    rpr.append(el("sz", val=half_points))
+    rpr.append(el("szCs", val=half_points))
+    if spec.superscript:
+        rpr.append(el("vertAlign", val="superscript"))
+    return rpr
+
+
+def _tabs(profile: Profile, spec: StyleSpec, extra=()):
+    entries = []
+    for pos in spec.clear_tabs:
+        entries.append((pos.twips(), el("tab", val="clear", pos=pos.twips())))
+    for tab in list(spec.tabs) + list(extra):
+        entries.append(
+            (
+                tab.pos.twips(),
+                el("tab", val=tab.align, leader="dot" if tab.leader == "dot" else None, pos=tab.pos.twips()),
+            )
+        )
+    if not entries:
+        return None
+    return el("tabs", *[e for _, e in sorted(entries, key=lambda item: item[0])])
+
+
+def _ppr(profile: Profile, spec: StyleSpec, *, hanging: Length | None = None, extra_tabs=(),
+         border_bottom: Length | None = None):
+    ppr = el("pPr")
+    if spec.keep_next:
+        ppr.append(el("keepNext"))
+    if spec.keep_lines:
+        ppr.append(el("keepLines"))
+    if border_bottom is not None:
+        eighths = int(round(border_bottom.pt() * 8))
+        ppr.append(el("pBdr", el("bottom", val="single", sz=eighths, space=1, color="auto")))
+    tabs = _tabs(profile, spec, extra_tabs)
+    if tabs is not None:
+        ppr.append(tabs)
+    if spec.line == "single":
+        line = dict(line=240, lineRule="auto")
+    else:
+        line = dict(line=spec.line.twips(), lineRule="exact")
+    ppr.append(
+        el("spacing", before=spec.before.twips(), after=spec.after.twips(), **line)
+    )
+    ind = {}
+    if spec.first_line is not None:
+        if spec.first_line.is_chars:
+            ind["firstLineChars"] = int(round(spec.first_line.value * 100))
+        ind["firstLine"] = spec.first_line.twips(spec.size)
+    if spec.left_indent is not None:
+        if spec.left_indent.is_chars:
+            ind["leftChars"] = int(round(spec.left_indent.value * 100))
+        ind["left"] = spec.left_indent.twips(spec.size)
+    if hanging is not None:
+        ind["left"] = hanging.twips()
+        ind["hanging"] = hanging.twips()
+    if ind:
+        ppr.append(el("ind", **ind))
+    ppr.append(el("jc", val=_JC[spec.align]))
+    if spec.outline_level is not None:
+        ppr.append(el("outlineLvl", val=spec.outline_level - 1))
+    return ppr
+
+
+def _style(style_id_: str, spec: StyleSpec, profile: Profile, *, default=False,
+           based_on: str | None = "Normal", next_id: str | None = None,
+           ppr=None, name: str | None = None):
+    style = el(
+        "style",
+        type=spec.kind,
+        styleId=style_id_,
+        default="1" if default else None,
+    )
+    style.append(el("name", val=name or spec.name))
+    if based_on:
+        style.append(el("basedOn", val=based_on))
+    if next_id:
+        style.append(el("next", val=next_id))
+    style.append(el("qFormat"))
+    if spec.kind == "paragraph":
+        style.append(ppr if ppr is not None else _ppr(profile, spec))
+    style.append(_rpr(profile, spec))
+    return style
+
+
+def build_styles(doc: Document, profile: Profile) -> None:
+    """Replace the document's style sheet with the one described by ``profile``."""
+    styles = doc.styles.element
+    for child in list(styles):
+        styles.remove(child)
+
+    normal = profile.styles["normal"]
+    latin, cjk = profile.fonts.latin, profile.fonts.cjk_body
+    half = int(round(normal.size * 2))
+    styles.append(
+        el(
+            "docDefaults",
+            el(
+                "rPrDefault",
+                el(
+                    "rPr",
+                    el("rFonts", ascii=latin, hAnsi=latin, eastAsia=cjk, cs=latin),
+                    el("sz", val=half),
+                    el("szCs", val=half),
+                    el("lang", val="en-US", eastAsia="zh-CN", bidi="ar-SA"),
+                ),
+            ),
+            el("pPrDefault", el("pPr", el("spacing", after=0, line=240, lineRule="auto"))),
+        )
+    )
+
+    # built-in defaults Word expects to find
+    styles.append(
+        el("style", el("name", val="Default Paragraph Font"), el("uiPriority", val=1),
+           el("semiHidden"), el("unhideWhenUsed"),
+           type="character", default="1", styleId="DefaultParagraphFont")
+    )
+    styles.append(
+        el("style", el("name", val="Normal Table"), el("uiPriority", val=99),
+           el("semiHidden"), el("unhideWhenUsed"),
+           el("tblPr", el("tblInd", w=0, type="dxa"),
+              el("tblCellMar", el("top", w=0, type="dxa"), el("left", w=108, type="dxa"),
+                 el("bottom", w=0, type="dxa"), el("right", w=108, type="dxa"))),
+           type="table", default="1", styleId="TableNormal")
+    )
+    styles.append(
+        el("style", el("name", val="No List"), el("uiPriority", val=99),
+           el("semiHidden"), el("unhideWhenUsed"),
+           type="numbering", default="1", styleId="NoList")
+    )
+    # TOC entries are hyperlinks (\h); keep them looking like plain text.
+    styles.append(
+        el("style", el("name", val="Hyperlink"), el("basedOn", val="DefaultParagraphFont"),
+           el("uiPriority", val=99), el("unhideWhenUsed"),
+           type="character", styleId=HYPERLINK_ID)
+    )
+
+    body_id = STYLE_IDS["body"]
+    for key, sid in STYLE_IDS.items():
+        spec = profile.styles[key]
+        if key == "normal":
+            styles.append(_style(sid, spec, profile, default=True, based_on=None))
+        elif key == "footnote_ref":
+            styles.append(_style(sid, spec, profile, based_on="DefaultParagraphFont"))
+        elif key == "header":
+            ppr = _ppr(profile, spec, border_bottom=profile.header.border)
+            styles.append(_style(sid, spec, profile, ppr=ppr))
+        elif key.startswith("heading_"):
+            styles.append(_style(sid, spec, profile, next_id=body_id))
+        else:
+            styles.append(_style(sid, spec, profile))
+
+    for key, sid in AFTER_TABLE_IDS.items():
+        spec = profile.styles[key].model_copy(
+            update={"before": profile.table.space_after, "name": f"{profile.styles[key].name}（表后）"}
+        )
+        styles.append(_style(sid, spec, profile))
+
+    base = profile.styles["reference"]
+    for i, tier in enumerate(profile.references.tiers):
+        spec = base.model_copy(update={"name": f"{base.name}{i + 1}"})
+        # explicit tab stop at the hanging indent so the tab after "[n]" lands there
+        ppr = _ppr(profile, spec, hanging=tier.indent, extra_tabs=[TabStop(pos=tier.indent)])
+        styles.append(_style(reference_style_id(i), spec, profile, ppr=ppr))
+```
+
+**`src/thesis_format/layout/settings.py`**
+
+```python
+"""settings.xml: update-fields flag, compatibility mode and math font."""
+from __future__ import annotations
+
+from docx.document import Document
+from docx.oxml import parse_xml
+
+from thesis_format.profile import Profile
+
+#: Word 2013+ layout. Section breaks (next page) keep the space-before of the
+#: first paragraph in this mode; see the plan's research notes.
+COMPAT_MODE = 15
+
+_NS = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+)
+
+
+def apply_settings(doc: Document, profile: Profile, *, footnotes: bool) -> None:
+    """Rebuild settings.xml. Element order follows the CT_Settings schema."""
+    parts = [
+        '<w:zoom w:percent="100"/>',
+        '<w:defaultTabStop w:val="420"/>',
+        '<w:characterSpacingControl w:val="doNotCompress"/>',
+    ]
+    if profile.toc.update_fields_on_open:
+        parts.append('<w:updateFields w:val="true"/>')
+    if footnotes:
+        parts.append('<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>')
+    parts.append(
+        "<w:compat>"
+        '<w:useFELayout/>'
+        f'<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{COMPAT_MODE}"/>'
+        '<w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        '<w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        '<w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        "</w:compat>"
+    )
+    parts.append(f'<m:mathPr><m:mathFont m:val="{profile.fonts.math}"/></m:mathPr>')
+    parts.append('<w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/>')
+    parts.append('<w:decimalSymbol w:val="."/>')
+    parts.append('<w:listSeparator w:val=","/>')
+    new = parse_xml(f"<w:settings {_NS}>{''.join(parts)}</w:settings>")
+    root = doc.settings.element
+    for child in list(root):
+        root.remove(child)
+    for child in list(new):
+        root.append(child)
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_layout_styles.py -q`
+Expected: `14 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/layout tests/test_layout_styles.py
+git commit -m "feat(layout): add blank document, style sheet and settings writers" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 5: 分节、页码格式、页眉、页脚
+
+对应设计文档 §7 的「分节」「页眉」「页脚」。
+
+要点：
+- 每节的 `sectPr` 放进本节最后一个内容段落的 `pPr` 里，不额外插空段落（原因见后面「研究结论」第 1 条）。节以表格结尾时才补一个空段落，因为 Word 要求表格后面有段落。
+- 每节写明 `w:pgNumType` 的 `fmt`；只有一组页码的第一节写 `start=1`，其余节续号。
+- 每节单独的页眉部件和页脚部件，不链接到前一节。页眉是「左边固定文字 + 制表符 + 右边章名」，制表位和下边框都在 `Header` 样式里。页脚是居中段落里放一个 `PAGE` 域，没有文本框、没有缩进。
+- A4 的 twips 固定写 11906 × 16838（Word 自己写的值）。直接换算 297 mm 会得到 16839。
+- 页眉右侧文字超过 `header.max_right_chars` 时往警告列表里加一条。
+- `report.py` 里的 `BuildWarning` 是整个 build 过程共用的警告类型。
+
+**Files:**
+- Create: `src/thesis_format/report.py`
+- Create: `src/thesis_format/layout/fields.py`
+- Create: `src/thesis_format/layout/sections.py`
+- Test: `tests/test_layout_sections.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_layout_sections.py`。
+
+**`tests/test_layout_sections.py`**
+
+```python
+import pytest
+from docx import Document
+from docx.oxml.ns import qn
+
+from thesis_format.layout.package import new_document, save_document
+from thesis_format.layout.sections import SectionPlan, close_section
+from thesis_format.layout.settings import apply_settings
+from thesis_format.layout.styles import build_styles
+from thesis_format.layout.xmlutil import el, new_paragraph, text_run
+from thesis_format.profile import load_profile
+from thesis_format.report import BuildWarning
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def para(doc, text, style="ThesisBody"):
+    p = new_paragraph(style)
+    p.append(text_run(text))
+    body = doc.element.body
+    body.insert(len(body) - 1, p)  # before the body-level sectPr
+    return p
+
+
+def make(profile, warnings=None):
+    doc = new_document()
+    build_styles(doc, profile)
+    apply_settings(doc, profile, footnotes=False)
+    para(doc, "摘要内容")
+    close_section(doc, SectionPlan("abstract", "摘要", "upperRoman", 1), profile, last=False, warnings=warnings)
+    para(doc, "第一章内容")
+    close_section(doc, SectionPlan("chapter", "绪论", "decimal", 1), profile, last=False, warnings=warnings)
+    para(doc, "致谢内容")
+    close_section(doc, SectionPlan("ack", "致谢", "decimal", None), profile, last=True, warnings=warnings)
+    return doc
+
+
+def test_three_sections_with_page_number_formats(profile, tmp_path):
+    save_document(make(profile), tmp_path / "t.docx")
+    doc = Document(tmp_path / "t.docx")
+    assert len(doc.sections) == 3
+    got = []
+    for s in doc.sections:
+        pg = s._sectPr.find(qn("w:pgNumType"))
+        got.append((pg.get(qn("w:fmt")), pg.get(qn("w:start"))))
+        assert s._sectPr.find(qn("w:type")).get(qn("w:val")) == "nextPage"
+    assert got == [("upperRoman", "1"), ("decimal", "1"), ("decimal", None)]
+
+
+def test_page_geometry(profile, tmp_path):
+    save_document(make(profile), tmp_path / "t.docx")
+    sect = Document(tmp_path / "t.docx").sections[0]._sectPr
+    pg_sz, pg_mar = sect.find(qn("w:pgSz")), sect.find(qn("w:pgMar"))
+    assert (pg_sz.get(qn("w:w")), pg_sz.get(qn("w:h"))) == ("11906", "16838")
+    assert {k: pg_mar.get(qn(f"w:{k}")) for k in ("top", "bottom", "left", "right", "gutter", "header", "footer")} == {
+        "top": "1701", "bottom": "1417", "left": "1417", "right": "1417",
+        "gutter": "567", "header": "907", "footer": "850",
+    }
+
+
+def test_each_section_has_own_header_and_page_footer(profile, tmp_path):
+    save_document(make(profile), tmp_path / "t.docx")
+    doc = Document(tmp_path / "t.docx")
+    rights = []
+    for s in doc.sections:
+        assert not s.header.is_linked_to_previous
+        assert not s.footer.is_linked_to_previous
+        p = s.header.paragraphs[0]
+        assert p.style.style_id == "Header"
+        assert p.text == "北京印刷学院硕士学位论文\t" + p.text.split("\t")[1]
+        rights.append(p.text.split("\t")[1])
+        assert "PAGE" in s.footer._element.xml
+        assert s.footer.paragraphs[0].style.style_id == "Footer"
+    assert rights == ["摘要", "绪论", "致谢"]
+    assert len({s.header.part.partname for s in doc.sections}) == 3
+
+
+def test_section_break_lives_in_the_last_paragraph_not_an_empty_one(profile, tmp_path):
+    save_document(make(profile), tmp_path / "t.docx")
+    doc = Document(tmp_path / "t.docx")
+    texts = [p.text for p in doc.paragraphs]
+    assert texts == ["摘要内容", "第一章内容", "致谢内容"]  # no empty paragraphs
+    assert doc.paragraphs[0]._p.pPr.find(qn("w:sectPr")) is not None
+
+
+def test_section_ending_with_a_table_gets_a_closing_paragraph(profile):
+    doc = new_document()
+    build_styles(doc, profile)
+    para(doc, "x")
+    body = doc.element.body
+    body.insert(len(body) - 1, el("tbl"))
+    close_section(doc, SectionPlan("symbols", "主要符号说明", "upperRoman", None), profile, last=False)
+    tags = [c.tag.split("}")[1] for c in body]
+    assert tags == ["p", "tbl", "p", "sectPr"]
+
+
+def test_long_header_text_warns(profile):
+    warnings: list[BuildWarning] = []
+    doc = new_document()
+    build_styles(doc, profile)
+    para(doc, "x")
+    close_section(doc, SectionPlan("chapter", "这是一个非常非常非常非常非常非常非常非常非常非常长的章名称啊啊啊", "decimal", 1), profile, last=True, warnings=warnings)
+    assert [w.kind for w in warnings] == ["header"]
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_layout_sections.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout.sections'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/report.py`、`src/thesis_format/layout/fields.py`、`src/thesis_format/layout/sections.py`。
+
+**`src/thesis_format/report.py`**
+
+```python
+"""Warnings collected while building (shown to the user, never raised)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class BuildWarning:
+    kind: str  # "math" | "header" | "table" | ...
+    message: str
+    location: str = ""  # e.g. "thesis.md:42"
+
+    def __str__(self) -> str:
+        where = f"{self.location}: " if self.location else ""
+        return f"[{self.kind}] {where}{self.message}"
+```
+
+**`src/thesis_format/layout/fields.py`**
+
+```python
+"""Complex fields (begin / instruction / separate / result / end)."""
+from __future__ import annotations
+
+from lxml import etree
+
+from thesis_format.layout.xmlutil import el, text_run
+
+
+def _fld(kind: str) -> etree._Element:
+    return el("r", el("fldChar", fldCharType=kind))
+
+
+def complex_field(instruction: str, placeholder: str) -> list[etree._Element]:
+    """Runs for a complete field. ``placeholder`` is the cached result text."""
+    instr = el("instrText")
+    instr.text = f" {instruction} "
+    instr.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    return [
+        _fld("begin"),
+        el("r", instr),
+        _fld("separate"),
+        text_run(placeholder),
+        _fld("end"),
+    ]
+```
+
+**`src/thesis_format/layout/sections.py`**
+
+```python
+"""Sections: page setup, page number format, header and footer.
+
+Every section is closed explicitly with :func:`close_section`. The ``sectPr``
+goes into the last paragraph of the section (not into an extra empty paragraph),
+because an empty paragraph in front of the section break can change whether the
+next page keeps the space-before of its first paragraph.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from docx.document import Document
+from docx.oxml.ns import qn
+from docx.section import Section
+from lxml import etree
+
+from thesis_format.layout.fields import complex_field
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import el, new_paragraph, tab_run, text_run
+from thesis_format.profile import Profile
+from thesis_format.report import BuildWarning
+
+
+@dataclass
+class SectionPlan:
+    key: str                  # "abstract", "chapter", "references", ...
+    header_right: str         # right-hand header text
+    num_fmt: str              # "upperRoman" | "decimal" ...
+    num_start: Optional[int]  # restart value; None continues the previous section
+
+
+def page_twips(profile: Profile) -> tuple[int, int]:
+    width, height = profile.page.width, profile.page.height
+    if abs(width.mm() - 210) < 0.01 and abs(height.mm() - 297) < 0.01:
+        return 11906, 16838  # the exact A4 values Word writes
+    return width.twips(), height.twips()
+
+
+def _sect_pr(plan: SectionPlan, profile: Profile) -> etree._Element:
+    page = profile.page
+    width, height = page_twips(profile)
+    pg_num = {"fmt": plan.num_fmt}
+    if plan.num_start is not None:
+        pg_num["start"] = plan.num_start
+    return el(
+        "sectPr",
+        el("type", val="nextPage"),
+        el("pgSz", w=width, h=height),
+        el(
+            "pgMar",
+            top=page.margin_top.twips(),
+            right=page.margin_right.twips(),
+            bottom=page.margin_bottom.twips(),
+            left=page.margin_left.twips(),
+            header=page.header_distance.twips(),
+            footer=page.footer_distance.twips(),
+            gutter=page.gutter.twips(),
+        ),
+        el("pgNumType", **pg_num),
+        el("cols", space=720),
+    )
+
+
+def _fill_header(section: Section, profile: Profile, right_text: str) -> None:
+    header = section.header
+    header.is_linked_to_previous = False
+    hdr = header._element
+    for p in list(hdr):
+        hdr.remove(p)
+    p = new_paragraph(style_id("header"))
+    p.append(text_run(profile.header.left_text))
+    p.append(tab_run())
+    p.append(text_run(right_text))
+    hdr.append(p)
+
+
+def _fill_footer(section: Section, profile: Profile) -> None:
+    footer = section.footer
+    footer.is_linked_to_previous = False
+    ftr = footer._element
+    for p in list(ftr):
+        ftr.remove(p)
+    p = new_paragraph(style_id("footer"))
+    for run in complex_field("PAGE", "1"):
+        p.append(run)
+    ftr.append(p)
+
+
+def close_section(doc: Document, plan: SectionPlan, profile: Profile, *,
+                  last: bool, warnings: list[BuildWarning] | None = None) -> Section:
+    """Finish the content added so far as one section and set it up."""
+    body = doc.element.body
+    sect_pr = _sect_pr(plan, profile)
+    if last:
+        old = body.find(qn("w:sectPr"))
+        if old is not None:
+            body.remove(old)
+        body.append(sect_pr)
+    else:
+        content = [c for c in body if c.tag != qn("w:sectPr")]
+        tail = content[-1] if content else None
+        if tail is None or tail.tag != qn("w:p"):
+            tail = new_paragraph()
+            body.insert(len(content), tail)
+        ppr = tail.find(qn("w:pPr"))
+        if ppr is None:
+            ppr = el("pPr")
+            tail.insert(0, ppr)
+        ppr.append(sect_pr)
+    section = Section(sect_pr, doc.part)
+    _fill_header(section, profile, plan.header_right)
+    _fill_footer(section, profile)
+    if warnings is not None and len(plan.header_right) > profile.header.max_right_chars:
+        warnings.append(
+            BuildWarning(
+                "header",
+                f"页眉右侧文字「{plan.header_right}」超过 {profile.header.max_right_chars} 个字，可能一行放不下",
+            )
+        )
+    return section
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_layout_sections.py -q`
+Expected: `6 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/report.py src/thesis_format/layout/fields.py src/thesis_format/layout/sections.py tests/test_layout_sections.py
+git commit -m "feat(layout): add sections, page number formats, headers and footers" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 6: 目录域、图清单、表清单
+
+对应设计文档 §7 的「目录」。
+
+要点：
+- 域写成完整结构：begin、域代码、separate、占位文字都在第一个段落里，`end` 单独放在下一个段落里。这是 Word 自己生成目录的布局，更新域时只会改写域结果，不会碰到后面的分节符。
+- 主目录：`TOC \o "1-3" \h \z \u`。图清单、表清单：`TOC \h \z \t "图题,1"`、`TOC \h \z \t "表题,1"`，样式名取自配置里 `figure_caption`、`table_caption` 的 `name`，保证和样式表里的名字完全一致。
+- 「目录」标题用 `TOC Heading` 样式，没有大纲级别，所以不进目录。图清单、表清单、主要符号说明的标题用 `Heading 1`，作为一级条目进目录（规范 4.5）。
+- 条目套用 `toc 1` 的说法，来自对 `\t` 开关行为的调研，没有官方文档逐字确认，见「研究结论」第 2 条，最后一个任务里有实测项。
+
+**Files:**
+- Create: `src/thesis_format/layout/toc.py`
+- Test: `tests/test_layout_toc.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_layout_toc.py`。
+
+**`tests/test_layout_toc.py`**
+
+```python
+import pytest
+from docx.oxml.ns import qn
+
+from thesis_format.layout.xmlutil import text_of
+from thesis_format.layout.package import new_document
+from thesis_format.layout.toc import add_list, add_toc, list_instruction, main_toc_instruction
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def field_parts(p):
+    kinds = []
+    for run in p.findall(qn("w:r")):
+        fld = run.find(qn("w:fldChar"))
+        if fld is not None:
+            kinds.append(fld.get(qn("w:fldCharType")))
+        elif run.find(qn("w:instrText")) is not None:
+            kinds.append("instr:" + run.find(qn("w:instrText")).text.strip())
+        else:
+            kinds.append("text:" + "".join(t.text for t in run.findall(qn("w:t"))))
+    return kinds
+
+
+def test_main_toc_is_a_complete_field(profile):
+    doc = new_document()
+    add_toc(doc, profile)
+    title, first, last = doc.element.body.findall(qn("w:p"))
+    assert title.xpath("string(w:pPr/w:pStyle/@w:val)") == "TOCHeading"
+    assert text_of(title) == "目录"
+    assert field_parts(first) == [
+        "begin",
+        'instr:TOC \\o "1-3" \\h \\z \\u',
+        "separate",
+        "text:请右键更新域以生成目录",
+    ]
+    assert field_parts(last) == ["end"]  # the closing paragraph, like Word's own TOC
+
+
+def test_figure_and_table_lists_use_style_name_switch(profile):
+    assert list_instruction(profile, "figures") == 'TOC \\h \\z \\t "图题,1"'
+    assert list_instruction(profile, "tables") == 'TOC \\h \\z \\t "表题,1"'
+    assert main_toc_instruction(profile) == 'TOC \\o "1-3" \\h \\z \\u'
+
+
+def test_list_title_is_heading_1_so_it_is_listed_in_the_toc(profile):
+    doc = new_document()
+    add_list(doc, profile, "figures")
+    title, first, last = doc.element.body.findall(qn("w:p"))
+    assert title.xpath("string(w:pPr/w:pStyle/@w:val)") == "Heading1"
+    assert text_of(title) == "图清单"
+    assert field_parts(first)[1] == 'instr:TOC \\h \\z \\t "图题,1"'
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_layout_toc.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout.toc'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/layout/toc.py`。
+
+**`src/thesis_format/layout/toc.py`**
+
+```python
+"""Table of contents and the figure / table lists, written as TOC fields.
+
+A field is written complete (begin, instruction, separate, placeholder, end) so
+the page is not blank before the user updates fields. ``settings.xml`` also asks
+the application to update fields when the file is opened.
+"""
+from __future__ import annotations
+
+from docx.document import Document
+
+from thesis_format.layout.fields import complex_field
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import append_to_body, new_paragraph, text_run
+from thesis_format.profile import Profile
+
+#: list keys -> the style (profile key) whose paragraphs they collect
+LIST_STYLE_KEY = {"figures": "figure_caption", "tables": "table_caption"}
+
+
+def main_toc_instruction(profile: Profile) -> str:
+    return f'TOC \\o "1-{profile.toc.levels}" \\h \\z \\u'
+
+
+def list_instruction(profile: Profile, key: str) -> str:
+    # The style name in \t must match the real style name exactly. The list
+    # separator inside \t follows the system list separator (see research notes).
+    name = profile.styles[LIST_STYLE_KEY[key]].name
+    return f'TOC \\h \\z \\t "{name},1"'
+
+
+def _add_field(doc: Document, profile: Profile, instruction: str, placeholder: str) -> None:
+    """begin / instruction / separate / placeholder in one paragraph, ``end`` in the next.
+
+    This is how Word itself lays out a TOC: the closing paragraph carries the
+    field end (and, here, the section break), so updating the field never
+    touches the section properties.
+    """
+    runs = complex_field(instruction, placeholder)
+    first = new_paragraph(style_id("toc_1"))
+    for run in runs[:-1]:
+        first.append(run)
+    last = new_paragraph(style_id("toc_1"))
+    last.append(runs[-1])
+    append_to_body(doc, first)
+    append_to_body(doc, last)
+
+
+def add_toc(doc: Document, profile: Profile) -> None:
+    """Title ("目录", not itself listed) and the TOC field."""
+    title = new_paragraph(style_id("toc_title"))
+    title.append(text_run(profile.parts["toc"].title))
+    append_to_body(doc, title)
+    _add_field(doc, profile, main_toc_instruction(profile), profile.toc.placeholder)
+
+
+def add_list(doc: Document, profile: Profile, key: str) -> None:
+    """Title as a level-1 heading (it is listed in the TOC) and a ``\\t`` TOC field."""
+    title = new_paragraph(style_id("heading_1"))
+    title.append(text_run(profile.parts[key].title))
+    append_to_body(doc, title)
+    _add_field(doc, profile, list_instruction(profile, key), profile.toc.list_placeholder)
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_layout_toc.py -q`
+Expected: `3 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/layout/toc.py tests/test_layout_toc.py
+git commit -m "feat(layout): add TOC field and figure/table list fields" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 7: 三线表
+
+对应设计文档 §7 的「三线表」。
+
+要点：
+- 表格边框和每个单元格的边框都写。单元格边框会盖过表格边框：只清表格边框，单元格边框照样显示；只在表格上画线，又会被单元格里的 `nil` 盖掉。
+- 线宽按「水平分界线」算：顶线（第 0 行上面）1.5 磅，表头最后一行下面 0.75 磅，底线 1.5 磅，其他分界线不画。每个单元格的上边框取它上面那条分界线，下边框取它下面那条，所以相邻单元格的值互相一致。
+- 多行表头：所有表头行都带 `tblHeader`（跨页重复），表头线画在最后一个表头行下面。合并单元格（`gridSpan`、`vMerge`）的续格也带同样的边框。
+- 表格居中、固定布局、每行不跨页拆开（`cantSplit`）。
+
+**Files:**
+- Create: `src/thesis_format/layout/tables.py`
+- Test: `tests/test_layout_tables.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_layout_tables.py`。
+
+**`tests/test_layout_tables.py`**
+
+```python
+import pytest
+from docx.oxml.ns import qn
+
+from thesis_format.layout.package import new_document
+from thesis_format.layout.tables import TableCell, add_three_line_table
+from thesis_format.layout.xmlutil import text_of, text_run
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def cell(text, **kw):
+    return TableCell([text_run(text)] if text else [], **kw)
+
+
+def borders(tc):
+    b = tc.find(qn("w:tcPr")).find(qn("w:tcBorders"))
+    return {side.tag.split("}")[1]: (side.get(qn("w:val")), side.get(qn("w:sz"))) for side in b}
+
+
+def simple(profile, header_rows=1):
+    doc = new_document()
+    rows = [[cell("项目"), cell("值")], [cell("a"), cell("1")], [cell("b"), cell("2")]]
+    return add_three_line_table(doc, profile, rows, header_rows)
+
+
+def test_rules_are_1_5_0_75_1_5_and_nothing_else(profile):
+    tbl = simple(profile)
+    rows = tbl.findall(qn("w:tr"))
+    top = [borders(tc) for tc in rows[0].findall(qn("w:tc"))]
+    mid = [borders(tc) for tc in rows[1].findall(qn("w:tc"))]
+    last = [borders(tc) for tc in rows[2].findall(qn("w:tc"))]
+    assert top[0] == {"top": ("single", "12"), "left": ("nil", None), "bottom": ("single", "6"), "right": ("nil", None)}
+    assert mid[0] == {"top": ("single", "6"), "left": ("nil", None), "bottom": ("nil", None), "right": ("nil", None)}
+    assert last[1] == {"top": ("nil", None), "left": ("nil", None), "bottom": ("single", "12"), "right": ("nil", None)}
+
+
+def test_table_level_borders_have_only_top_and_bottom(profile):
+    b = simple(profile).find(qn("w:tblPr")).find(qn("w:tblBorders"))
+    got = {s.tag.split("}")[1]: s.get(qn("w:val")) for s in b}
+    assert got == {"top": "single", "left": "nil", "bottom": "single", "right": "nil", "insideH": "nil", "insideV": "nil"}
+
+
+def test_header_rows_repeat_and_table_is_centered_fixed(profile):
+    tbl = simple(profile, header_rows=1)
+    flags = [r.find(qn("w:trPr")).find(qn("w:tblHeader")) is not None for r in tbl.findall(qn("w:tr"))]
+    assert flags == [True, False, False]
+    assert tbl.find(qn("w:tblPr")).find(qn("w:jc")).get(qn("w:val")) == "center"
+    assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["4252", "4252"]
+    assert all(tr.find(qn("w:trPr")).find(qn("w:cantSplit")) is not None for tr in tbl.findall(qn("w:tr")))
+
+
+def test_multi_row_header_with_merged_cells(profile):
+    doc = new_document()
+    rows = [
+        [cell("方法", vmerge="restart"), cell("误差", colspan=2), cell("耗时", vmerge="restart")],
+        [cell("", vmerge="continue"), cell("均值"), cell("最大值"), cell("", vmerge="continue")],
+        [cell("A"), cell("1"), cell("2"), cell("3")],
+    ]
+    tbl = add_three_line_table(doc, profile, rows, header_rows=2)
+    trs = tbl.findall(qn("w:tr"))
+    assert [t.find(qn("w:trPr")).find(qn("w:tblHeader")) is not None for t in trs] == [True, True, False]
+    first = trs[0].findall(qn("w:tc"))
+    assert first[1].find(qn("w:tcPr")).find(qn("w:gridSpan")).get(qn("w:val")) == "2"
+    assert first[1].find(qn("w:tcPr")).find(qn("w:tcW")).get(qn("w:w")) == "4252"
+    assert first[0].find(qn("w:tcPr")).find(qn("w:vMerge")).get(qn("w:val")) == "restart"
+    second = trs[1].findall(qn("w:tc"))
+    assert second[0].find(qn("w:tcPr")).find(qn("w:vMerge")) is not None
+    # the header rule sits under the LAST header row, including the continued merge cells
+    assert borders(second[0])["bottom"] == ("single", "6")
+    assert borders(second[1])["bottom"] == ("single", "6")
+    assert borders(first[1])["bottom"] == ("nil", None)  # no rule between header rows
+    assert borders(trs[2].findall(qn("w:tc"))[0])["top"] == ("single", "6")
+
+
+def test_cells_use_the_table_text_style_and_keep_content(profile):
+    tbl = simple(profile)
+    assert tbl.xpath("string(.//w:tc[1]/w:p/w:pPr/w:pStyle/@w:val)") == "TableText"
+    assert text_of(tbl) == "项目值a1b2"
+
+
+def test_explicit_widths_are_used(profile):
+    doc = new_document()
+    rows = [[cell("a"), cell("b"), cell("c")]]
+    tbl = add_three_line_table(doc, profile, rows, 1, widths=[1000, 2000, 3000])
+    assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["1000", "2000", "3000"]
+    assert tbl.find(qn("w:tblPr")).find(qn("w:tblW")).get(qn("w:w")) == "6000"
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_layout_tables.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout.tables'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/layout/tables.py`。
+
+**`src/thesis_format/layout/tables.py`**
+
+```python
+"""Three-line tables (顶线、表头线、底线), with repeating header rows.
+
+Both the table borders and every cell border are written, because a cell-level
+border overrides the table-level one: clearing only the table borders would
+leave cell borders visible, and drawing rules only on the table would be
+overridden by cell-level ``nil``.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+from docx.document import Document
+from lxml import etree
+
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph
+from thesis_format.profile import Length, Profile
+
+
+@dataclass
+class TableCell:
+    nodes: list[etree._Element] = field(default_factory=list)  # runs for the cell paragraph
+    colspan: int = 1
+    vmerge: Optional[str] = None  # "restart" (first cell of a merge) | "continue"
+
+
+def _eighths(length: Length) -> int:
+    return int(round(length.pt() * 8))
+
+
+def _edge(tag: str, eighths: int | None) -> etree._Element:
+    if not eighths:
+        return el(tag, val="nil")
+    return el(tag, val="single", sz=eighths, space=0, color="auto")
+
+
+def _boundaries(profile: Profile, n_rows: int, header_rows: int) -> list[int]:
+    """Line weight (1/8 pt) on each horizontal boundary 0..n_rows; 0 = no line."""
+    lines = [0] * (n_rows + 1)
+    if 0 < header_rows < n_rows:
+        lines[header_rows] = _eighths(profile.table.header_rule)
+    lines[0] = _eighths(profile.table.top_rule)
+    lines[n_rows] = _eighths(profile.table.bottom_rule)
+    return lines
+
+
+def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableCell]],
+                         header_rows: int, widths: list[int] | None = None) -> etree._Element:
+    n_cols = sum(c.colspan for c in rows[0])
+    if widths is None:
+        each = profile.page.text_width.twips() // n_cols
+        widths = [each] * n_cols
+    lines = _boundaries(profile, len(rows), header_rows)
+
+    tbl = el(
+        "tbl",
+        el(
+            "tblPr",
+            el("tblW", w=sum(widths), type="dxa"),
+            el("jc", val="center"),
+            el(
+                "tblBorders",
+                _edge("top", lines[0]),
+                _edge("left", None),
+                _edge("bottom", lines[-1]),
+                _edge("right", None),
+                _edge("insideH", None),
+                _edge("insideV", None),
+            ),
+            el("tblLayout", type="fixed"),
+        ),
+        el("tblGrid", *[el("gridCol", w=w) for w in widths]),
+    )
+    for r, cells in enumerate(rows):
+        trpr = el("trPr", el("cantSplit"))
+        if r < header_rows:
+            trpr.append(el("tblHeader"))
+        tr = el("tr", trpr)
+        col = 0
+        for cell in cells:
+            width = sum(widths[col : col + cell.colspan])
+            col += cell.colspan
+            tcpr = el("tcPr", el("tcW", w=width, type="dxa"))
+            if cell.colspan > 1:
+                tcpr.append(el("gridSpan", val=cell.colspan))
+            if cell.vmerge == "restart":
+                tcpr.append(el("vMerge", val="restart"))
+            elif cell.vmerge == "continue":
+                tcpr.append(el("vMerge"))
+            tcpr.append(
+                el(
+                    "tcBorders",
+                    _edge("top", lines[r]),
+                    _edge("left", None),
+                    _edge("bottom", lines[r + 1]),
+                    _edge("right", None),
+                )
+            )
+            tcpr.append(el("vAlign", val="center"))
+            p = new_paragraph(style_id("table_text"))
+            for node in cell.nodes:
+                p.append(node)
+            tr.append(el("tc", tcpr, p))
+        tbl.append(tr)
+    append_to_body(doc, tbl)
+    return tbl
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_layout_tables.py -q`
+Expected: `6 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/layout/tables.py tests/test_layout_tables.py
+git commit -m "feat(layout): add three-line table writer" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 8: 公式版式
+
+对应设计文档 §7 的「公式」和 §6.3 里「转不了的公式保留原文并标红」。这里只调用 P1 的 `latex_to_omml`。
+
+要点：
+- 普通公式：一个段落，居中制表位（75 mm）和右对齐制表位（150 mm）都在 `ThesisEquation` 样式里，内容是「制表符、公式、制表符、编号」。样式是单倍行距，不能用正文的固定 20 磅，否则分式会被截断。
+- 超宽公式：公式宽度超过半个版心（75 mm）时，居中制表位不再起作用，改用无边框的三列表格（左列空、中列公式、右列编号）。
+- 宽度没有渲染器就量不出来，所以用估算：把公式拆成「符号单位」，分式取分子分母较宽的一边，上下标按 0.7 个单位，多行取最宽的一行，乘以 `equation.est_char_width`（2.3 mm）。这是启发式，阈值附近的公式可能判错，需要在 WPS 里核对（见最后一个任务）。
+- 转换时行间公式传 `display=True`（求和、积分的上下限在符号正上方、正下方），行内公式传 `display=False`（上下限在符号侧边）。公式放进带制表位的段落以后，Word 或 WPS 会不会把行间公式的上下限压到侧边，没有渲染器看不出来，放在人工检查点里。
+- 两个超宽公式紧挨着时，中间补一个空段落，否则 Word 会把两张相邻的表格合并成一张。
+- `UnsupportedMath` 被捕获后：保留 LaTeX 原文（行间公式写成 `$$…$$`，行内公式写成 `$…$`），红色，并往警告列表加一条（位置、不支持的节点名、原文）。只捕获 `UnsupportedMath`，其他异常不吞，以免掩盖 P1 的 bug。
+
+**Files:**
+- Create: `src/thesis_format/layout/equations.py`
+- Test: `tests/test_layout_equations.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_layout_equations.py`。
+
+**`tests/test_layout_equations.py`**
+
+```python
+import pytest
+from docx.oxml.ns import qn
+
+from thesis_format.layout.xmlutil import text_of
+from thesis_format.layout.equations import add_equation, estimate_width_mm, is_wide, units
+from thesis_format.layout.package import new_document
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def test_units_frac_uses_wider_side_and_rows_use_widest_row():
+    assert units("a+b") == 3
+    assert units(r"\frac{abcd}{ef}") == 4
+    assert units(r"x^{2}") == pytest.approx(1.7)
+    assert units(r"\sqrt{ab}") == 3
+    assert units(r"a+b \\ a+b+c+d") == 7
+    assert units(r"\begin{aligned} a &= b \\ c &= d+e \end{aligned}") == 5
+    assert units(r"\text{abc} + \alpha") == 5
+
+
+def test_short_formula_is_not_wide_and_long_one_is(profile):
+    assert not is_wide("E=mc^2", profile)
+    long = "+".join(f"a_{{{i}}}x_{{{i}}}" for i in range(12))
+    assert estimate_width_mm(long, profile) > 75
+    assert is_wide(long, profile)
+
+
+def test_normal_layout_uses_center_and_right_tabs(profile):
+    doc = new_document()
+    warnings = []
+    add_equation(doc, profile, "E=mc^2", "（1-1）", location="t.md:5", warnings=warnings)
+    (p,) = doc.element.body.findall(qn("w:p"))
+    assert p.xpath("string(w:pPr/w:pStyle/@w:val)") == "ThesisEquation"
+    kinds = [c.tag.split("}")[1] for c in p if c.tag != qn("w:pPr")]
+    assert kinds == ["r", "oMath", "r", "r"]  # tab, formula, tab, number
+    assert p.findall(qn("w:r"))[0].find(qn("w:tab")) is not None
+    assert text_of(p) == "（1-1）"
+    assert warnings == []
+
+
+def test_display_formulas_are_converted_in_display_style(profile, monkeypatch):
+    from thesis_format.layout import equations
+
+    seen = []
+    real = equations.latex_to_omml
+    monkeypatch.setattr(equations, "latex_to_omml", lambda latex, display=True: seen.append(display) or real(latex))
+    add_equation(new_document(), profile, "x=1", None, location="t.md:1", warnings=[])
+    assert seen == [True]
+
+
+def test_formula_without_number_has_only_the_centre_tab(profile):
+    doc = new_document()
+    add_equation(doc, profile, "E=mc^2", None, location="t.md:5", warnings=[])
+    (p,) = doc.element.body.findall(qn("w:p"))
+    assert [c.tag.split("}")[1] for c in p if c.tag != qn("w:pPr")] == ["r", "oMath"]
+
+
+def test_wide_formula_goes_into_a_borderless_three_column_table(profile):
+    doc = new_document()
+    long = "+".join(f"a_{{{i}}}x_{{{i}}}" for i in range(12))
+    add_equation(doc, profile, long, "（2-3）", location="t.md:9", warnings=[])
+    (tbl,) = doc.element.body.findall(qn("w:tbl"))
+    assert [g.get(qn("w:w")) for g in tbl.find(qn("w:tblGrid"))] == ["1134", "6236", "1134"]
+    cells = tbl.findall(".//" + qn("w:tc"))
+    assert len(cells) == 3
+    assert cells[1].find(".//" + qn("m:oMath")) is not None
+    assert text_of(cells[2]) == "（2-3）"
+    assert cells[2].xpath("string(.//w:pPr/w:jc/@w:val)") == ""  # alignment comes from the style
+    assert cells[2].xpath("string(.//w:pStyle/@w:val)") == "ThesisEquationNumber"
+    borders = tbl.find(qn("w:tblPr")).find(qn("w:tblBorders"))
+    assert {b.get(qn("w:val")) for b in borders} == {"nil"}
+    for tc in cells:
+        assert {b.get(qn("w:val")) for b in tc.find(qn("w:tcPr")).find(qn("w:tcBorders"))} == {"nil"}
+
+
+def test_two_wide_formulas_in_a_row_are_separated_by_a_paragraph(profile):
+    doc = new_document()
+    long = "+".join(f"a_{{{i}}}x_{{{i}}}" for i in range(12))
+    add_equation(doc, profile, long, None, location="a", warnings=[])
+    add_equation(doc, profile, long, None, location="b", warnings=[])
+    tags = [c.tag.split("}")[1] for c in doc.element.body]
+    assert tags == ["tbl", "p", "tbl", "sectPr"]
+
+
+def test_unsupported_latex_is_kept_in_red_and_reported(profile, fake_unsupported_math):
+    doc = new_document()
+    warnings = []
+    add_equation(doc, profile, r"\unsupportedcmd{x}", "（1-2）", location="t.md:12", warnings=warnings)
+    (p,) = doc.element.body.findall(qn("w:p"))
+    red = p.xpath('.//w:r[w:rPr/w:color/@w:val="FF0000"]')
+    assert len(red) == 1 and text_of(red[0]) == r"$$\unsupportedcmd{x}$$"
+    assert len(warnings) == 1
+    assert warnings[0].kind == "math" and warnings[0].location == "t.md:12"
+    assert "unsupportedcmd" in warnings[0].message
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_layout_equations.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout.equations'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/layout/equations.py`。
+
+**`src/thesis_format/layout/equations.py`**
+
+```python
+"""Display equations: centred formula with a right-aligned number.
+
+Normal layout: one paragraph with a centre tab (75 mm) and a right tab (150 mm),
+``<tab> formula <tab> number``. A formula wider than ``equation.wide_threshold``
+no longer fits that layout, so it is placed in a borderless 3-column table
+(empty | formula | number).
+"""
+from __future__ import annotations
+
+import re
+
+from docx.document import Document
+from docx.oxml.ns import qn
+from lxml import etree
+
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, tab_run, text_run
+from thesis_format.math.latex_to_omml import UnsupportedMath, latex_to_omml
+from thesis_format.profile import Profile
+from thesis_format.report import BuildWarning
+
+RED = "FF0000"
+_STYLED = {"text", "mathrm", "mathbf", "mathit", "mathcal", "mathbb", "operatorname", "boldsymbol", "bm"}
+_FRAC = {"frac", "dfrac", "tfrac", "binom"}
+
+
+# ----- width estimate (heuristic; the real width needs a renderer) ----------
+
+def _group(s: str, i: int) -> tuple[str, int]:
+    while i < len(s) and s[i] == " ":
+        i += 1
+    if i >= len(s):
+        return "", i
+    if s[i] != "{":
+        return s[i], i + 1
+    depth, j = 0, i
+    while j < len(s):
+        depth += {"{": 1, "}": -1}.get(s[j], 0)
+        j += 1
+        if depth == 0:
+            return s[i + 1 : j - 1], j
+    return s[i + 1 :], len(s)
+
+
+def _row_units(s: str) -> float:
+    i, total = 0, 0.0
+    while i < len(s):
+        c = s[i]
+        if c == "\\":
+            m = re.match(r"\\([A-Za-z]+|.)", s[i:])
+            name = m.group(1)
+            i += len(m.group(0))
+            if name in _FRAC:
+                a, i = _group(s, i)
+                b, i = _group(s, i)
+                total += max(units(a), units(b))
+            elif name == "sqrt":
+                if i < len(s) and s[i] == "[":
+                    i = s.index("]", i) + 1
+                a, i = _group(s, i)
+                total += units(a) + 1
+            elif name in _STYLED:
+                a, i = _group(s, i)
+                total += units(a)
+            elif name in ("begin", "end"):
+                _, i = _group(s, i)
+            elif name in ("left", "right", "big", "Big", "bigg", "Bigg", ",", ";", ":", "!", " "):
+                if name in ("left", "right"):
+                    total += 0.5
+            elif name == "quad":
+                total += 1.5
+            elif name == "qquad":
+                total += 3
+            else:
+                total += 1
+        elif c in "^_":
+            a, i = _group(s, i + 1)
+            total += 0.7 * units(a)
+        elif c in "{} &":
+            i += 1
+        else:
+            total += 1
+            i += 1
+    return total
+
+
+def units(latex: str) -> float:
+    """Width of the widest row, in symbol units (one symbol = one unit)."""
+    rows = re.split(r"\\\\", latex)
+    return max(_row_units(r) for r in rows)
+
+
+def estimate_width_mm(latex: str, profile: Profile) -> float:
+    return units(latex) * profile.equation.est_char_width.mm()
+
+
+def is_wide(latex: str, profile: Profile) -> bool:
+    return estimate_width_mm(latex, profile) > profile.equation.wide_threshold.mm()
+
+
+# ----- conversion with fallback ---------------------------------------------
+
+def math_nodes(latex: str, *, display: bool, location: str,
+               warnings: list[BuildWarning]) -> list[etree._Element]:
+    """OMML for ``latex``; on failure the original text in red and a warning."""
+    try:
+        return [latex_to_omml(latex, display=display)]
+    except UnsupportedMath as exc:
+        warnings.append(
+            BuildWarning(
+                "math",
+                f"公式无法转换（不支持 {exc.node}），已保留 LaTeX 原文并标红，请在 WPS 里手动输入：{latex.strip()}",
+                location,
+            )
+        )
+        shown = f"$${latex.strip()}$$" if display else f"${latex.strip()}$"
+        return [text_run(shown, color=RED)]
+
+
+# ----- layout -----------------------------------------------------------------
+
+def _no_border_table(profile: Profile, widths_twips: list[int]) -> etree._Element:
+    nil = {"val": "nil"}
+    return el(
+        "tbl",
+        el(
+            "tblPr",
+            el("tblW", w=sum(widths_twips), type="dxa"),
+            el("jc", val="center"),
+            el("tblBorders", *[el(side, **nil) for side in ("top", "left", "bottom", "right", "insideH", "insideV")]),
+            el("tblLayout", type="fixed"),
+        ),
+        el("tblGrid", *[el("gridCol", w=w) for w in widths_twips]),
+    )
+
+
+def _cell(width: int, style_key: str, nodes: list[etree._Element]) -> etree._Element:
+    p = new_paragraph(style_id(style_key))
+    for node in nodes:
+        p.append(node)
+    tc_borders = el("tcBorders", *[el(side, val="nil") for side in ("top", "left", "bottom", "right")])
+    return el("tc", el("tcPr", el("tcW", w=width, type="dxa"), tc_borders, el("vAlign", val="center")), p)
+
+
+def add_equation(doc: Document, profile: Profile, latex: str, number: str | None, *,
+                 location: str, warnings: list[BuildWarning]) -> None:
+    nodes = math_nodes(latex, display=True, location=location, warnings=warnings)
+    if not is_wide(latex, profile):
+        p = new_paragraph(style_id("equation"))
+        p.append(tab_run())
+        for node in nodes:
+            p.append(node)
+        if number:
+            p.append(tab_run())
+            p.append(text_run(number))
+        append_to_body(doc, p)
+        return
+
+    body = doc.element.body
+    previous = [c for c in body if c.tag != qn("w:sectPr")][-1:] or [None]
+    if previous[0] is not None and previous[0].tag == qn("w:tbl"):
+        # two adjacent tables would be merged into one by Word
+        append_to_body(doc, new_paragraph(style_id("equation")))
+    widths = [w.twips() for w in profile.equation.table_widths]
+    table = _no_border_table(profile, widths)
+    number_nodes = [text_run(number)] if number else []
+    table.append(
+        el(
+            "tr",
+            el("trPr", el("cantSplit")),
+            _cell(widths[0], "equation_cell", []),
+            _cell(widths[1], "equation_cell", nodes),
+            _cell(widths[2], "equation_number", number_nodes),
+        )
+    )
+    append_to_body(doc, table)
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_layout_equations.py -q`
+Expected: `8 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/layout/equations.py tests/test_layout_equations.py
+git commit -m "feat(layout): add equation layout with wide-formula table fallback" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 9: 引用上标、图、参考文献、声明页、脚注
+
+对应设计文档 §7 的「图」「引用上标」「参考文献」「声明页」，以及 §2 的「保留脚注」。
+
+要点：
+- 引用：识别 `[1]`、`[1,3-5]`、`[1，3–5]` 和带页码的 `[1]15-19`（页码在方括号外面，一起设成上标）。同一个函数 P3 处理 Word 初稿时也会用。
+- 图：图片段落居中、单倍行距、与下段同页（都在 `ThesisFigure` 样式里）；宽度不超过版心 150 mm，超过按比例缩小；题注写进图片的 `descr`。
+- 参考文献：`[n]`、制表符、正文。按编号位数选悬挂缩进的档位（1～9 一档，10～99 一档，100 以上一档）。
+- 声明页：按配置里的片段逐个生成。「独创性声明」标题用 `Heading 1`（进目录），「学位论文授权使用声明」用不进目录的 `DeclarationTitle`。签名行用制表位对齐，空白由 `space_before` 和全角空格控制。
+- 脚注：python-docx 没有脚注支持，这里自己写 `footnotes.xml`（含分隔符条目 -1 和 0），挂到文档部件上；`settings.xml` 里同步写 `footnotePr`。没有脚注时不生成这个部件。
+
+**Files:**
+- Create: `src/thesis_format/layout/citations.py`
+- Create: `src/thesis_format/layout/figures.py`
+- Create: `src/thesis_format/layout/references.py`
+- Create: `src/thesis_format/layout/declaration.py`
+- Create: `src/thesis_format/layout/footnotes.py`
+- Test: `tests/test_citations.py`
+- Test: `tests/test_layout_blocks.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_citations.py`、`tests/test_layout_blocks.py`。
+
+**`tests/test_citations.py`**
+
+```python
+import pytest
+
+from thesis_format.layout.citations import split_citations
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("解离作用[1]。", [("解离作用", False), ("[1]", True), ("。", False)]),
+        ("作用[1,3-5]在", [("作用", False), ("[1,3-5]", True), ("在", False)]),
+        ("作用[1，3–5]在", [("作用", False), ("[1，3–5]", True), ("在", False)]),
+        ("过程[1]15-19。", [("过程", False), ("[1]15-19", True), ("。", False)]),
+        ("没有引用", [("没有引用", False)]),
+        ("数组 a[i] 和 [a,b]", [("数组 a[i] 和 [a,b]", False)]),
+        ("[1][2]", [("[1]", True), ("[2]", True)]),
+    ],
+)
+def test_split_citations(text, expected):
+    assert split_citations(text) == expected
+```
+
+**`tests/test_layout_blocks.py`**
+
+```python
+import pytest
+from docx import Document
+from docx.oxml.ns import qn
+
+from thesis_format.layout.declaration import add_declaration
+from thesis_format.layout.figures import add_caption, add_figure
+from thesis_format.layout.footnotes import FootnoteCollector, attach_footnotes
+from thesis_format.layout.package import new_document, save_document
+from thesis_format.layout.references import add_reference
+from thesis_format.layout.styles import build_styles
+from thesis_format.layout.xmlutil import text_of, text_run
+from thesis_format.profile import load_profile
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+@pytest.fixture()
+def doc(profile):
+    d = new_document()
+    build_styles(d, profile)
+    return d
+
+
+def test_figure_is_scaled_to_the_text_width(doc, profile, tmp_path, write_png):
+    wide = tmp_path / "wide.png"
+    small = tmp_path / "small.png"
+    write_png(wide, 1600, 900)
+    write_png(small, 100, 50)
+    add_figure(doc, profile, wide, "宽图")
+    add_figure(doc, profile, small, "小图")
+    save_document(doc, tmp_path / "t.docx")
+    shapes = Document(tmp_path / "t.docx").inline_shapes
+    assert shapes[0].width == pytest.approx(150 * 36000, abs=2)
+    assert shapes[0].height == pytest.approx(150 * 36000 * 900 / 1600, abs=2)
+    assert shapes[1].width < 150 * 36000
+    paragraphs = doc.element.body.findall(qn("w:p"))
+    assert paragraphs[0].xpath("string(w:pPr/w:pStyle/@w:val)") == "ThesisFigure"
+    assert "宽图" in paragraphs[0].xpath("string(.//wp:docPr/@descr)")
+
+
+def test_caption_uses_its_style(doc):
+    add_caption(doc, "figure_caption", [text_run("图1-1 系统结构")])
+    p = doc.element.body.find(qn("w:p"))
+    assert p.xpath("string(w:pPr/w:pStyle/@w:val)") == "FigureCaption"
+    assert text_of(p) == "图1-1 系统结构"
+
+
+def test_reference_entry_label_tab_text_and_tier(doc, profile):
+    add_reference(doc, profile, 3, [text_run("张三. 论文[J]. 期刊, 2020.")])
+    add_reference(doc, profile, 12, [text_run("李四. 书[M].")])
+    add_reference(doc, profile, 100, [text_run("王五.")])
+    ps = doc.element.body.findall(qn("w:p"))
+    assert [p.xpath("string(w:pPr/w:pStyle/@w:val)") for p in ps] == [
+        "ThesisReference1", "ThesisReference2", "ThesisReference3",
+    ]
+    assert [text_of(p)[:5] for p in ps] == ["[3]张三", "[12]李", "[100]"]
+    runs = ps[0].findall(qn("w:r"))
+    assert runs[1].find(qn("w:tab")) is not None  # tab right after the label
+
+
+def test_declaration_page_follows_the_fragments(doc, profile):
+    add_declaration(doc, profile)
+    ps = doc.element.body.findall(qn("w:p"))
+    styles = [p.xpath("string(w:pPr/w:pStyle/@w:val)") for p in ps]
+    assert styles == [
+        "Heading1", "DeclarationBody", "DeclarationBody", "DeclarationBody", "DeclarationLine",
+        "DeclarationTitle", "DeclarationBody", "DeclarationBody", "DeclarationBody",
+        "DeclarationLine", "DeclarationLine",
+    ]
+    assert text_of(ps[0]) == "独创性声明"
+    assert text_of(ps[5]) == "学位论文授权使用声明"
+    sign = ps[4]
+    assert sign.xpath("string(w:pPr/w:tabs/w:tab/@w:pos)") == "4734"  # 83.5 mm
+    assert sign.xpath("string(w:pPr/w:spacing/@w:before)") == "800"
+    assert len(sign.xpath("w:r[w:tab]")) == 1
+    assert text_of(sign) == "学位论文作者签名：签字日期：　　　年　　月　　日"
+
+
+def test_footnotes_part_is_written_and_related(doc, profile, tmp_path):
+    collector = FootnoteCollector()
+    fid = collector.add("这是脚注。")
+    assert fid == 1
+    p = doc.add_paragraph()._p
+    p.append(collector.reference_run(fid))
+    attach_footnotes(doc, collector)
+    save_document(doc, tmp_path / "t.docx")
+    import zipfile
+
+    z = zipfile.ZipFile(tmp_path / "t.docx")
+    xml = z.read("word/footnotes.xml").decode("utf-8")
+    assert 'w:type="separator" w:id="-1"' in xml or 'w:id="-1"' in xml
+    assert "这是脚注。" in xml and "<w:footnoteRef/>" in xml
+    assert "footnotes.xml" in z.read("word/_rels/document.xml.rels").decode()
+    assert "footnotes+xml" in z.read("[Content_Types].xml").decode()
+    assert Document(tmp_path / "t.docx").paragraphs[0]._p.xpath(".//w:footnoteReference/@w:id") == ["1"]
+
+
+def test_no_footnotes_means_no_part(doc, tmp_path):
+    attach_footnotes(doc, FootnoteCollector())
+    save_document(doc, tmp_path / "t.docx")
+    import zipfile
+
+    assert "word/footnotes.xml" not in zipfile.ZipFile(tmp_path / "t.docx").namelist()
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_citations.py tests/test_layout_blocks.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.layout.citations'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/layout/citations.py`、`src/thesis_format/layout/figures.py`、`src/thesis_format/layout/references.py`、`src/thesis_format/layout/declaration.py`、`src/thesis_format/layout/footnotes.py`。
+
+**`src/thesis_format/layout/citations.py`**
+
+```python
+"""Citation marks such as [1], [1,3-5] and [1]15-19 (set as superscript)."""
+from __future__ import annotations
+
+import re
+
+_DASH = "-–—~"
+_NUM = rf"\d+(?:\s*[{_DASH}]\s*\d+)?"
+#: "[1]", "[1,3-5]", "[1，3–5]" and the page form "[1]15-19" (pages directly after "]")
+CITATION_RE = re.compile(rf"\[\s*{_NUM}(?:\s*[,，]\s*{_NUM})*\s*\](?:\d+(?:[{_DASH}]\d+)?)?")
+
+
+def split_citations(text: str) -> list[tuple[str, bool]]:
+    """Split ``text`` into ``(segment, is_citation)`` pieces, in order."""
+    out: list[tuple[str, bool]] = []
+    pos = 0
+    for match in CITATION_RE.finditer(text):
+        if match.start() > pos:
+            out.append((text[pos:match.start()], False))
+        out.append((match.group(0), True))
+        pos = match.end()
+    if pos < len(text):
+        out.append((text[pos:], False))
+    return out
+```
+
+**`src/thesis_format/layout/figures.py`**
+
+```python
+"""Figures and captions."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from docx.document import Document
+from docx.shared import Emu
+from docx.text.paragraph import Paragraph
+from lxml import etree
+
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import append_to_body, new_paragraph
+from thesis_format.profile import Profile
+
+
+def add_figure(doc: Document, profile: Profile, image_path: Path, alt: str) -> None:
+    """Centred picture paragraph (single line spacing, keep with the caption)."""
+    p = new_paragraph(style_id("figure"))
+    append_to_body(doc, p)
+    shape = Paragraph(p, doc._body).add_run().add_picture(str(image_path))
+    max_width = Emu(int(round(profile.page.text_width.mm() * 36000)))
+    if shape.width > max_width:
+        shape.height = Emu(int(shape.height * max_width / shape.width))
+        shape.width = max_width
+    shape._inline.docPr.set("descr", alt)
+
+
+def add_caption(doc: Document, style_key: str, nodes: list[etree._Element]) -> None:
+    """``style_key`` is ``figure_caption`` or ``table_caption``."""
+    p = new_paragraph(style_id(style_key))
+    for node in nodes:
+        p.append(node)
+    append_to_body(doc, p)
+```
+
+**`src/thesis_format/layout/references.py`**
+
+```python
+"""Reference list entries: ``[n]`` + tab + text, hanging indent by number of digits."""
+from __future__ import annotations
+
+from docx.document import Document
+from lxml import etree
+
+from thesis_format.layout.styles import reference_style_id
+from thesis_format.layout.xmlutil import append_to_body, new_paragraph, tab_run, text_run
+from thesis_format.profile import Profile
+
+
+def add_reference(doc: Document, profile: Profile, n: int, nodes: list[etree._Element]) -> None:
+    tier = profile.references.tier_index(n)
+    p = new_paragraph(reference_style_id(tier))
+    p.append(text_run(profile.references.label.format(n=n)))
+    p.append(tab_run())  # first line and wrapped lines start at the same position
+    for node in nodes:
+        p.append(node)
+    append_to_body(doc, p)
+```
+
+**`src/thesis_format/layout/declaration.py`**
+
+```python
+"""The declaration page, built from the structured fragments of the profile."""
+from __future__ import annotations
+
+from docx.document import Document
+
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import add_to_ppr, append_to_body, el, new_paragraph, tab_run, text_run
+from thesis_format.profile import DeclLine, DeclPara, DeclTitle, Profile
+
+
+def add_declaration(doc: Document, profile: Profile) -> None:
+    for fragment in profile.declaration.fragments:
+        if isinstance(fragment, DeclTitle):
+            key = "heading_1" if fragment.in_toc else "decl_title"
+            p = new_paragraph(style_id(key))
+            p.append(text_run(fragment.text))
+        elif isinstance(fragment, DeclPara):
+            p = new_paragraph(style_id("decl_body"))
+            p.append(text_run(fragment.text))
+        else:
+            assert isinstance(fragment, DeclLine)
+            p = new_paragraph(style_id("decl_line"))
+            if fragment.tabs:
+                add_to_ppr(
+                    p,
+                    el("tabs", *[el("tab", val=t.align, pos=t.pos.twips()) for t in fragment.tabs]),
+                )
+            if fragment.space_before.value:
+                add_to_ppr(p, el("spacing", before=fragment.space_before.twips()))
+            for i, piece in enumerate(fragment.text.split("\t")):
+                if i:
+                    p.append(tab_run())
+                if piece:
+                    p.append(text_run(piece))
+        append_to_body(doc, p)
+```
+
+**`src/thesis_format/layout/footnotes.py`**
+
+```python
+"""Footnotes: collect while building, write ``footnotes.xml`` at the end."""
+from __future__ import annotations
+
+from docx.document import Document
+from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from lxml import etree
+
+from thesis_format.layout.styles import style_id
+from thesis_format.layout.xmlutil import el
+
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+class FootnoteCollector:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def add(self, text: str) -> int:
+        """Register a footnote and return its id (ids start at 1)."""
+        self.texts.append(text)
+        return len(self.texts)
+
+    def reference_run(self, footnote_id: int) -> etree._Element:
+        return el(
+            "r",
+            el("rPr", el("rStyle", val=style_id("footnote_ref"))),
+            el("footnoteReference", id=footnote_id),
+        )
+
+    def __bool__(self) -> bool:
+        return bool(self.texts)
+
+
+def _separator(kind: str, fid: int) -> etree._Element:
+    mark = el("separator") if kind == "separator" else el("continuationSeparator")
+    p = el("p", el("pPr", el("spacing", after=0, line=240, lineRule="auto")), el("r", mark))
+    return el("footnote", p, type=kind, id=fid)
+
+
+def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
+    """Create the footnotes part and relate it to the document (no-op when empty)."""
+    if not collector:
+        return
+    root = etree.Element(f"{{{_W}}}footnotes", nsmap={"w": _W})
+    root.append(_separator("separator", -1))
+    root.append(_separator("continuationSeparator", 0))
+    for i, text in enumerate(collector.texts, start=1):
+        body = el("t")
+        body.text = f" {text}"
+        body.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        p = el(
+            "p",
+            el("pPr", el("pStyle", val=style_id("footnote_text"))),
+            el("r", el("rPr", el("rStyle", val=style_id("footnote_ref"))), el("footnoteRef")),
+            el("r", body),
+        )
+        root.append(el("footnote", p, id=i))
+    blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    package = doc.part.package
+    part = Part(PackURI("/word/footnotes.xml"), CONTENT_TYPE.WML_FOOTNOTES, blob, package)
+    doc.part.relate_to(part, RELATIONSHIP_TYPE.FOOTNOTES)
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_citations.py tests/test_layout_blocks.py -q`
+Expected: `13 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/layout tests/test_citations.py tests/test_layout_blocks.py
+git commit -m "feat(layout): add citations, figures, references, declaration page and footnotes" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 10: Markdown 解析和 analyze：生成 structure.json
+
+对应设计文档 §6.2。`parse_markdown` 是 analyze 和 build 共用的：analyze 把解析结果写成 `structure.json`；build 重新解析同一个源文件，再套用 `structure.json` 里（可能被人改过的）角色。
+
+Markdown 约定（设计文档 §6.2，加上三处补充，用 ★ 标出）：
+
+| 写法 | 含义 |
+|---|---|
+| 文件开头 `---` 包起来的 YAML | `abstract`、`keywords`、`abstract_en`、`keywords_en` 必填，`lists` 可选（`figures`、`tables`、`symbols`）。摘要写多段时用 YAML 的多行文本写法，段与段之间空一行；关键词用 `；` 或 `;` 分隔 |
+| `#` / `##` / `###` | 一到三级标题，不写编号（写了会报错） |
+| `# 结论`、`# 参考文献`、`# 致谢`、`# 附录A 标题`、`# 主要符号说明` | 按标题名识别。摘要、ABSTRACT、目录不能写成标题 |
+| `![图题](路径){#fig:id}` | 图，单独成段，路径相对于 Markdown 文件，文件必须存在 |
+| `Table: 表题 {#tbl:id}` 紧接着竖线表格 | 表。★ 多行表头：`{#tbl:id header=2}`，表头里单元格写 `<` 并入左边、写 `^` 并入上边 |
+| `$$ … $$ {#eq:id}` | 行间公式，前后各空一行；可以跨行。`{#eq:id}` 可省略 |
+| `[@fig:id]` `[@tbl:id]` `[@eq:id]` | 交叉引用，id 不存在会报错并给出行号 |
+| `[^1]` 和 `[^1]: …` | 脚注 |
+| `1.` `-` 列表 | ★ 按层级生成 (1)、1)、① 序号，当作正文段落 |
+| 参考文献下每行 `[n] …` | ★ 一个段落里可以连续写多行，每行一条；写了 `[n]` 就必须等于它的顺序号 |
+
+★ 多行表头的写法是设计文档没有给出的：竖线表格只有一行表头，而示例论文需要多行表头，所以补了这套约定。
+
+其他检查：公式只有一个时不编号，此时引用它会报错；标识重复报错；三级以上标题、代码块、引用块等暂不支持的写法报错并给出行号。
+
+示例论文 `examples/bigc-sample/thesis.md` 在这个任务里创建，后面所有端到端测试都用它。它覆盖：摘要和关键词、ABSTRACT、主要符号说明表、三章（含二级、三级标题）、结论、两张图（一张宽度超过版心）、三张表（含一张两行表头并带合并单元格）、三个公式（一个超宽）、引用（含范围 `[4-6]`）、脚注、12 条参考文献（覆盖 1～9 和 10～99 两档悬挂缩进）、附录 A、致谢。
+
+**Files:**
+- Create: `src/thesis_format/errors.py`
+- Create: `src/thesis_format/analyze/__init__.py`
+- Create: `src/thesis_format/analyze/markdown_analyzer.py`
+- Create: `examples/bigc-sample/thesis.md`
+- Test: `tests/test_markdown_analyzer.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_markdown_analyzer.py`。
+
+**`tests/test_markdown_analyzer.py`**
+
+````python
+import shutil
+from pathlib import Path
+
+import pytest
+
+from thesis_format.analyze.markdown_analyzer import (
+    analyze_markdown,
+    apply_structure,
+    parse_markdown,
+)
+from thesis_format.errors import MarkdownError
+from thesis_format.structure import StructureError, load_structure
+
+FRONT = """---
+abstract: 摘要内容。
+keywords: 甲；乙
+abstract_en: Abstract text.
+keywords_en: a; b
+---
+"""
+
+
+def write(tmp_path: Path, body: str, front: str = FRONT) -> Path:
+    path = tmp_path / "t.md"
+    path.write_text(front + "\n" + body, encoding="utf-8")
+    return path
+
+
+def roles(parsed):
+    return [(b.role, b.text) for b in parsed.blocks if b.index > 6]
+
+
+@pytest.fixture()
+def sample(tmp_path, root, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    return tmp_path / "thesis.md"
+
+
+def test_sample_is_analyzed_into_the_expected_roles(sample, tmp_path):
+    structure = analyze_markdown(sample, tmp_path / "out" / "structure.json")
+    kinds = [b.role for b in structure.blocks]
+    for role in ("abstract", "keywords", "abstract_en", "keywords_en", "symbol_table", "heading_1",
+                 "heading_2", "heading_3", "list_item", "figure", "table_caption", "table",
+                 "equation", "conclusion", "references_heading", "reference_item",
+                 "appendix_heading", "acknowledgement", "body"):
+        assert role in kinds, role
+    assert kinds.count("reference_item") == 12
+    assert kinds.count("equation") == 3
+    assert structure.options.lists == ["figures", "tables", "symbols"]
+    assert len({b.index for b in structure.blocks}) == len(structure.blocks)
+    assert all(b.confidence == 1.0 and not b.confirmed for b in structure.blocks)
+    saved = load_structure(tmp_path / "out" / "structure.json")
+    assert saved.source == "../thesis.md"
+    assert len(saved.sha256) == 64
+
+
+def test_front_matter_paragraphs_and_keywords(tmp_path):
+    front = FRONT.replace("abstract: 摘要内容。", "abstract: |\n  第一段。\n\n  第二段。")
+    parsed = parse_markdown(write(tmp_path, "# 引言\n\n正文。\n", front))
+    abstracts = [b for b in parsed.blocks if b.role == "abstract"]
+    assert [(b.index, b.text) for b in abstracts] == [(2, "第一段。"), (3, "第二段。")]
+    keywords = next(b for b in parsed.blocks if b.role == "keywords")
+    assert [t.content for t in keywords.tokens] == ["甲", "乙"]
+
+
+def test_headings_and_special_titles(tmp_path):
+    body = "# 引言\n\n## 背景\n\n### 细节\n\n# 结论\n\n# 参考文献\n\n[1] 甲. 乙[J].\n\n# 附录A 数据\n\n# 致谢\n\n谢谢。\n"
+    parsed = parse_markdown(write(tmp_path, body))
+    assert [r for r, _ in roles(parsed)] == [
+        "heading_1", "heading_2", "heading_3", "conclusion", "references_heading",
+        "reference_item", "appendix_heading", "acknowledgement", "body",
+    ]
+
+
+def test_figure_table_equation_attributes(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    body = (
+        "# 引言\n\n![图题](a.png){#fig:a}\n\n"
+        "Table: 表题 {#tbl:t1}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+        "$$ x=1 $$ {#eq:e1}\n\n"
+        "$$\ny=2\n$$ {#eq:e2}\n\n"
+        "见[@fig:a]、[@tbl:t1]、[@eq:e1]和[@eq:e2]。\n"
+    )
+    parsed = parse_markdown(write(tmp_path, body))
+    fig = next(b for b in parsed.blocks if b.role == "figure")
+    assert (fig.ident, fig.caption, fig.src.name) == ("a", "图题", "a.png")
+    cap = next(b for b in parsed.blocks if b.role == "table_caption")
+    assert (cap.ident, cap.caption, cap.header_rows) == ("t1", "表题", 1)
+    eqs = [b for b in parsed.blocks if b.role == "equation"]
+    assert [(e.latex, e.ident) for e in eqs] == [("x=1", "e1"), ("y=2", "e2")]
+    assert eqs[1].index == 19  # line of the opening $$
+
+
+def test_multi_row_header_merges(tmp_path):
+    body = (
+        "# 引言\n\nTable: 表 {#tbl:t header=2}\n"
+        "| 方法 | 误差 | < | 耗时 |\n|---|---|---|---|\n| ^ | 均值 | 最大 | ^ |\n| A | 1 | 2 | 3 |\n"
+    )
+    parsed = parse_markdown(write(tmp_path, body))
+    rows = next(b for b in parsed.blocks if b.role == "table").rows
+    assert [(c.text, c.colspan, c.vmerge) for c in rows[0]] == [("方法", 1, "restart"), ("误差", 2, None), ("耗时", 1, "restart")]
+    assert [(c.text, c.colspan, c.vmerge) for c in rows[1]] == [("^", 1, "continue"), ("均值", 1, None), ("最大", 1, None), ("^", 1, "continue")]
+    assert len(rows[2]) == 4
+
+
+def test_list_items_get_depth_and_number(tmp_path):
+    parsed = parse_markdown(write(tmp_path, "# 引言\n\n- 甲\n  - 乙\n- 丙\n"))
+    items = [b for b in parsed.blocks if b.role == "list_item"]
+    assert [(b.text, b.level, b.number) for b in items] == [("甲", 0, 1), ("乙", 1, 1), ("丙", 0, 2)]
+
+
+@pytest.mark.parametrize(
+    "body,line,message",
+    [
+        ("# 引言\n\n见[@fig:nope]。\n", 10, "不存在的 fig:nope"),
+        ("# 引言\n\n$$ x $$ {#eq:a}\n\n见[@eq:a]。\n", 12, "只有一个公式"),
+        ("# 引言\n\n#### 太深\n", 10, "三级标题"),
+        ("# 第1章 引言\n", 8, "不要手写编号"),
+        ("# 引言\n\n## 1.1 背景\n", 10, "不要手写编号"),
+        ("# 引言\n\n## 关于[1]的研究\n", 10, "不能有引用"),
+        ("## 背景\n", 8, "一级标题"),
+        ("正文\n", 8, "某个一级标题"),
+        ("# 摘要\n", 8, "元数据区"),
+        ("# 引言\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", 10, "表题"),
+        ("# 引言\n\nTable: 表 {#tbl:x}\n\n正文\n", 10, "紧跟一张表格"),
+        ("# 引言\n\n![图](missing.png)\n", 10, "找不到图片"),
+        ("# 引言\n\n文字 ![图](a.png) 文字\n", 10, "单独成段"),
+        ("# 引言\n\n```\ncode\n```\n", 10, "代码块"),
+        ("# 引言\n\n脚注[^x]。\n", 10, "没有对应的脚注定义"),
+        ("# 引言\n\n$$ a\n", 10, "没有找到"),
+        ("# 引言\n\n$$ a $$ 文字\n", 10, "只能写"),
+        ("# 引言\n\n文字\n$$ a $$\n", 10, "前后各空一行"),
+        ("# 参考文献\n\n[1] 甲.\n\n[3] 乙.\n", 12, "应为 [2]"),
+        ("# 主要符号说明\n\n正文\n", 10, "只能放一张表格"),
+    ],
+)
+def test_errors_name_the_line(tmp_path, write_png, body, line, message):
+    write_png(tmp_path / "a.png", 8, 8)
+    with pytest.raises(MarkdownError) as info:
+        parse_markdown(write(tmp_path, body))
+    assert info.value.line == line, str(info.value)
+    assert message in info.value.message
+
+
+def test_duplicate_ids_are_rejected(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    body = "# 引言\n\n![甲](a.png){#fig:a}\n\n![乙](a.png){#fig:a}\n"
+    with pytest.raises(MarkdownError, match="重复"):
+        parse_markdown(write(tmp_path, body))
+
+
+def test_missing_front_matter_and_keys(tmp_path):
+    path = tmp_path / "t.md"
+    path.write_text("# 引言\n", encoding="utf-8")
+    with pytest.raises(MarkdownError, match="元数据区"):
+        parse_markdown(path)
+    with pytest.raises(MarkdownError, match="缺少 abstract_en"):
+        parse_markdown(write(tmp_path, "# 引言\n", FRONT.replace("abstract_en: Abstract text.\n", "")))
+
+
+def test_symbols_listed_without_table_is_an_error(tmp_path):
+    front = FRONT.replace("keywords_en: a; b", "keywords_en: a; b\nlists: [symbols]")
+    with pytest.raises(MarkdownError, match="symbols"):
+        parse_markdown(write(tmp_path, "# 引言\n", front))
+
+
+def test_apply_structure_roles(sample, tmp_path):
+    out = tmp_path / "structure.json"
+    structure = analyze_markdown(sample, out)
+    parsed = parse_markdown(sample)
+    first_body = next(b for b in structure.blocks if b.role == "body")
+    first_body.role = "list_item"
+    discarded = next(b for b in structure.blocks if b.role == "acknowledgement")
+    discarded.role = "discard"
+    kept = apply_structure(parsed, structure)
+    assert next(b for b in kept if b.index == first_body.index).role == "list_item"
+    assert all(b.index != discarded.index for b in kept)
+
+    bad = next(b for b in structure.blocks if b.role == "heading_1")
+    bad.role = "figure"
+    with pytest.raises(StructureError, match="不能把 heading_1 改成 figure"):
+        apply_structure(parse_markdown(sample), structure)
+
+
+def test_apply_structure_rejects_a_structure_from_another_file(sample, tmp_path):
+    structure = analyze_markdown(sample, tmp_path / "s.json")
+    structure.blocks.pop()
+    with pytest.raises(StructureError, match="重新运行 analyze"):
+        apply_structure(parse_markdown(sample), structure)
+````
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_markdown_analyzer.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.analyze'`
+
+- [ ] **Step 3: 写实现**
+
+```bash
+mkdir -p src/thesis_format/analyze && touch src/thesis_format/analyze/__init__.py
+```
+
+把下面的文件原样写入：`src/thesis_format/errors.py`、`src/thesis_format/analyze/markdown_analyzer.py`、`examples/bigc-sample/thesis.md`。
+
+**`src/thesis_format/errors.py`**
+
+```python
+"""Errors shown to the user with a source location."""
+from __future__ import annotations
+
+
+class MarkdownError(Exception):
+    """Problem in the Markdown input; ``line`` is 1-based (None when unknown)."""
+
+    def __init__(self, line: int | None, message: str):
+        self.line = line
+        self.message = message
+        super().__init__(f"第 {line} 行：{message}" if line else message)
+
+
+class BuildError(Exception):
+    """The input cannot be turned into a document (shown to the user as is)."""
+```
+
+**`src/thesis_format/analyze/markdown_analyzer.py`**
+
+````python
+"""Markdown -> blocks with roles -> structure.json.
+
+``parse_markdown`` is shared by ``analyze`` (writes structure.json) and by
+``build`` (re-parses the source, then applies the roles stored in structure.json).
+Block ``index`` is the 1-based line number of the block in the Markdown file; for
+front matter items it is the line of the key plus the paragraph number.
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+import yaml
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
+from mdit_py_plugins.attrs import attrs_plugin
+from mdit_py_plugins.dollarmath import dollarmath_plugin
+from mdit_py_plugins.footnote import footnote_plugin
+from mdit_py_plugins.front_matter import front_matter_plugin
+
+from thesis_format.errors import MarkdownError
+from thesis_format.layout.citations import CITATION_RE
+from thesis_format.structure import Block, Options, Structure, save_structure, sha256_of
+
+ID = r"[A-Za-z0-9_-]+"
+XREF_RE = re.compile(rf"\[@(fig|tbl|eq):({ID})\]")
+_CAPTION_RE = re.compile(rf"^Table:\s*(?P<cap>.*?)\s*(?:\{{#tbl:(?P<id>{ID})(?P<attrs>[^}}]*)\}})?\s*$")
+_EQ_TAIL_RE = re.compile(rf"^\s*(?:\{{#eq:(?P<id>{ID})\}})?\s*$")
+APPENDIX_RE = re.compile(r"^附录\s*([A-Z])(?:\s+(.*\S))?\s*$")
+_REF_LABEL_RE = re.compile(r"^\[(\d+)\]\s*")
+_PLACEHOLDER = "THESISEQ{}END"
+_PLACEHOLDER_RE = re.compile(r"THESISEQ(\d+)END")
+_FOOTNOTE_LEFTOVER_RE = re.compile(r"\[\^[^\]]+\]")
+
+
+@dataclass
+class MdCell:
+    tokens: list[Token]
+    text: str
+    colspan: int = 1
+    vmerge: Optional[str] = None  # "restart" | "continue"
+
+
+@dataclass
+class MdBlock:
+    index: int
+    kind: str  # paragraph | table | figure | equation
+    role: str
+    text: str
+    level: int = 0  # list nesting depth (0 = outermost)
+    number: int = 0  # list item number / explicit [n] of a reference
+    tokens: list[Token] = field(default_factory=list)  # inline children
+    # figure
+    src: Optional[Path] = None
+    ident: Optional[str] = None
+    # table
+    rows: list[list[MdCell]] = field(default_factory=list)
+    header_rows: int = 1
+    # equation
+    latex: str = ""
+    # table caption
+    caption: str = ""
+
+
+@dataclass
+class ParsedMarkdown:
+    path: Path
+    lists: list[str]
+    blocks: list[MdBlock]
+    footnotes: dict[str, str]
+
+
+def make_parser() -> MarkdownIt:
+    return (
+        MarkdownIt("commonmark", {"html": False})
+        .enable("table")
+        .use(front_matter_plugin)
+        .use(footnote_plugin)
+        .use(dollarmath_plugin, allow_space=True, double_inline=False)
+        .use(attrs_plugin, spans=False, allowed=["id"])
+    )
+
+
+def _short(text: str, limit: int = 40) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+# ----- display equations ($$ ... $$ {#eq:id}) ---------------------------------
+
+def _extract_equations(lines: list[str]) -> tuple[list[str], list[tuple[int, str, Optional[str]]]]:
+    """Replace each display equation with a one-line placeholder (same line count)."""
+    out = list(lines)
+    found: list[tuple[int, str, Optional[str]]] = []
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+        if in_fence or not stripped.startswith("$$"):
+            i += 1
+            continue
+        first = stripped[2:]
+        chunks, end = [], i
+        if "$$" in first:
+            head, tail = first.split("$$", 1)
+            chunks.append(head)
+        else:
+            chunks.append(first)
+            end = i + 1
+            while end < len(lines) and "$$" not in lines[end]:
+                chunks.append(lines[end])
+                end += 1
+            if end >= len(lines):
+                raise MarkdownError(i + 1, "公式的结束符 $$ 没有找到")
+            head, tail = lines[end].split("$$", 1)
+            chunks.append(head)
+        match = _EQ_TAIL_RE.match(tail)
+        if not match:
+            raise MarkdownError(end + 1, "公式结束符 $$ 后面只能写 {#eq:标识}")
+        found.append((i + 1, "\n".join(chunks).strip(), match.group("id")))
+        out[i] = _PLACEHOLDER.format(len(found) - 1)
+        for k in range(i + 1, end + 1):
+            out[k] = ""
+        i = end + 1
+    return out, found
+
+
+# ----- front matter ------------------------------------------------------------
+
+_FM_KEYS = (("abstract", "abstract"), ("keywords", "keywords"),
+            ("abstract_en", "abstract_en"), ("keywords_en", "keywords_en"))
+
+
+def _key_line(content_lines: list[str], key: str, offset: int) -> int:
+    for i, line in enumerate(content_lines):
+        if re.match(rf"^{key}\s*:", line):
+            return offset + i + 1
+    return offset + 1
+
+
+def _front_matter_blocks(parser: MarkdownIt, token: Token) -> tuple[list[MdBlock], list[str]]:
+    offset = token.map[0] + 1  # 1-based line number of the first content line - 1
+    content = token.content
+    try:
+        meta = yaml.safe_load(content) or {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        raise MarkdownError(offset + (mark.line if mark else 0) + 1, f"文件开头的元数据区不是合法的 YAML：{exc}") from exc
+    if not isinstance(meta, dict):
+        raise MarkdownError(offset + 1, "文件开头的元数据区必须是键值对")
+    unknown = sorted(set(meta) - {k for k, _ in _FM_KEYS} - {"lists", "title"})
+    if unknown:
+        raise MarkdownError(offset + 1, f"元数据区里有不认识的键：{unknown}")
+    content_lines = content.split("\n")
+    blocks: list[MdBlock] = []
+    for key, role in _FM_KEYS:
+        if not meta.get(key):
+            raise MarkdownError(offset + 1, f"元数据区缺少 {key}")
+        line = _key_line(content_lines, key, offset)
+        value = meta[key]
+        if role.startswith("keywords"):
+            words = value if isinstance(value, list) else re.split(r"[;；]", str(value))
+            words = [str(w).strip() for w in words if str(w).strip()]
+            if not words:
+                raise MarkdownError(line, f"{key} 不能为空")
+            blocks.append(MdBlock(line, "paragraph", role, "；".join(words), tokens=[_plain(w) for w in words]))
+        else:
+            paragraphs = [p.strip() for p in re.split(r"\n\s*\n", str(value)) if p.strip()]
+            for n, para in enumerate(paragraphs):
+                children = parser.parseInline(" ".join(para.split("\n")))[0].children
+                blocks.append(MdBlock(line + n, "paragraph", role, _short(para), tokens=children))
+    lists = meta.get("lists") or []
+    bad = [x for x in lists if x not in ("figures", "tables", "symbols")]
+    if not isinstance(lists, list) or bad:
+        raise MarkdownError(_key_line(content_lines, "lists", offset), "lists 只能取 figures、tables、symbols")
+    return blocks, list(lists)
+
+
+def _plain(text: str) -> Token:
+    token = Token("text", "", 0)
+    token.content = text
+    return token
+
+
+# ----- body --------------------------------------------------------------------
+
+class _Walker:
+    """Turn markdown-it block tokens into :class:`MdBlock` objects."""
+
+    def __init__(self, parser: MarkdownIt, tokens: list[Token], equations, base_dir: Path):
+        self.parser = parser
+        self.tokens = tokens
+        self.equations = equations
+        self.base_dir = base_dir
+        self.blocks: list[MdBlock] = []
+        self.footnotes: dict[str, str] = {}
+        self.section = "chapter"  # chapter | references | appendix | acknowledgement | symbols
+        self.have_chapter = False
+        self.pending_caption: Optional[MdBlock] = None
+
+    # -- helpers
+    @staticmethod
+    def _line(token: Token) -> int:
+        return token.map[0] + 1
+
+    def _check_inline(self, inline: Token, line: int, *, heading: bool = False,
+                      allow_image: bool = False) -> list[Token]:
+        children = inline.children or []
+        if heading and CITATION_RE.search(inline.content):
+            raise MarkdownError(line, "各级标题里不能有引用标注")
+        for child in children:
+            if child.type == "text" and _FOOTNOTE_LEFTOVER_RE.search(child.content):
+                raise MarkdownError(line, f"脚注标记 {child.content.strip()} 没有对应的脚注定义")
+            if child.type == "image" and not allow_image:
+                raise MarkdownError(line, "图片必须单独成段，不能写在文字中间")
+        return children
+
+    def _add(self, block: MdBlock) -> MdBlock:
+        self.blocks.append(block)
+        return block
+
+    # -- entry
+    def run(self) -> None:
+        tokens, i = self.tokens, 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok.type == "front_matter":
+                i += 1
+            elif tok.type == "heading_open":
+                self._heading(tokens[i + 1], int(tok.tag[1]), self._line(tok))
+                i += 3
+            elif tok.type == "paragraph_open":
+                i = self._paragraph(i)
+            elif tok.type == "table_open":
+                i = self._table(i)
+            elif tok.type in ("bullet_list_open", "ordered_list_open"):
+                i = self._list(i, 0)
+            elif tok.type == "footnote_block_open":
+                i = self._footnotes(i)
+            else:
+                what = {"fence": "代码块", "code_block": "代码块", "blockquote_open": "引用块",
+                        "hr": "分隔线", "html_block": "HTML"}.get(tok.type, tok.type)
+                raise MarkdownError(self._line(tok) if tok.map else None, f"暂不支持 {what}")
+        if self.pending_caption is not None:
+            raise MarkdownError(self.pending_caption.index, "表题（Table: …）后面必须紧跟一张表格")
+
+    # -- headings
+    _HAND_NUMBERED = re.compile(r"^(?:第\s*[\d一二三四五六七八九十]+\s*章|\d+(?:\.\d+)*(?:\s|、|\.\s))")
+
+    def _heading(self, inline: Token, level: int, line: int) -> None:
+        text = inline.content.strip()
+        children = self._check_inline(inline, line, heading=True)
+        if level > 3:
+            raise MarkdownError(line, "只支持到三级标题（###）")
+        if level == 1:
+            role = self._level1_role(text, line)
+        else:
+            if self.section != "chapter":
+                raise MarkdownError(line, "参考文献、附录、致谢、主要符号说明下面不能再分二级、三级标题")
+            if not self.have_chapter:
+                raise MarkdownError(line, "二级标题之前必须先有一级标题（#）")
+            role = f"heading_{level}"
+        if role in ("heading_1", "heading_2", "heading_3") and self._HAND_NUMBERED.match(text):
+            raise MarkdownError(line, f"标题「{text}」不要手写编号，程序会自动编号")
+        self._add(MdBlock(line, "paragraph", role, text, level=level, tokens=children))
+
+    def _level1_role(self, text: str, line: int) -> str:
+        if text in ("摘要", "ABSTRACT", "目录"):
+            raise MarkdownError(line, f"「{text}」不用写成标题：摘要和 ABSTRACT 写在文件开头的元数据区，目录由程序生成")
+        appendix = APPENDIX_RE.match(text)
+        table = {
+            "结论": ("conclusion", "chapter"),
+            "参考文献": ("references_heading", "references"),
+            "致谢": ("acknowledgement", "acknowledgement"),
+            "主要符号说明": ("heading_1", "symbols"),
+        }
+        if text in table:
+            role, self.section = table[text]
+        elif appendix:
+            role, self.section = "appendix_heading", "appendix"
+        else:
+            role, self.section = "heading_1", "chapter"
+        if self.section == "chapter":
+            self.have_chapter = True
+        return role
+
+    # -- paragraphs
+    def _paragraph(self, i: int) -> int:
+        tokens = self.tokens
+        inline = tokens[i + 1]
+        line = self._line(tokens[i])
+        text = inline.content.strip()
+        children = self._check_inline(inline, line, allow_image=True)
+        found = _PLACEHOLDER_RE.search(text)
+        if found:
+            if text != found.group(0):
+                raise MarkdownError(line, "公式前后各空一行，公式所在的行里不能夹带文字")
+            eq_line, latex, ident = self.equations[int(found.group(1))]
+            if not latex:
+                raise MarkdownError(eq_line, "公式是空的")
+            self._add(MdBlock(eq_line, "equation", "equation", _short(latex), latex=latex, ident=ident))
+            return i + 3
+        if any(c.type == "image" for c in children):
+            self._figure(children, line)
+            return i + 3
+        if text.startswith("Table:"):
+            self._table_caption(text, children, line, tokens[i + 3] if i + 3 < len(tokens) else None)
+            return i + 3
+        self._require_chapter(line)
+        if self.section == "symbols":
+            raise MarkdownError(line, "「主要符号说明」下面只能放一张表格")
+        if self.section == "references":
+            self._reference_entries(children, line)
+        else:
+            self._add(MdBlock(line, "paragraph", "body", _short(text), tokens=children))
+        return i + 3
+
+    def _reference_entries(self, children: list[Token], line: int) -> None:
+        """One paragraph may hold several "[n] ..." lines; every soft break starts a new entry."""
+        groups: list[list[Token]] = [[]]
+        for child in children:
+            if child.type == "softbreak":
+                groups.append([])
+            else:
+                groups[-1].append(child)
+        for n, group in enumerate(groups):
+            if not group:
+                continue
+            number = 0
+            if group[0].type == "text":
+                label = _REF_LABEL_RE.match(group[0].content)
+                if label:
+                    number = int(label.group(1))
+                    group[0].content = group[0].content[label.end():]
+            text = "".join(t.content for t in group if t.type == "text")
+            self._add(MdBlock(line + n, "paragraph", "reference_item", _short(text), number=number, tokens=group))
+
+    def _require_chapter(self, line: int) -> None:
+        if self.section == "chapter" and not self.have_chapter:
+            raise MarkdownError(line, "正文必须写在某个一级标题（#）下面")
+
+    def _figure(self, children: list[Token], line: int) -> None:
+        if len(children) != 1:
+            raise MarkdownError(line, "图片必须单独成段：![图题](路径){#fig:标识}")
+        img = children[0]
+        self._require_chapter(line)
+        if self.section in ("symbols", "references"):
+            raise MarkdownError(line, "这里不能放图")
+        alt = img.content.strip()
+        if not alt:
+            raise MarkdownError(line, "图缺少图题，写在 ![ ] 里面")
+        src = str(img.attrGet("src") or "")
+        if re.match(r"^[a-z]+://", src):
+            raise MarkdownError(line, "图片路径必须是本地文件，相对于 Markdown 文件所在目录")
+        path = (self.base_dir / src).resolve()
+        if not path.is_file():
+            raise MarkdownError(line, f"找不到图片 {src}")
+        ident = img.attrGet("id")
+        if ident is not None:
+            if not re.fullmatch(rf"fig:{ID}", str(ident)):
+                raise MarkdownError(line, "图的标识要写成 {#fig:名称}")
+            ident = str(ident)[4:]
+        self._add(MdBlock(line, "figure", "figure", alt, src=path, ident=ident, caption=alt, tokens=[img]))
+
+    def _table_caption(self, text: str, children: list[Token], line: int, following: Optional[Token]) -> None:
+        match = _CAPTION_RE.match(text)
+        if not match or not match.group("cap"):
+            raise MarkdownError(line, "表题要写成：Table: 表题 {#tbl:标识}")
+        if following is None or following.type != "table_open":
+            raise MarkdownError(line, "表题（Table: …）后面必须紧跟一张表格")
+        attrs = match.group("attrs") or ""
+        header = re.search(r"\bheader=(\d+)", attrs)
+        rest = re.sub(r"\bheader=\d+", "", attrs).strip()
+        if rest:
+            raise MarkdownError(line, f"表题花括号里不认识的内容：{rest}")
+        block = MdBlock(
+            line, "paragraph", "table_caption", match.group("cap"),
+            ident=match.group("id"), caption=match.group("cap"),
+            header_rows=int(header.group(1)) if header else 1,
+        )
+        self._require_chapter(line)
+        self.pending_caption = self._add(block)
+
+    # -- tables
+    def _table(self, i: int) -> int:
+        tokens = self.tokens
+        line = self._line(tokens[i])
+        j = i
+        rows: list[list[MdCell]] = []
+        while tokens[j].type != "table_close":
+            tok = tokens[j]
+            if tok.type == "tr_open":
+                rows.append([])
+            elif tok.type in ("th_open", "td_open"):
+                inline = tokens[j + 1]
+                self._check_inline(inline, line)
+                rows[-1].append(MdCell(inline.children or [], inline.content.strip()))
+            j += 1
+        caption = self.pending_caption
+        self.pending_caption = None
+        if self.section == "symbols":
+            if caption is not None:
+                raise MarkdownError(line, "主要符号说明表不需要表题")
+            if any(b.role == "symbol_table" for b in self.blocks):
+                raise MarkdownError(line, "主要符号说明下只能放一张表格")
+            if len(rows[0]) != 3:
+                raise MarkdownError(line, "主要符号说明表必须是三列：符号、含义、单位")
+            self._add(MdBlock(line, "table", "symbol_table", _short(" ".join(c.text for c in rows[0])), rows=rows))
+            return j + 1
+        if caption is None:
+            raise MarkdownError(line, "表格上方必须有一行表题：Table: 表题 {#tbl:标识}")
+        if not 1 <= caption.header_rows < len(rows):
+            raise MarkdownError(caption.index, f"header={caption.header_rows} 超出范围：表头行数要至少 1 行，并且小于总行数 {len(rows)}")
+        self._merge_header_cells(rows, caption.header_rows, line)
+        self._add(MdBlock(line, "table", "table", _short(caption.caption), rows=rows, header_rows=caption.header_rows))
+        return j + 1
+
+    @staticmethod
+    def _merge_header_cells(rows: list[list[MdCell]], header_rows: int, line: int) -> None:
+        """In header rows, a cell "<" joins the cell on its left and "^" the cell above."""
+        for r in range(header_rows):
+            merged: list[MdCell] = []
+            for cell in rows[r]:
+                if cell.text == "<":
+                    if not merged:
+                        raise MarkdownError(line, "表头第一列的单元格不能写 <")
+                    merged[-1].colspan += 1
+                else:
+                    merged.append(cell)
+            rows[r] = merged
+        for r in range(1, header_rows):
+            above, col = {}, 0
+            for cell in rows[r - 1]:
+                above[col] = cell
+                col += cell.colspan
+            col = 0
+            for cell in rows[r]:
+                if cell.text == "^":
+                    origin = above.get(col)
+                    if origin is None or origin.colspan != cell.colspan:
+                        raise MarkdownError(line, "表头里的 ^ 必须和正上方的单元格宽度一致")
+                    if origin.vmerge is None:
+                        origin.vmerge = "restart"
+                    cell.vmerge = "continue"
+                col += cell.colspan
+        widths = {sum(c.colspan for c in row) for row in rows}
+        if len(widths) != 1:
+            raise MarkdownError(line, "表头合并后，各行的列数不一致")
+
+    # -- lists
+    def _list(self, i: int, depth: int) -> int:
+        tokens = self.tokens
+        i += 1
+        number = 0
+        while tokens[i].type not in ("bullet_list_close", "ordered_list_close"):
+            if tokens[i].type != "list_item_open":
+                raise MarkdownError(self._line(tokens[i]) if tokens[i].map else None, "列表里有暂不支持的内容")
+            number += 1
+            i += 1
+            first = True
+            while tokens[i].type != "list_item_close":
+                tok = tokens[i]
+                if tok.type == "paragraph_open":
+                    inline, line = tokens[i + 1], self._line(tok)
+                    children = self._check_inline(inline, line)
+                    self._require_chapter(line)
+                    if self.section == "symbols":
+                        raise MarkdownError(line, "「主要符号说明」下面只能放一张表格")
+                    if self.section == "references":
+                        role = "reference_item"
+                    else:
+                        role = "list_item" if first else "body"
+                    self._add(MdBlock(line, "paragraph", role, _short(inline.content), level=depth, number=number if role == "list_item" else 0, tokens=children))
+                    first = False
+                    i += 3
+                elif tok.type in ("bullet_list_open", "ordered_list_open"):
+                    i = self._list(i, depth + 1)
+                else:
+                    raise MarkdownError(self._line(tok) if tok.map else None, "列表里有暂不支持的内容")
+            i += 1
+        return i + 1
+
+    # -- footnotes
+    def _footnotes(self, i: int) -> int:
+        tokens = self.tokens
+        j, label, parts = i + 1, "", []
+        while tokens[j].type != "footnote_block_close":
+            tok = tokens[j]
+            if tok.type == "footnote_open":
+                label, parts = tok.meta["label"], []
+            elif tok.type == "inline":
+                parts.append(tok.content.strip())
+            elif tok.type == "footnote_close":
+                self.footnotes[label] = " ".join(parts)
+            j += 1
+        return j + 1
+
+
+# ----- whole document --------------------------------------------------------------
+
+def parse_markdown(path: Path) -> ParsedMarkdown:
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    lines, equations = _extract_equations(text.split("\n"))
+    parser = make_parser()
+    tokens = parser.parse("\n".join(lines))
+    if not tokens or tokens[0].type != "front_matter":
+        raise MarkdownError(1, "文件开头缺少元数据区：用 --- 包起来的 YAML，写 abstract、keywords、abstract_en、keywords_en")
+    front, lists = _front_matter_blocks(parser, tokens[0])
+    walker = _Walker(parser, tokens, equations, path.parent)
+    walker.run()
+    blocks = front + walker.blocks
+    has_symbols = any(b.role == "symbol_table" for b in blocks)
+    if "symbols" in lists and not has_symbols:
+        raise MarkdownError(1, "lists 里写了 symbols，但正文里没有「# 主要符号说明」表格")
+    if has_symbols and "symbols" not in lists:
+        lists.append("symbols")
+    parsed = ParsedMarkdown(path, lists, blocks, walker.footnotes)
+    validate(parsed)
+    return parsed
+
+
+def _xref_uses(block: MdBlock) -> list[tuple[str, str]]:
+    texts: list[str] = [t.content for t in block.tokens if t.type == "text"]
+    texts.append(block.caption)
+    for row in block.rows:
+        for cell in row:
+            texts.extend(t.content for t in cell.tokens if t.type == "text")
+    return [(m.group(1), m.group(2)) for t in texts for m in XREF_RE.finditer(t)]
+
+
+def validate(parsed: ParsedMarkdown) -> None:
+    """Cross-reference ids must exist and be unique; [n] labels must be in order."""
+    defined: dict[tuple[str, str], int] = {}
+    equations = [b for b in parsed.blocks if b.kind == "equation"]
+    for b in parsed.blocks:
+        kind = {"figure": "fig", "table_caption": "tbl", "equation": "eq"}.get(b.role)
+        if kind and b.ident:
+            if (kind, b.ident) in defined:
+                raise MarkdownError(b.index, f"标识 {kind}:{b.ident} 重复（第 {defined[(kind, b.ident)]} 行已经用过）")
+            defined[(kind, b.ident)] = b.index
+    for b in parsed.blocks:
+        for kind, ident in _xref_uses(b):
+            if (kind, ident) not in defined:
+                raise MarkdownError(b.index, f"引用了不存在的 {kind}:{ident}")
+            if kind == "eq" and len(equations) < 2:
+                raise MarkdownError(b.index, "全文只有一个公式时公式不编号，不能用 [@eq:…] 引用")
+    position = 0
+    for b in parsed.blocks:
+        if b.role == "reference_item":
+            position += 1
+            if b.number and b.number != position:
+                raise MarkdownError(b.index, f"参考文献编号应为 [{position}]，这里写的是 [{b.number}]")
+
+
+def _block_to_structure(block_id: int, b: MdBlock) -> Block:
+    return Block(id=block_id, kind=b.kind, index=b.index, role=b.role, text=b.text)
+
+
+def analyze_markdown(source: Path, output: Path) -> Structure:
+    parsed = parse_markdown(source)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    structure = Structure(
+        source=Path(os.path.relpath(source.resolve(), output.resolve().parent)).as_posix(),
+        sha256=sha256_of(source),
+        options=Options(lists=parsed.lists),
+        blocks=[_block_to_structure(n, b) for n, b in enumerate(parsed.blocks, start=1)],
+    )
+    save_structure(structure, output)
+    return structure
+
+
+_PARAGRAPH_ROLES = {"body", "list_item", "reference_item"}
+_HEADING_ROLES = {"heading_1", "heading_2", "heading_3"}
+
+
+def apply_structure(parsed: ParsedMarkdown, structure: Structure) -> list[MdBlock]:
+    """Apply the (possibly edited) roles of ``structure`` and drop discarded blocks."""
+    from thesis_format.structure import StructureError
+
+    by_index = {b.index: b for b in structure.blocks}
+    if len(by_index) != len(structure.blocks) or set(by_index) != {b.index for b in parsed.blocks}:
+        raise StructureError("structure.json 的块和 Markdown 对不上，请重新运行 analyze")
+    kept: list[MdBlock] = []
+    for block in parsed.blocks:
+        role = by_index[block.index].role
+        if role != block.role:
+            allowed = {block.role, "discard"}
+            if block.role in _PARAGRAPH_ROLES:
+                allowed |= _PARAGRAPH_ROLES
+            if block.role in _HEADING_ROLES:
+                allowed |= _HEADING_ROLES
+            if role not in allowed:
+                raise StructureError(f"第 {block.index} 行：不能把 {block.role} 改成 {role}")
+            block.role = role
+        if block.role != "discard":
+            kept.append(block)
+    return kept
+````
+
+**`examples/bigc-sample/thesis.md`**
+
+```markdown
+---
+abstract: |
+  针对印刷品表面缺陷检测中漏检率高、调参依赖人工经验的问题，本文设计了一套基于机器视觉的检测流程。首先对采集的图像做灰度归一化和降噪，然后用轻量卷积网络提取特征，最后按加权得分判定缺陷等级。
+
+  在自建数据集上的实验表明，所提方法的平均检测准确率达到 96.2%，比对比方法提高 3.5 个百分点，单张图像处理时间低于 40 ms，能够满足在线检测的节拍要求。
+keywords: 印刷品；缺陷检测；机器视觉；轻量卷积网络
+abstract_en: |
+  To reduce the missed-detection rate and the dependence on manual tuning in surface defect inspection of printed products, a machine-vision pipeline is designed in this thesis. Images are normalized and denoised first, features are then extracted by a lightweight convolutional network, and the defect grade is finally decided by a weighted score.
+
+  Experiments on a self-built dataset show that the average accuracy reaches 96.2%, which is 3.5 percentage points higher than the compared method, and the processing time per image is below 40 ms, which meets the takt time of online inspection.
+keywords_en: printed products; defect detection; machine vision; lightweight CNN
+lists: [figures, tables]
+---
+
+# 主要符号说明
+
+| 符号 | 含义 | 单位 |
+|---|---|---|
+| $N$ | 样本数量 | 个 |
+| $P$ | 精确率 | % |
+| $R$ | 召回率 | % |
+| $s_i$ | 第 $i$ 项检测得分 | 无 |
+
+# 引言
+
+## 研究背景
+
+印刷品在生产过程中容易出现墨点、划痕、套印偏差等表面缺陷，传统的人工目检效率低，并且受检测人员状态影响较大[1]。随着机器视觉技术的发展，基于图像的自动检测逐渐成为主流[2,3]。
+
+近年来，深度学习方法在缺陷检测任务中取得了明显进展[4-6]，但是模型体积较大，难以部署到产线工控机上[7]。
+
+## 研究内容
+
+本文的研究内容包括以下几个方面：
+
+1. 图像预处理方法的设计，包括灰度归一化和降噪；
+2. 轻量卷积网络的结构设计；
+3. 加权得分判定规则的建立；
+4. 在自建数据集上的实验验证。
+
+### 技术路线
+
+整体技术路线如[@fig:flow]所示。图中各模块的详细设计见第 2 章。
+
+![整体技术路线](figures/fig-system.png){#fig:flow}
+
+# 方法设计
+
+## 图像预处理
+
+设采集到的灰度图像为 $I$，其均值为 $\mu$，标准差为 $\sigma$，归一化后的图像记为 $\hat{I}$，则有
+
+$$ \hat{I} = \frac{I - \mu}{\sigma} $$ {#eq:norm}
+
+式中的统计量按单幅图像计算[8]。归一化之后再做中值滤波，滤波窗口取 $3 \times 3$。
+
+## 缺陷判定
+
+各项检测得分记为 $s_i$，权重记为 $\alpha_i$，综合得分由[@eq:score]给出：
+
+$$
+\mathrm{score} = \alpha_1 s_1 + \alpha_2 s_2 + \alpha_3 s_3 + \alpha_4 s_4 + \alpha_5 s_5 + \alpha_6 s_6 + \alpha_7 s_7 + \alpha_8 s_8 + \alpha_9 s_9 + \alpha_{10} s_{10}
+$$ {#eq:score}
+
+训练时的损失函数采用均方误差，见[@eq:mse]。
+
+$$ L = \frac{1}{N}\sum_{i=1}^{N}\left(y_i - \hat{y}_i\right)^2 $$ {#eq:mse}
+
+权重的取值由验证集上的网格搜索确定[9]。[@eq:norm]、[@eq:score]和[@eq:mse]分别对应预处理、判定和训练三个环节。
+
+### 实现细节
+
+网络在 PyTorch 框架下实现，优化器选用 Adam[10]，初始学习率为 0.001。需要说明的是，所有实验均在同一台工作站上完成[^hw]。
+
+[^hw]: 工作站配置为 16 核 CPU、64 GB 内存和一块 24 GB 显存的 GPU。
+
+# 实验与分析
+
+## 数据集与评价指标
+
+数据集共包含 4 200 张图像，按 7:2:1 划分为训练集、验证集和测试集，各类缺陷的数量见[@tbl:data]。
+
+Table: 数据集中各类缺陷的数量 {#tbl:data}
+| 缺陷类型 | 训练集 | 验证集 | 测试集 |
+|---|---:|---:|---:|
+| 墨点 | 980 | 280 | 140 |
+| 划痕 | 1 120 | 320 | 160 |
+| 套印偏差 | 840 | 240 | 120 |
+
+评价指标采用精确率 $P$、召回率 $R$ 和二者的调和平均 $F_1$。
+
+## 实验结果
+
+各方法的对比结果见[@tbl:compare]，所提方法在准确率上优于其他方法[11]。
+
+Table: 不同方法的检测结果对比 {#tbl:compare header=2}
+| 方法 | 准确率/% | < | 耗时/ms |
+|---|---|---|---|
+| ^ | 平均 | 最低 | ^ |
+| 传统阈值法 | 88.4 | 80.1 | 12 |
+| 文献[12]方法 | 92.7 | 85.3 | 95 |
+| 本文方法 | 96.2 | 91.0 | 38 |
+
+典型样本的检测效果如[@fig:result]所示。
+
+![典型样本的检测效果](figures/fig-result.png){#fig:result}
+
+# 结论
+
+本文设计了基于机器视觉的印刷品缺陷检测流程，实验结果表明该方法在准确率和速度上均满足在线检测的要求。后续工作将扩充缺陷类型，并研究模型在不同产线之间的迁移。
+
+# 参考文献
+
+[1] 张三, 李四. 印刷品质量检测技术综述[J]. 包装工程, 2020, 41(3): 1-9.
+[2] 王五, 赵六. 基于机器视觉的表面缺陷检测研究进展[J]. 中国图象图形学报, 2019, 24(12): 2037-2052.
+[3] Smith J, Brown K. A survey on visual inspection of printed materials[J]. Pattern Recognition, 2018, 80: 1-15.
+[4] 刘洋. 深度学习在工业缺陷检测中的应用[D]. 北京: 北京印刷学院, 2021.
+[5] He K, Zhang X, Ren S, et al. Deep residual learning for image recognition[C]//Proceedings of CVPR. Las Vegas: IEEE, 2016: 770-778.
+[6] Howard A G, Zhu M, Chen B, et al. MobileNets: efficient convolutional neural networks for mobile vision applications[EB/OL]. (2017-04-17)[2026-11-01]. https://arxiv.org/abs/1704.04861.
+[7] 陈明. 工业现场边缘计算平台的设计与实现[M]. 北京: 机械工业出版社, 2020: 45-67.
+[8] 周杰. 数字图像处理[M]. 3 版. 北京: 电子工业出版社, 2017.
+[9] Bergstra J, Bengio Y. Random search for hyper-parameter optimization[J]. Journal of Machine Learning Research, 2012, 13: 281-305.
+[10] Kingma D P, Ba J. Adam: a method for stochastic optimization[C]//Proceedings of ICLR. San Diego, 2015.
+[11] 孙强, 吴敏. 轻量网络在印刷缺陷检测中的对比研究[J]. 印刷与数字媒体技术研究, 2022, 3(1): 55-62.
+[12] 郑伟. 印刷品表面缺陷的自动检测方法研究[D]. 上海: 上海理工大学, 2019.
+
+# 附录A 网络结构参数
+
+附录中给出轻量卷积网络各层的主要参数，详见[@tbl:layers]。
+
+Table: 网络各层的主要参数 {#tbl:layers}
+| 层 | 卷积核 | 输出通道 |
+|---|---|---|
+| Conv1 | $3 \times 3$ | 16 |
+| Conv2 | $3 \times 3$ | 32 |
+| Conv3 | $3 \times 3$ | 64 |
+
+# 致谢
+
+感谢导师在课题研究和论文写作过程中给予的悉心指导，感谢实验室同学在数据采集和实验中提供的帮助，感谢家人一直以来的支持。
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_markdown_analyzer.py -q`
+Expected: `31 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/errors.py src/thesis_format/analyze examples/bigc-sample/thesis.md tests/test_markdown_analyzer.py
+git commit -m "feat(analyze): parse Markdown into role-annotated blocks and add the sample thesis" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 11: 命令行：analyze 子命令
+
+把 P1 的 `cli.py`（只有 `--version`）整个替换成带 `analyze` 子命令的版本。P1 的 `build_parser()` 和 `--version`（打印 `thesis-format 0.1.0`）保持原样。不带子命令时打印帮助并返回 0，P1 的冒烟测试 `test_cli_without_args_returns_zero` 不受影响。
+
+`analyze` 目前只支持 Markdown；`.docx` 输入返回退出码 2 并提示（Word 初稿在 P3 做）。出错（Markdown 语法问题、文件读写问题）打印「错误：第 N 行：…」并返回 1。
+
+**Files:**
+- Modify: `src/thesis_format/cli.py`（整个替换）
+- Test: `tests/test_cli_analyze.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_cli_analyze.py`。
+
+**`tests/test_cli_analyze.py`**
+
+```python
+import json
+import shutil
+
+from thesis_format.cli import main
+
+
+def test_analyze_writes_structure_json(root, tmp_path, capsys, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    code = main(["analyze", str(tmp_path / "thesis.md"), "-o", str(tmp_path / "structure.json")])
+    assert code == 0
+    data = json.loads((tmp_path / "structure.json").read_text(encoding="utf-8"))
+    assert data["source"] == "thesis.md"
+    assert data["options"] == {"lists": ["figures", "tables", "symbols"]}
+    assert data["blocks"][0] == {
+        "id": 1, "kind": "paragraph", "index": 2, "role": "abstract",
+        "text": data["blocks"][0]["text"], "confidence": 1.0, "confirmed": False,
+    }
+    assert "已写入" in capsys.readouterr().out
+
+
+def test_analyze_reports_markdown_errors_with_line(tmp_path, capsys):
+    (tmp_path / "bad.md").write_text("# 引言\n", encoding="utf-8")
+    code = main(["analyze", str(tmp_path / "bad.md"), "-o", str(tmp_path / "s.json")])
+    assert code == 1
+    assert "第 1 行" in capsys.readouterr().err
+
+
+def test_analyze_rejects_word_input_for_now(tmp_path, capsys):
+    (tmp_path / "a.docx").write_bytes(b"x")
+    assert main(["analyze", str(tmp_path / "a.docx"), "-o", str(tmp_path / "s.json")]) == 2
+    assert "Markdown" in capsys.readouterr().err
+
+
+def test_no_command_prints_help(capsys):
+    assert main([]) == 0
+    assert "analyze" in capsys.readouterr().out
+
+
+def test_version_flag_still_works(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as info:
+        main(["--version"])
+    assert info.value.code == 0
+    assert "thesis-format 0.1.0" in capsys.readouterr().out
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_cli_analyze.py -q`
+Expected: FAIL，`SystemExit: 2`（P1 的 `cli.py` 不认识 `analyze`，argparse 报错退出）
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/cli.py`。
+
+**`src/thesis_format/cli.py`**
+
+```python
+"""Command line entry point for thesis-format."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from thesis_format import __version__
+from thesis_format.analyze.markdown_analyzer import analyze_markdown
+from thesis_format.errors import MarkdownError
+from thesis_format.structure import StructureError
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="thesis-format",
+        description="Format Chinese degree theses in Word (docx).",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    analyze = sub.add_parser("analyze", help="识别每一块是什么角色，输出 structure.json")
+    analyze.add_argument("input", help="Markdown 文件")
+    analyze.add_argument("-o", "--output", required=True, help="structure.json 的输出路径")
+
+    return parser
+
+
+def _analyze(args) -> int:
+    source = Path(args.input)
+    if source.suffix.lower() in (".md", ".markdown"):
+        structure = analyze_markdown(source, Path(args.output))
+    elif source.suffix.lower() == ".docx":
+        print("错误：Word 初稿的识别还没有实现，目前 analyze 只支持 Markdown。", file=sys.stderr)
+        return 2
+    else:
+        print(f"错误：不支持的输入类型 {source.suffix}，目前只支持 .md", file=sys.stderr)
+        return 2
+    print(f"已写入 {args.output}：{len(structure.blocks)} 个块，清单：{', '.join(structure.options.lists) or '无'}")
+    review = structure.needs_review()
+    if review:
+        print(f"有 {len(review)} 个块置信度低于 0.8，请逐个确认：")
+        for block in review:
+            print(f"  第 {block.index} 行 {block.role}：{block.text}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        return _analyze(args)
+    except (MarkdownError, StructureError, OSError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_cli_analyze.py -q`
+Expected: `5 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/cli.py tests/test_cli_analyze.py
+git commit -m "feat(cli): add the analyze command" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 12: 自动编号和行内内容渲染
+
+- `numbering.py`：章（`第1章`）、节（`1.1`）、小节（`1.1.1`）、附录（`附录A`，要求按 A、B、C 顺序）、图（`图1-1`）、表（`表1-1`）、公式（`（1-1）`）。图表公式的第一个数字是章号，附录里是字母（`图A-1`）。「# 主要符号说明」不算章。全文只有一个公式时公式不编号。
+- `inline.py`：把 markdown-it 的行内记号变成 Word 的文字片段（run）。直接格式只用于有语义的东西：加粗、斜体、上标（引用角标、脚注编号）、红色（转不了的公式）、行内代码用 Courier New。`[@fig:id]` 换成编号文字；`$…$` 换成 OMML；脚注登记到 `FootnoteCollector`。段内换行（softbreak）在中文后面不加空格，在英文单词之间加一个空格。
+
+**Files:**
+- Create: `src/thesis_format/build/__init__.py`
+- Create: `src/thesis_format/build/numbering.py`
+- Create: `src/thesis_format/build/inline.py`
+- Test: `tests/test_numbering.py`
+- Test: `tests/test_inline.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_numbering.py`、`tests/test_inline.py`。
+
+**`tests/test_numbering.py`**
+
+```python
+import pytest
+
+from thesis_format.analyze.markdown_analyzer import MdBlock
+from thesis_format.build.numbering import number_blocks, split_appendix
+from thesis_format.errors import MarkdownError
+from thesis_format.profile import load_profile
+
+
+def blk(index, role, text="", **kw):
+    return MdBlock(index, "paragraph", role, text, **kw)
+
+
+@pytest.fixture(scope="module")
+def profile():
+    return load_profile("bigc")
+
+
+def test_headings_figures_tables_equations_and_references(profile):
+    blocks = [
+        blk(10, "heading_1", "引言"), blk(11, "heading_2", "背景"), blk(12, "heading_3", "细节"),
+        blk(13, "heading_2", "目的"), blk(14, "figure", "图", ident="a"),
+        blk(15, "table_caption", "表", ident="t"), blk(16, "equation", ident="e1"),
+        blk(20, "heading_1", "方法"), blk(21, "figure", "图", ident="b"), blk(22, "equation", ident="e2"),
+        blk(30, "conclusion", "结论"), blk(31, "heading_2", "小结"),
+        blk(40, "appendix_heading", "附录A 数据"), blk(41, "figure", "图"), blk(42, "table_caption", "表", ident="u"),
+        blk(50, "appendix_heading", "附录B"),
+    ]
+    num = number_blocks(blocks, profile)
+    assert [num.labels[i] for i in (10, 11, 12, 13, 20, 30, 31)] == [
+        "第1章", "1.1", "1.1.1", "1.2", "第2章", "第3章", "3.1",
+    ]
+    assert (num.labels[14], num.labels[15], num.labels[21]) == ("图1-1", "表1-1", "图2-1")
+    assert (num.labels[16], num.labels[22]) == ("（1-1）", "（2-1）")
+    assert num.refs == {
+        "fig:a": "图1-1", "tbl:t": "表1-1", "eq:e1": "式（1-1）", "fig:b": "图2-1", "eq:e2": "式（2-1）",
+        "tbl:u": "表A-1",
+    }
+    assert (num.labels[40], num.labels[41], num.labels[50]) == ("附录A", "图A-1", "附录B")
+
+
+def test_single_equation_is_not_numbered(profile):
+    blocks = [blk(1, "heading_1", "引言"), blk(2, "equation", ident="e")]
+    num = number_blocks(blocks, profile)
+    assert 2 not in num.labels and num.refs == {} and not num.equations_numbered
+
+
+def test_symbol_heading_does_not_count_as_a_chapter(profile):
+    blocks = [
+        blk(1, "heading_1", "主要符号说明"), MdBlock(3, "table", "symbol_table", "t"),
+        blk(5, "heading_1", "引言"),
+    ]
+    num = number_blocks(blocks, profile)
+    assert 1 not in num.labels and num.labels[5] == "第1章"
+
+
+def test_appendix_letters_must_be_in_order(profile):
+    with pytest.raises(MarkdownError, match="应为附录B"):
+        number_blocks([blk(1, "appendix_heading", "附录A"), blk(9, "appendix_heading", "附录C")], profile)
+
+
+def test_split_appendix():
+    assert split_appendix("附录A 数据表") == ("A", "数据表")
+    assert split_appendix("附录B") == ("B", "")
+```
+
+**`tests/test_inline.py`**
+
+```python
+import pytest
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from markdown_it.token import Token
+
+from thesis_format.layout.xmlutil import text_of
+from thesis_format.analyze.markdown_analyzer import make_parser
+from thesis_format.build.inline import InlineContext, render_inline, render_plain
+from thesis_format.errors import MarkdownError
+from thesis_format.layout.footnotes import FootnoteCollector
+
+
+def make_ctx(**kw):
+    ctx = dict(
+        refs={"fig:a": "图1-1", "eq:e": "式（2-1）"},
+        footnote_texts={"1": "脚注内容"},
+        collector=FootnoteCollector(),
+        warnings=[],
+        source_name="t.md",
+    )
+    ctx.update(kw)
+    return InlineContext(**ctx)
+
+
+def render(text, ctx=None, **kw):
+    ctx = ctx or make_ctx()
+    p = OxmlElement("w:p")
+    # parse as a whole document so footnote definitions are known to the parser
+    tokens = next(t for t in make_parser().parse(text + "\n\n[^1]: x") if t.type == "inline").children
+    render_inline(p, tokens, ctx, 5, **kw)
+    return p, ctx
+
+
+def runs(p):
+    return [(text_of(r), r.find(qn("w:rPr")) is not None and r.find(qn("w:rPr")).find(qn("w:vertAlign")) is not None)
+            for r in p.findall(qn("w:r")) if r.find(qn("w:t")) is not None]
+
+
+def test_citations_become_superscript_runs():
+    p, _ = render("作用[1,3-5]在，见[2]15-19。")
+    assert runs(p) == [("作用", False), ("[1,3-5]", True), ("在，见", False), ("[2]15-19", True), ("。", False)]
+
+
+def test_citations_can_be_switched_off():
+    p, _ = render("作用[1]在", citations=False)
+    assert runs(p) == [("作用[1]在", False)]
+
+
+def test_cross_reference_is_replaced_by_the_number():
+    p, _ = render("如[@fig:a]所示，见[@eq:e]。")
+    assert text_of(p) == "如图1-1所示，见式（2-1）。"
+
+
+def test_unknown_cross_reference_is_an_error_with_the_line():
+    with pytest.raises(MarkdownError) as info:
+        render("见[@fig:zzz]")
+    assert info.value.line == 5
+
+
+def test_bold_italic_and_code():
+    p, _ = render("普通**粗**和*斜*以及`code`")
+    rs = p.findall(qn("w:r"))
+    assert [text_of(r) for r in rs] == ["普通", "粗", "和", "斜", "以及", "code"]
+    assert rs[1].find(qn("w:rPr")).find(qn("w:b")) is not None
+    assert rs[3].find(qn("w:rPr")).find(qn("w:i")) is not None
+    assert rs[5].find(qn("w:rPr")).find(qn("w:rFonts")).get(qn("w:ascii")) == "Courier New"
+    assert rs[0].find(qn("w:rPr")) is None  # no direct format on plain text
+
+
+def test_inline_math_becomes_omml():
+    p, ctx = render("设 $x^2$ 为")
+    assert len(p.findall(qn("m:oMath"))) == 1
+    assert ctx.warnings == []
+
+
+def test_inline_math_is_converted_in_inline_style(monkeypatch):
+    from thesis_format.layout import equations
+
+    seen = []
+    real = equations.latex_to_omml
+    monkeypatch.setattr(equations, "latex_to_omml", lambda latex, display=True: seen.append(display) or real(latex))
+    render("设 $x^2$ 为")
+    assert seen == [False]
+
+
+def test_unsupported_inline_math_is_red_and_reported(fake_unsupported_math):
+    p, ctx = render(r"设 $\unsupportedcmd$ 为")
+    red = p.xpath('.//w:r[w:rPr/w:color/@w:val="FF0000"]')
+    assert [text_of(r) for r in red] == [r"$\unsupportedcmd$"]
+    assert [(w.kind, w.location) for w in ctx.warnings] == [("math", "t.md:5")]
+
+
+def test_footnote_reference_registers_the_text():
+    p, ctx = render("正文[^1]。")
+    assert ctx.collector.texts == ["脚注内容"]
+    assert p.xpath("string(.//w:footnoteReference/@w:id)") == "1"
+    assert p.xpath("string(.//w:rStyle/@w:val)") == "FootnoteReference"
+
+
+def test_undefined_footnote_label_is_an_error():
+    token = Token("footnote_ref", "", 0)
+    token.meta = {"label": "9"}
+    with pytest.raises(MarkdownError, match="没有定义"):
+        render_inline(OxmlElement("w:p"), [token], make_ctx(), 5)
+
+
+def test_soft_break_adds_a_space_only_between_latin_words():
+    p, _ = render("abc\ndef")
+    assert text_of(p) == "abc def"
+    p, _ = render("中文\n继续")
+    assert text_of(p) == "中文继续"
+
+
+def test_render_plain_handles_captions():
+    p = OxmlElement("w:p")
+    render_plain(p, "某表[3]的数据，见[@fig:a]", make_ctx(), 7)
+    assert runs(p) == [("某表", False), ("[3]", True), ("的数据，见", False), ("图1-1", False)]
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_numbering.py tests/test_inline.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.build'`
+
+- [ ] **Step 3: 写实现**
+
+```bash
+mkdir -p src/thesis_format/build && touch src/thesis_format/build/__init__.py
+```
+
+把下面的文件原样写入：`src/thesis_format/build/numbering.py`、`src/thesis_format/build/inline.py`。
+
+**`src/thesis_format/build/numbering.py`**
+
+```python
+"""Automatic numbers: headings, figures, tables, equations and their references."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from thesis_format.analyze.markdown_analyzer import APPENDIX_RE, MdBlock
+from thesis_format.errors import MarkdownError
+from thesis_format.profile import Profile
+
+
+@dataclass
+class Numbered:
+    #: block index -> label ("第1章", "1.1", "图1-1", "表1-1", "（1-1）", "附录A")
+    labels: dict[int, str] = field(default_factory=dict)
+    #: "fig:id" / "tbl:id" / "eq:id" -> text used by [@kind:id]
+    refs: dict[str, str] = field(default_factory=dict)
+    #: equations are numbered only when the thesis has two or more
+    equations_numbered: bool = False
+
+
+def is_symbol_heading(blocks: list[MdBlock], i: int) -> bool:
+    """The "# 主要符号说明" heading is the heading_1 right before the symbol table."""
+    return blocks[i].role == "heading_1" and i + 1 < len(blocks) and blocks[i + 1].role == "symbol_table"
+
+
+def split_appendix(text: str) -> tuple[str, str]:
+    """"附录A 数据" -> ("A", "数据")."""
+    match = APPENDIX_RE.match(text)
+    assert match, text
+    return match.group(1), match.group(2) or ""
+
+
+def number_blocks(blocks: list[MdBlock], profile: Profile) -> Numbered:
+    n = profile.numbering
+    out = Numbered()
+    out.equations_numbered = sum(1 for b in blocks if b.role == "equation") >= 2
+    chapter = section = subsection = 0
+    scope = ""  # "3" for chapter 3, "A" for appendix A
+    counters = {"fig": 0, "tbl": 0, "eq": 0}
+    last_letter = ""
+    for i, b in enumerate(blocks):
+        if b.role in ("heading_1", "conclusion") and not is_symbol_heading(blocks, i):
+            chapter += 1
+            section = subsection = 0
+            scope = str(chapter)
+            counters = dict.fromkeys(counters, 0)
+            out.labels[b.index] = n.chapter.format(n=chapter)
+        elif b.role == "heading_2":
+            section += 1
+            subsection = 0
+            out.labels[b.index] = n.section.format(chapter=chapter, n=section)
+        elif b.role == "heading_3":
+            subsection += 1
+            out.labels[b.index] = n.subsection.format(chapter=chapter, section=section, n=subsection)
+        elif b.role == "appendix_heading":
+            letter, _ = split_appendix(b.text)
+            expected = chr(ord(last_letter) + 1) if last_letter else "A"
+            if letter != expected:
+                raise MarkdownError(b.index, f"附录要按 A、B、C 的顺序编号，这里应为附录{expected}")
+            last_letter = scope = letter
+            counters = dict.fromkeys(counters, 0)
+            out.labels[b.index] = n.appendix.format(letter=letter)
+        elif b.role == "figure":
+            counters["fig"] += 1
+            label = n.figure.format(chapter=scope, n=counters["fig"])
+            out.labels[b.index] = label
+            if b.ident:
+                out.refs[f"fig:{b.ident}"] = label
+        elif b.role == "table_caption":
+            counters["tbl"] += 1
+            label = n.table.format(chapter=scope, n=counters["tbl"])
+            out.labels[b.index] = label
+            if b.ident:
+                out.refs[f"tbl:{b.ident}"] = label
+        elif b.role == "equation" and out.equations_numbered:
+            counters["eq"] += 1
+            label = n.equation.format(chapter=scope, n=counters["eq"])
+            out.labels[b.index] = label
+            if b.ident:
+                out.refs[f"eq:{b.ident}"] = n.equation_ref.format(number=label)
+    return out
+```
+
+**`src/thesis_format/build/inline.py`**
+
+```python
+"""Render markdown-it inline tokens into runs.
+
+Direct run formatting is limited to what carries meaning: bold, italic,
+superscript (citations, footnote marks), red (failed LaTeX) and a monospace
+font for inline code.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from lxml import etree
+from markdown_it.token import Token
+
+from thesis_format.analyze.markdown_analyzer import XREF_RE
+from thesis_format.errors import MarkdownError
+from thesis_format.layout.citations import split_citations
+from thesis_format.layout.equations import math_nodes
+from thesis_format.layout.footnotes import FootnoteCollector
+from thesis_format.layout.xmlutil import el, text_run
+from thesis_format.report import BuildWarning
+
+CODE_FONT = "Courier New"
+
+
+@dataclass
+class InlineContext:
+    refs: dict[str, str]          # "fig:id" -> "图1-1"
+    footnote_texts: dict[str, str]  # markdown label -> footnote text
+    collector: FootnoteCollector
+    warnings: list[BuildWarning]
+    source_name: str = ""
+
+    def where(self, line: int) -> str:
+        return f"{self.source_name}:{line}" if self.source_name else f"第 {line} 行"
+
+
+@dataclass
+class _Marks:
+    bold: int = 0
+    italic: int = 0
+
+
+def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line: int,
+          *, citations: bool) -> None:
+    """Plain text with ``[@kind:id]`` cross references and (optionally) citation marks."""
+    pos = 0
+    for match in XREF_RE.finditer(text):
+        _plain(p, text[pos:match.start()], marks, citations)
+        key = f"{match.group(1)}:{match.group(2)}"
+        if key not in ctx.refs:
+            raise MarkdownError(line, f"引用了没有编号的 {key}")
+        p.append(text_run(ctx.refs[key], bold=bool(marks.bold), italic=bool(marks.italic)))
+        pos = match.end()
+    _plain(p, text[pos:], marks, citations)
+
+
+def _plain(p: etree._Element, text: str, marks: _Marks, citations: bool) -> None:
+    if not text:
+        return
+    pieces = split_citations(text) if citations else [(text, False)]
+    for piece, is_citation in pieces:
+        p.append(text_run(piece, bold=bool(marks.bold), italic=bool(marks.italic), superscript=is_citation))
+
+
+def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, line: int,
+                  *, citations: bool = True) -> None:
+    """Append the runs for ``tokens`` to paragraph ``p``."""
+    marks = _Marks()
+    last_char = ""
+    for tok in tokens:
+        kind = tok.type
+        if kind == "text":
+            _text(p, tok.content, marks, ctx, line, citations=citations)
+            last_char = tok.content[-1:] or last_char
+        elif kind == "softbreak":
+            # a line break inside a paragraph: Chinese text needs no space, Latin text does
+            if last_char and last_char.isascii() and not last_char.isspace():
+                p.append(text_run(" "))
+        elif kind == "hardbreak":
+            p.append(el("r", el("br")))
+        elif kind == "strong_open":
+            marks.bold += 1
+        elif kind == "strong_close":
+            marks.bold -= 1
+        elif kind == "em_open":
+            marks.italic += 1
+        elif kind == "em_close":
+            marks.italic -= 1
+        elif kind == "code_inline":
+            p.append(text_run(tok.content, font=CODE_FONT))
+        elif kind in ("link_open", "link_close"):
+            continue
+        elif kind == "math_inline":
+            for node in math_nodes(tok.content, display=False, location=ctx.where(line), warnings=ctx.warnings):
+                p.append(node)
+        elif kind == "footnote_ref":
+            label = tok.meta["label"]
+            if label not in ctx.footnote_texts:
+                raise MarkdownError(line, f"脚注 [^{label}] 没有定义")
+            p.append(ctx.collector.reference_run(ctx.collector.add(ctx.footnote_texts[label])))
+        else:
+            raise MarkdownError(line, f"行内内容暂不支持：{kind}")
+
+
+def render_plain(p: etree._Element, text: str, ctx: InlineContext, line: int,
+                 *, citations: bool = True) -> None:
+    """Captions and labels are plain strings; they still get citation marks and cross references."""
+    _text(p, text, _Marks(), ctx, line, citations=citations)
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_numbering.py tests/test_inline.py -q`
+Expected: `17 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/build tests/test_numbering.py tests/test_inline.py
+git commit -m "feat(build): add automatic numbering and inline rendering" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 13: 从 Markdown 生成 docx，加最小自检
+
+把前面所有的部件串起来（设计文档 §4 的 build、§7 的整体顺序）。
+
+流程：读 `structure.json` → 核对源文件 sha256 → 重新解析 Markdown → 套用 `structure.json` 里的角色（`discard` 的块丢掉；只允许在同类角色之间改，例如 `body` 改成 `list_item`，`heading_1` 改成 `heading_2`；其他改动报错）→ 编号 → 从空白文档开始，按「前置部分、各章、后置部分」的顺序逐节生成 → 保存 → 自检。
+
+分节顺序由配置里的 `front_order` 和 `back_order` 决定，不由 Markdown 里的先后决定。图清单、表清单、主要符号说明三节只在 `lists` 里选了才生成；`lists` 先取 `structure.json` 里的值，命令行 `--lists` 可以覆盖。每个部分各自一节，页眉右边写：摘要、ABSTRACT、目录、图清单、表清单、主要符号说明、各章章名（不带「第N章」）、结论、参考文献、附录标题（没有标题就写「附录A」）、致谢、声明页标题。
+
+标题文字来自配置里的 `parts`，不来自 Markdown（Markdown 里的 `# 参考文献` 只用来识别）。
+
+最小自检（`selfcheck.py`）：用 python-docx 重新打开生成的文件，断言样式齐全、关键样式的字体和字号、节数、每节 `pgNumType`、每节页眉文字、页脚有 `PAGE` 域、文档里有 `TOC \o`、`settings.xml` 有 `updateFields`。完整的 check 在 P4 做。
+
+`test_xml_order.py` 是个补充：Word 对 OOXML 子元素顺序很严格（顺序错了会提示文件损坏），本机没有 Word，所以用一张顺序表检查我们写出的 `pPr`、`rPr`、`sectPr`、`tcPr`、`tblPr`、`style`、`settings` 等元素的子元素顺序。
+
+如果 `test_sample_builds_clean` 报 `math` 警告：说明示例论文里的某个公式 P1 转不了。把示例论文里的公式改成 P1 验证报告里支持的写法，不要改 P2 的代码。
+
+**Files:**
+- Create: `src/thesis_format/build/selfcheck.py`
+- Create: `src/thesis_format/build/from_markdown.py`
+- Test: `tests/test_build_markdown.py`
+- Test: `tests/test_selfcheck.py`
+- Test: `tests/test_xml_order.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_build_markdown.py`、`tests/test_selfcheck.py`、`tests/test_xml_order.py`。
+
+**`tests/test_build_markdown.py`**
+
+```python
+import shutil
+import zipfile
+
+import pytest
+from docx import Document
+from docx.oxml.ns import qn
+
+from thesis_format.layout.xmlutil import text_of
+from thesis_format.analyze.markdown_analyzer import analyze_markdown
+from thesis_format.build.from_markdown import build_from_markdown
+from thesis_format.structure import StructureError, load_structure, save_structure
+
+
+def body_paragraphs(docx_path):
+    doc = Document(str(docx_path))
+    return doc, [(p.style.style_id, p.text) for p in doc.paragraphs]
+
+
+def test_sample_builds_clean(built_sample):
+    work, profile, result = built_sample
+    assert result.warnings == []
+    assert result.problems == []
+    assert (work / "thesis.docx").stat().st_size > 10_000
+
+
+def test_sections_headers_and_page_number_formats(built_sample):
+    work, profile, result = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    rows = []
+    for s in doc.sections:
+        pg = s._sectPr.find(qn("w:pgNumType"))
+        rows.append((s.header.paragraphs[0].text.split("\t")[1], pg.get(qn("w:fmt")), pg.get(qn("w:start"))))
+    assert rows == [
+        ("摘要", "upperRoman", "1"), ("ABSTRACT", "upperRoman", None), ("目录", "upperRoman", None),
+        ("图清单", "upperRoman", None), ("表清单", "upperRoman", None), ("主要符号说明", "upperRoman", None),
+        ("引言", "decimal", "1"), ("方法设计", "decimal", None), ("实验与分析", "decimal", None),
+        ("结论", "decimal", None), ("参考文献", "decimal", None), ("网络结构参数", "decimal", None),
+        ("致谢", "decimal", None), ("独创性声明和学位论文授权使用声明", "decimal", None),
+    ]
+
+
+def test_headings_numbering_and_captions(built_sample):
+    work, _, _ = built_sample
+    _, paragraphs = body_paragraphs(work / "thesis.docx")
+    headings = [t for s, t in paragraphs if s in ("Heading1", "Heading2", "Heading3")]
+    assert headings == [
+        "摘要", "ABSTRACT", "图清单", "表清单", "主要符号说明",
+        "第1章  引言", "1.1  研究背景", "1.2  研究内容", "1.2.1  技术路线",
+        "第2章  方法设计", "2.1  图像预处理", "2.2  缺陷判定", "2.2.1  实现细节",
+        "第3章  实验与分析", "3.1  数据集与评价指标", "3.2  实验结果",
+        "第4章  结论", "参考文献", "附录A", "致谢", "独创性声明",
+    ]
+    captions = [t for s, t in paragraphs if s in ("FigureCaption", "TableCaption")]
+    assert captions == [
+        "图1-1 整体技术路线", "表3-1 数据集中各类缺陷的数量", "表3-2 不同方法的检测结果对比",
+        "图3-1 典型样本的检测效果", "表A-1 网络各层的主要参数",
+    ]
+    assert ("AppendixTitle", "网络结构参数") in paragraphs
+
+
+def test_cross_references_and_list_markers(built_sample):
+    work, _, _ = built_sample
+    _, paragraphs = body_paragraphs(work / "thesis.docx")
+    text = "\n".join(t for _, t in paragraphs)
+    assert "整体技术路线如图1-1所示" in text
+    assert "综合得分由式（2-2）给出" in text
+    assert "见式（2-3）" in text
+    assert "各方法的对比结果见表3-2" in text
+    assert "[@" not in text
+    items = [t for s, t in paragraphs if s == "ThesisBody" and t[:1] == "(" and t[2:3] == ")"]
+    assert [t[:3] for t in items] == ["(1)", "(2)", "(3)", "(4)"]
+
+
+def test_citations_are_superscript_and_not_in_headings(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    sup = [r.text for p in doc.paragraphs for r in p.runs if r.font.superscript]
+    assert sup == ["[1]", "[2,3]", "[4-6]", "[7]", "[8]", "[9]", "[10]", "[11]"]
+    for p in doc.paragraphs:
+        if p.style.style_id.startswith("Heading"):
+            assert not any(r.font.superscript for r in p.runs)
+
+
+def test_references_use_three_digit_tiers_and_a_tab(built_sample):
+    work, _, _ = built_sample
+    doc, paragraphs = body_paragraphs(work / "thesis.docx")
+    refs = [(s, t) for s, t in paragraphs if s.startswith("ThesisReference")]
+    assert len(refs) == 12
+    assert [s for s, _ in refs[:9]] == ["ThesisReference1"] * 9
+    assert [s for s, _ in refs[9:]] == ["ThesisReference2"] * 3
+    assert refs[0][1].startswith("[1]\t张三")
+    assert refs[9][1].startswith("[10]\tKingma")
+
+
+def test_equations_normal_and_wide(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    eq_paragraphs = [p for p in doc.paragraphs if p.style.style_id == "ThesisEquation"]
+    assert [p.text for p in eq_paragraphs] == ["\t\t（2-1）", "\t\t（2-3）"]  # tab, formula, tab, number
+    tables = doc.element.body.findall(qn("w:tbl"))
+    wide = [t for t in tables if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
+    assert len(wide) == 1 and text_of(wide[0]).endswith("（2-2）")
+
+
+def test_three_line_tables_and_merged_header(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    tables = [t for t in doc.element.body.findall(qn("w:tbl")) if not t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
+    assert len(tables) == 4  # symbols, data, compare, layers
+    compare = tables[2]
+    flags = [r.find(qn("w:trPr")).find(qn("w:tblHeader")) is not None for r in compare.findall(qn("w:tr"))]
+    assert flags == [True, True, False, False, False]
+    first = compare.findall(qn("w:tr"))[0].findall(qn("w:tc"))
+    assert first[1].find(qn("w:tcPr")).find(qn("w:gridSpan")).get(qn("w:val")) == "2"
+    assert first[0].find(qn("w:tcPr")).find(qn("w:vMerge")).get(qn("w:val")) == "restart"
+
+
+def test_paragraph_after_a_table_uses_the_spaced_style(built_sample):
+    work, _, _ = built_sample
+    _, paragraphs = body_paragraphs(work / "thesis.docx")
+    index = next(i for i, (s, t) in enumerate(paragraphs) if t.startswith("评价指标采用"))
+    assert paragraphs[index][0] == "ThesisBodyAfterTable"
+    assert paragraphs[index + 1][0] != "ThesisBodyAfterTable"
+
+
+def test_footnote_and_figures(built_sample):
+    work, _, _ = built_sample
+    doc = Document(str(work / "thesis.docx"))
+    with zipfile.ZipFile(work / "thesis.docx") as z:
+        assert "24 GB 显存" in z.read("word/footnotes.xml").decode("utf-8")
+    assert len(doc.inline_shapes) == 2
+    assert all(s.width <= 150 * 36000 + 2 for s in doc.inline_shapes)
+
+
+def test_declaration_is_the_last_section_with_two_titles(built_sample):
+    work, _, _ = built_sample
+    _, paragraphs = body_paragraphs(work / "thesis.docx")
+    tail = paragraphs[-11:]
+    assert tail[0] == ("Heading1", "独创性声明")
+    assert tail[5] == ("DeclarationTitle", "学位论文授权使用声明")
+
+
+def test_build_is_deterministic(built_sample, tmp_path):
+    work, profile, _ = built_sample
+    build_from_markdown(work / "structure.json", profile, tmp_path / "again.docx")
+    assert (tmp_path / "again.docx").read_bytes() == (work / "thesis.docx").read_bytes()
+
+
+def test_lists_option_overrides_structure(built_sample, tmp_path):
+    work, profile, _ = built_sample
+    result = build_from_markdown(work / "structure.json", profile, tmp_path / "a.docx", lists=["tables"])
+    assert [p.header_right for p in result.plans][:5] == ["摘要", "ABSTRACT", "目录", "表清单", "引言"]
+    assert any("symbols" in w.message for w in result.warnings)
+    assert result.problems == []
+
+
+def test_unsupported_math_stays_red_and_is_reported(built_sample, tmp_path, fake_unsupported_math):
+    work, profile, _ = built_sample
+    src = tmp_path / "t.md"
+    src.write_text(
+        (work / "thesis.md").read_text(encoding="utf-8").replace("$3 \\times 3$ | 16", "$\\unsupportedcmd$ | 16"),
+        encoding="utf-8",
+    )
+    shutil.copytree(work / "figures", tmp_path / "figures")
+    analyze_markdown(src, tmp_path / "s.json")
+    result = build_from_markdown(tmp_path / "s.json", profile, tmp_path / "o.docx")
+    assert [w.kind for w in result.warnings] == ["math"]
+    assert result.warnings[0].location == "t.md:132"  # first line of the table that holds the formula
+    doc = Document(str(tmp_path / "o.docx"))
+    red = doc.element.body.xpath('.//w:r[w:rPr/w:color/@w:val="FF0000"]')
+    assert [text_of(r) for r in red] == ["$\\unsupportedcmd$"]
+
+
+def test_changed_source_is_refused(built_sample, tmp_path):
+    work, profile, _ = built_sample
+    shutil.copytree(work, tmp_path / "w")
+    with open(tmp_path / "w" / "thesis.md", "a", encoding="utf-8") as fh:
+        fh.write("\n追加。\n")
+    with pytest.raises(StructureError, match="sha256"):
+        build_from_markdown(tmp_path / "w" / "structure.json", profile, tmp_path / "o.docx")
+
+
+def test_discarded_blocks_are_left_out(built_sample, tmp_path):
+    work, profile, _ = built_sample
+    shutil.copytree(work, tmp_path / "w")
+    structure = load_structure(tmp_path / "w" / "structure.json")
+    for b in structure.blocks:
+        if b.text.startswith("感谢导师"):
+            b.role = "discard"
+    save_structure(structure, tmp_path / "w" / "structure.json")
+    build_from_markdown(tmp_path / "w" / "structure.json", profile, tmp_path / "o.docx")
+    _, paragraphs = body_paragraphs(tmp_path / "o.docx")
+    assert not any(t.startswith("感谢导师") for _, t in paragraphs)
+    assert ("Heading1", "致谢") in paragraphs
+```
+
+**`tests/test_selfcheck.py`**
+
+```python
+import dataclasses
+
+from thesis_format.build.selfcheck import selfcheck
+
+
+def test_selfcheck_passes_on_the_sample(built_sample):
+    work, profile, result = built_sample
+    assert selfcheck(work / "thesis.docx", profile, result.plans) == []
+
+
+def test_selfcheck_reports_wrong_section_count_header_and_format(built_sample):
+    work, profile, result = built_sample
+    plans = list(result.plans)
+    problems = selfcheck(work / "thesis.docx", profile, plans[:-1])
+    assert any("节数是 14，应为 13" in p for p in problems)
+
+    plans[1] = dataclasses.replace(plans[1], header_right="别的")
+    plans[7] = dataclasses.replace(plans[7], num_fmt="upperRoman")
+    problems = selfcheck(work / "thesis.docx", profile, plans)
+    assert any("第 2 节的页眉" in p for p in problems)
+    assert any("第 8 节的页码格式不是 upperRoman" in p for p in problems)
+
+
+def test_selfcheck_reports_unreadable_files(built_sample, tmp_path):
+    _, profile, result = built_sample
+    (tmp_path / "x.docx").write_bytes(b"not a zip")
+    assert "无法重新打开" in selfcheck(tmp_path / "x.docx", profile, result.plans)[0]
+```
+
+**`tests/test_xml_order.py`**
+
+```python
+"""Child order of the elements we write must follow the OOXML schema.
+
+Word is strict about this (it may report the file as corrupt), WPS is not, so
+there is no other cheap way to catch a mistake without Word.
+"""
+import zipfile
+
+from lxml import etree
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+ORDER = {
+    "pPr": "pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs "
+           "suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd "
+           "snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment "
+           "textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange",
+    "rPr": "rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid "
+           "vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs "
+           "em lang eastAsianLayout specVanish oMath",
+    "sectPr": "headerReference footerReference footnotePr endnotePr type pgSz pgMar paperSrc pgBorders lnNumType "
+              "pgNumType cols formProt vAlign noEndnote titlePg textDirection bidi rtlGutter docGrid printerSettings",
+    "tcPr": "cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark",
+    "tblPr": "tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing "
+             "tblInd tblBorders shd tblLayout tblCellMar tblLook",
+    "tblBorders": "top left start bottom right end insideH insideV",
+    "tcBorders": "top left start bottom right end insideH insideV tl2br tr2bl",
+    "pBdr": "top left bottom right between bar",
+    "style": "name aliases basedOn next link autoRedefine hidden uiPriority semiHidden unhideWhenUsed qFormat locked "
+             "personal personalCompose personalReply rsid pPr rPr tblPr trPr tcPr tblStylePr",
+    "settings": "writeProtection view zoom removePersonalInformation removeDateAndTime doNotDisplayPageBoundaries "
+                "displayBackgroundShape printPostScriptOverText printFractionalCharacterWidth printFormsData "
+                "embedTrueTypeFonts embedSystemFonts saveSubsetFonts saveFormsData mirrorMargins alignBordersAndEdges "
+                "bordersDoNotSurroundHeader bordersDoNotSurroundFooter gutterAtTop hideSpellingErrors "
+                "hideGrammaticalErrors activeWritingStyle proofState formsDesign attachedTemplate linkStyles "
+                "stylePaneFormatFilter stylePaneSortMethod documentType mailMerge revisionView trackRevisions "
+                "doNotTrackMoves doNotTrackFormatting documentProtection autoFormatOverride styleLockTheme "
+                "styleLockQFSet defaultTabStop autoHyphenation consecutiveHyphenLimit hyphenationZone "
+                "doNotHyphenateCaps showEnvelope summaryLength clickAndTypeStyle defaultTableStyle evenAndOddHeaders "
+                "bookFoldRevPrinting bookFoldPrinting bookFoldPrintingSheets drawingGridHorizontalSpacing "
+                "drawingGridVerticalSpacing displayHorizontalDrawingGridEvery displayVerticalDrawingGridEvery "
+                "doNotUseMarginsForDrawingGridOrigin drawingGridHorizontalOrigin drawingGridVerticalOrigin "
+                "doNotShadeFormData noPunctuationKerning characterSpacingControl printTwoOnOne strictFirstAndLastChars "
+                "noLineBreaksAfter noLineBreaksBefore savePreviewPicture doNotValidateAgainstSchema saveInvalidXml "
+                "ignoreMixedContent alwaysShowPlaceholderText doNotDemarcateInvalidXml saveXmlDataOnly "
+                "useXSLTWhenSaving saveThroughXslt showXMLTags alwaysMergeEmptyNamespace updateFields hdrShapeDefaults "
+                "footnotePr endnotePr compat docVars rsids mathPr attachedSchema themeFontLang clrSchemeMapping "
+                "doNotIncludeSubdocsInStats doNotAutoCompressPictures forceUpgrade captions readModeInkLockDown "
+                "smartTagType schemaLibrary shapeDefaults doNotEmbedSmartTags decimalSymbol listSeparator",
+}
+ORDER = {k: v.split() for k, v in ORDER.items()}
+
+
+def check_part(xml: bytes, name: str) -> list[str]:
+    problems = []
+    root = etree.fromstring(xml)
+    for element in root.iter():
+        if not isinstance(element.tag, str) or not element.tag.startswith("{" + W):
+            continue
+        local = element.tag.split("}")[1]
+        if local not in ORDER:
+            continue
+        order = ORDER[local]
+        last = -1
+        for child in element:
+            if not isinstance(child.tag, str) or not child.tag.startswith("{" + W):
+                continue
+            cname = child.tag.split("}")[1]
+            if cname not in order:
+                problems.append(f"{name}: <{local}> has unexpected child <{cname}>")
+                continue
+            pos = order.index(cname)
+            if pos < last:
+                problems.append(f"{name}: <{cname}> is out of order inside <{local}>")
+            last = max(last, pos)
+    return problems
+
+
+def test_generated_parts_follow_schema_order(built_sample):
+    work, _, _ = built_sample
+    problems = []
+    with zipfile.ZipFile(work / "thesis.docx") as z:
+        parts = [n for n in z.namelist() if n.startswith("word/") and n.endswith(".xml")]
+        assert "word/footnotes.xml" in parts and "word/settings.xml" in parts
+        for name in parts:
+            problems += check_part(z.read(name), name)
+    assert problems == []
+
+
+def test_order_checker_catches_a_mistake():
+    bad = f'<w:pPr xmlns:w="{W}"><w:jc w:val="center"/><w:pStyle w:val="X"/></w:pPr>'.encode()
+    assert check_part(bad, "bad.xml") == ["bad.xml: <pStyle> is out of order inside <pPr>"]
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_build_markdown.py tests/test_selfcheck.py tests/test_xml_order.py -q`
+Expected: FAIL，`ModuleNotFoundError: No module named 'thesis_format.build.from_markdown'`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/build/selfcheck.py`、`src/thesis_format/build/from_markdown.py`。
+
+**`src/thesis_format/build/selfcheck.py`**
+
+```python
+"""A minimal self-check of a generated file (the full ``check`` command comes later).
+
+It reopens the file with python-docx and verifies the things whose absence would
+make the output useless: styles, section count, page number formats, header text
+and the TOC field.
+"""
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+from docx import Document
+from docx.oxml.ns import qn
+
+from thesis_format.layout.sections import SectionPlan
+from thesis_format.layout.styles import STYLE_IDS
+from thesis_format.profile import Profile
+
+
+def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan]) -> list[str]:
+    """Return a list of problems (empty when the file looks right)."""
+    problems: list[str] = []
+    try:
+        doc = Document(str(path))
+    except Exception as exc:  # the file must at least open
+        return [f"python-docx 无法重新打开生成的文件：{exc}"]
+
+    # styles: every style present, key fonts and sizes as configured
+    ids = {s.get(qn("w:styleId")) for s in doc.styles.element.findall(qn("w:style"))}
+    for key, sid in STYLE_IDS.items():
+        if sid not in ids:
+            problems.append(f"缺少样式 {sid}（{key}）")
+    for key, sid in (("heading_1", "Heading1"), ("body", "ThesisBody")):
+        found = doc.styles.element.xpath(f'w:style[@w:styleId="{sid}"]')
+        if not found:
+            continue
+        spec = profile.styles[key]
+        cjk = profile.fonts.cjk_heading if spec.font == "heading" else profile.fonts.cjk_body
+        fonts = found[0].find(qn("w:rPr")).find(qn("w:rFonts"))
+        if fonts.get(qn("w:eastAsia")) != cjk:
+            problems.append(f"样式 {sid} 的中文字体不是 {cjk}")
+        if found[0].find(qn("w:rPr")).find(qn("w:sz")).get(qn("w:val")) != str(int(spec.size * 2)):
+            problems.append(f"样式 {sid} 的字号不对")
+
+    # sections
+    sections = doc.sections
+    if len(sections) != len(plans):
+        problems.append(f"节数是 {len(sections)}，应为 {len(plans)}")
+    for n, (section, plan) in enumerate(zip(sections, plans), start=1):
+        pg = section._sectPr.find(qn("w:pgNumType"))
+        if pg is None or pg.get(qn("w:fmt")) != plan.num_fmt:
+            problems.append(f"第 {n} 节的页码格式不是 {plan.num_fmt}")
+        elif (pg.get(qn("w:start")) or None) != (str(plan.num_start) if plan.num_start else None):
+            problems.append(f"第 {n} 节的页码起始值不对")
+        if section.header.is_linked_to_previous:
+            problems.append(f"第 {n} 节的页眉链接到了前一节")
+        else:
+            text = section.header.paragraphs[0].text
+            expected = f"{profile.header.left_text}\t{plan.header_right}"
+            if text != expected:
+                problems.append(f"第 {n} 节的页眉是 {text!r}，应为 {expected!r}")
+        if "PAGE" not in section.footer._element.xml:
+            problems.append(f"第 {n} 节的页脚没有 PAGE 域")
+
+    # TOC field and update flag
+    with zipfile.ZipFile(path) as z:
+        document_xml = z.read("word/document.xml").decode("utf-8")
+        settings_xml = z.read("word/settings.xml").decode("utf-8")
+    if "TOC \\o" not in document_xml:
+        problems.append("文档里没有目录域（TOC \\o）")
+    if profile.toc.update_fields_on_open and "<w:updateFields" not in settings_xml:
+        problems.append("settings.xml 里没有 updateFields")
+    return problems
+```
+
+**`src/thesis_format/build/from_markdown.py`**
+
+```python
+"""Build a thesis .docx from a Markdown source and its structure.json."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+from lxml import etree
+
+from thesis_format.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
+from thesis_format.build.inline import InlineContext, render_inline, render_plain
+from thesis_format.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
+from thesis_format.build.selfcheck import selfcheck
+from thesis_format.errors import BuildError
+from thesis_format.layout.declaration import add_declaration
+from thesis_format.layout.equations import add_equation
+from thesis_format.layout.figures import add_caption, add_figure
+from thesis_format.layout.footnotes import FootnoteCollector, attach_footnotes
+from thesis_format.layout.package import new_document, save_document
+from thesis_format.layout.references import add_reference
+from thesis_format.layout.sections import SectionPlan, close_section
+from thesis_format.layout.settings import apply_settings
+from thesis_format.layout.styles import after_table_id, build_styles, style_id
+from thesis_format.layout.tables import TableCell, add_three_line_table
+from thesis_format.layout.toc import add_list, add_toc
+from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, text_run
+from thesis_format.profile import Profile
+from thesis_format.report import BuildWarning
+from thesis_format.structure import load_structure, resolve_source
+
+_ABSTRACT_ROLES = ("abstract", "abstract_en", "keywords", "keywords_en")
+_CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+
+@dataclass
+class BuildResult:
+    path: Path
+    warnings: list[BuildWarning]
+    plans: list[SectionPlan]
+    problems: list[str]  # failures of the minimal self-check
+
+
+@dataclass
+class _Unit:
+    key: str  # chapter | references | appendix | acknowledgement | symbols
+    lead: MdBlock
+    blocks: list[MdBlock] = field(default_factory=list)
+
+
+def _group(blocks: list[MdBlock]) -> list[_Unit]:
+    units: list[_Unit] = []
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        if is_symbol_heading(blocks, i):
+            units.append(_Unit("symbols", b, [blocks[i + 1]]))
+            i += 2
+            continue
+        key = {
+            "heading_1": "chapter", "conclusion": "chapter", "references_heading": "references",
+            "appendix_heading": "appendix", "acknowledgement": "acknowledgement",
+        }.get(b.role)
+        if key:
+            units.append(_Unit(key, b))
+        elif units:
+            units[-1].blocks.append(b)
+        else:
+            raise BuildError(f"第 {b.index} 行的内容前面没有标题")
+        i += 1
+    return units
+
+
+class _Builder:
+    def __init__(self, profile: Profile, numbered: Numbered, parsed_footnotes: dict[str, str],
+                 source_name: str):
+        self.profile = profile
+        self.numbered = numbered
+        self.doc = new_document()
+        build_styles(self.doc, profile)
+        self.warnings: list[BuildWarning] = []
+        self.collector = FootnoteCollector()
+        self.ctx = InlineContext(numbered.refs, parsed_footnotes, self.collector, self.warnings, source_name)
+        self.last = ""  # kind of the previous block ("table", ...)
+        self.ref_count = 0
+        self.table_caption: Optional[MdBlock] = None
+
+    # ----- small helpers -----------------------------------------------------
+    def _scratch(self, tokens, line: int, *, citations: bool) -> list[etree._Element]:
+        p = el("p")
+        render_inline(p, tokens, self.ctx, line, citations=citations)
+        return list(p)
+
+    def _paragraph(self, style: str, nodes: list[etree._Element]) -> None:
+        p = new_paragraph(style)
+        for node in nodes:
+            p.append(node)
+        append_to_body(self.doc, p)
+
+    def _title(self, text: str, key: str = "heading_1") -> None:
+        self._paragraph(style_id(key), [text_run(text)])
+
+    def _caption(self, key: str, label: str, text: str, line: int) -> None:
+        p = el("p")
+        p.append(text_run(f"{label}{self.profile.numbering.caption_separator}"))
+        render_plain(p, text, self.ctx, line)
+        add_caption(self.doc, key, list(p))
+
+    # ----- parts -------------------------------------------------------------
+    def abstract(self, key: str, blocks: list[MdBlock], keywords: MdBlock) -> None:
+        self._title(self.profile.parts[key].title)
+        for b in blocks:
+            self._paragraph(style_id("body"), self._scratch(b.tokens, b.index, citations=False))
+        en = key == "abstract_en"
+        labels = self.profile.labels
+        sep = labels.keywords_en_sep if en else labels.keywords_sep
+        label = labels.keywords_en if en else labels.keywords
+        words = sep.join(t.content for t in keywords.tokens)
+        self._paragraph(style_id("keywords"), [text_run(label, bold=True), text_run(words)])
+
+    def heading(self, b: MdBlock) -> None:
+        label = self.numbered.labels[b.index]
+        sep = self.profile.numbering.heading_separator
+        key = {"heading_1": "heading_1", "conclusion": "heading_1", "heading_2": "heading_2", "heading_3": "heading_3"}[b.role]
+        if b.role == "conclusion":
+            nodes = [text_run(f"{label}{sep}{self.profile.parts['conclusion'].title}")]
+        else:
+            nodes = [text_run(f"{label}{sep}")] + self._scratch(b.tokens, b.index, citations=False)
+        self._paragraph(style_id(key), nodes)
+
+    def chapter(self, unit: _Unit) -> None:
+        self.heading(unit.lead)
+        self.blocks(unit.blocks, appendix=False)
+
+    def references(self, unit: _Unit) -> None:
+        self._title(self.profile.parts["references"].title)
+        for b in unit.blocks:
+            if b.role != "reference_item":
+                raise BuildError(f"第 {b.index} 行：参考文献下面只能放条目")
+            self.ref_count += 1
+            add_reference(self.doc, self.profile, self.ref_count, self._scratch(b.tokens, b.index, citations=False))
+
+    def appendix(self, unit: _Unit) -> None:
+        _, title = split_appendix(unit.lead.text)
+        self._title(self.numbered.labels[unit.lead.index])
+        if title:
+            self._title(title, "appendix_title")
+        self.blocks(unit.blocks, appendix=True)
+
+    def acknowledgement(self, unit: _Unit) -> None:
+        self._title(self.profile.parts["acknowledgement"].title)
+        self.blocks(unit.blocks, appendix=False)
+
+    def symbols(self, unit: _Unit) -> None:
+        self._title(self.profile.parts["symbols"].title)
+        self.table(unit.blocks[0], symbols=True)
+
+    # ----- blocks ------------------------------------------------------------
+    def blocks(self, blocks: list[MdBlock], *, appendix: bool) -> None:
+        for b in blocks:
+            after_table = self.last == "table"
+            kind = b.role
+            if b.role in ("body", "list_item"):
+                self.text_block(b, appendix, after_table)
+            elif b.role in ("heading_2", "heading_3"):
+                self.heading(b)
+            elif b.role == "figure":
+                add_figure(self.doc, self.profile, b.src, b.caption)
+                self._caption("figure_caption", self.numbered.labels[b.index], b.caption, b.index)
+            elif b.role == "table_caption":
+                self.table_caption = b
+                continue  # emitted together with its table
+            elif b.role == "table":
+                self.table(b, symbols=False)
+                kind = "table"
+            elif b.role == "equation":
+                add_equation(self.doc, self.profile, b.latex, self.numbered.labels.get(b.index),
+                             location=self.ctx.where(b.index), warnings=self.warnings)
+            else:
+                raise BuildError(f"第 {b.index} 行：{b.role} 不能出现在这个位置")
+            self.last = kind
+
+    def text_block(self, b: MdBlock, appendix: bool, after_table: bool) -> None:
+        key = "appendix_body" if appendix else "body"
+        style = after_table_id(key) if after_table else style_id(key)
+        nodes: list[etree._Element] = []
+        if b.role == "list_item":
+            nodes.append(text_run(self.list_marker(b.level, b.number)))
+        nodes += self._scratch(b.tokens, b.index, citations=True)
+        self._paragraph(style, nodes)
+
+    @staticmethod
+    def list_marker(depth: int, number: int) -> str:
+        if depth == 0:
+            return f"({number})"
+        if depth == 1:
+            return f"{number})"
+        return _CIRCLED[number - 1] if number <= len(_CIRCLED) else f"({number})"
+
+    def table(self, b: MdBlock, *, symbols: bool) -> None:
+        if not symbols:
+            caption = self.table_caption
+            self.table_caption = None
+            if caption is None:
+                raise BuildError(f"第 {b.index} 行：表格缺少表题（table_caption）")
+            self._caption("table_caption", self.numbered.labels[caption.index], caption.caption, caption.index)
+        rows = []
+        for row in b.rows:
+            cells = []
+            for cell in row:
+                nodes = [] if cell.vmerge == "continue" else self._scratch(cell.tokens, b.index, citations=False)
+                cells.append(TableCell(nodes, cell.colspan, cell.vmerge))
+            rows.append(cells)
+        widths = [w.twips() for w in self.profile.table.symbol_widths] if symbols else None
+        add_three_line_table(self.doc, self.profile, rows, b.header_rows, widths)
+
+
+@dataclass
+class _Part:
+    group: str  # "front" (roman page numbers) | "body" (arabic page numbers)
+    header: str
+    emit: Callable[[], None]
+
+
+def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
+                units: list[_Unit], lists: list[str]) -> list[_Part]:
+    parts: list[_Part] = []
+    by_key: dict[str, list[_Unit]] = {}
+    for u in units:
+        by_key.setdefault(u.key, []).append(u)
+
+    for key in profile.front_order:
+        header = profile.part_header(key)
+        if key in ("abstract", "abstract_en"):
+            kw_role = "keywords" if key == "abstract" else "keywords_en"
+            if not front.get(key) or not front.get(kw_role):
+                raise BuildError(f"缺少 {key} 或 {kw_role}")
+            parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(k, front[k], front[r][0])))
+        elif key == "toc":
+            parts.append(_Part("front", header, lambda: add_toc(builder.doc, profile)))
+        elif key in ("figures", "tables") and key in lists:
+            parts.append(_Part("front", header, lambda k=key: add_list(builder.doc, profile, k)))
+        elif key == "symbols" and "symbols" in lists:
+            if "symbols" not in by_key:
+                raise BuildError("要生成主要符号说明表，Markdown 里需要「# 主要符号说明」和一张表格")
+            parts.append(_Part("front", header, lambda u=by_key["symbols"][0]: builder.symbols(u)))
+
+    for u in by_key.get("chapter", []):
+        header = profile.part_header("conclusion") if u.lead.role == "conclusion" else u.lead.text
+        parts.append(_Part("body", header, lambda u=u: builder.chapter(u)))
+
+    for key in profile.back_order:
+        if key == "references":
+            for u in by_key.get("references", []):
+                parts.append(_Part("body", profile.part_header("references"), lambda u=u: builder.references(u)))
+        elif key == "appendix":
+            for u in by_key.get("appendix", []):
+                _, title = split_appendix(u.lead.text)
+                header = title or builder.numbered.labels[u.lead.index]
+                parts.append(_Part("body", header, lambda u=u: builder.appendix(u)))
+        elif key == "acknowledgement":
+            for u in by_key.get("acknowledgement", []):
+                parts.append(_Part("body", profile.part_header("acknowledgement"), lambda u=u: builder.acknowledgement(u)))
+        elif key == "declaration":
+            parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile)))
+    return parts
+
+
+def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
+                        lists: list[str] | None = None) -> BuildResult:
+    structure = load_structure(structure_path)
+    source = resolve_source(structure, structure_path)
+    parsed = parse_markdown(source)
+    blocks = apply_structure(parsed, structure)
+    lists = list(structure.options.lists if lists is None else lists)
+    bad = [x for x in lists if x not in ("figures", "tables", "symbols")]
+    if bad:
+        raise BuildError(f"lists 只能取 figures、tables、symbols，收到 {bad}")
+
+    front: dict[str, list[MdBlock]] = {}
+    for b in blocks:
+        if b.role in _ABSTRACT_ROLES:
+            front.setdefault(b.role, []).append(b)
+    body_blocks = [b for b in blocks if b.role not in _ABSTRACT_ROLES]
+    units = _group(body_blocks)
+    numbered = number_blocks(body_blocks, profile)
+
+    builder = _Builder(profile, numbered, parsed.footnotes, source.name)
+    if "symbols" not in lists and any(u.key == "symbols" for u in units):
+        builder.warnings.append(BuildWarning("lists", "文中有主要符号说明表，但没有选择 symbols，已省略"))
+    parts = _plan_parts(profile, builder, front, units, lists)
+
+    plans: list[SectionPlan] = []
+    previous_group = None
+    for n, part in enumerate(parts):
+        part.emit()
+        fmt = profile.page_numbers.front_format if part.group == "front" else profile.page_numbers.body_format
+        plan = SectionPlan(part.group, part.header, fmt, 1 if part.group != previous_group else None)
+        previous_group = part.group
+        close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
+        plans.append(plan)
+
+    attach_footnotes(builder.doc, builder.collector)
+    apply_settings(builder.doc, profile, footnotes=bool(builder.collector))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    save_document(builder.doc, output)
+    return BuildResult(output, builder.warnings, plans, selfcheck(output, profile, plans))
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_build_markdown.py tests/test_selfcheck.py tests/test_xml_order.py -q`
+Expected: `21 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/build tests/test_build_markdown.py tests/test_selfcheck.py tests/test_xml_order.py
+git commit -m "feat(build): build a thesis docx from Markdown with a minimal self-check" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 14: 命令行：build 子命令
+
+给 `cli.py` 加上 `build` 子命令（整个替换文件）。`--school` 可以是学校名（`bigc`）或 `profile.yaml` 的路径；`--lists figures,tables,symbols` 覆盖 `structure.json` 里的清单选项，`--lists ""` 表示一个清单都不要。
+
+输出：「已生成 …：N 节」；警告打印到标准错误（LaTeX 转不了的公式会在这里列出位置）；自检不通过返回退出码 1。
+
+**Files:**
+- Modify: `src/thesis_format/cli.py`（整个替换）
+- Test: `tests/test_cli_build.py`
+
+- [ ] **Step 1: 写失败的测试**
+
+把下面的文件原样写入：`tests/test_cli_build.py`。
+
+**`tests/test_cli_build.py`**
+
+```python
+import shutil
+
+from docx import Document
+
+from thesis_format.cli import main
+
+
+def test_analyze_then_build(root, tmp_path, capsys, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    assert main(["analyze", str(tmp_path / "thesis.md"), "-o", str(tmp_path / "structure.json")]) == 0
+    code = main(["build", str(tmp_path / "structure.json"), "--school", "bigc", "-o", str(tmp_path / "论文_排版.docx")])
+    out = capsys.readouterr()
+    assert code == 0, out.err
+    assert "已生成" in out.out and "14 节" in out.out and "自检通过" in out.out
+    assert len(Document(str(tmp_path / "论文_排版.docx")).sections) == 14
+
+
+def test_build_lists_option(root, tmp_path, capsys, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    main(["analyze", str(tmp_path / "thesis.md"), "-o", str(tmp_path / "s.json")])
+    assert main(["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "o.docx"), "--lists", ""]) == 0
+    assert len(Document(str(tmp_path / "o.docx")).sections) == 11  # no figure/table/symbol list
+
+
+def test_build_errors_are_reported(tmp_path, capsys):
+    (tmp_path / "s.json").write_text("{}", encoding="utf-8")
+    assert main(["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "o.docx")]) == 1
+    assert "错误：" in capsys.readouterr().err
+    assert main(["build", str(tmp_path / "s.json"), "--school", "nope", "-o", str(tmp_path / "o.docx")]) == 1
+```
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+Run: `uv run pytest tests/test_cli_build.py tests/test_cli_analyze.py -q`
+Expected: FAIL，`argparse.ArgumentError: argument command: invalid choice: 'build' (choose from analyze)`
+
+- [ ] **Step 3: 写实现**
+
+把下面的文件原样写入：`src/thesis_format/cli.py`。
+
+**`src/thesis_format/cli.py`**
+
+```python
+"""Command line entry point for thesis-format."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from thesis_format import __version__
+from thesis_format.analyze.markdown_analyzer import analyze_markdown
+from thesis_format.build.from_markdown import build_from_markdown
+from thesis_format.errors import BuildError, MarkdownError
+from thesis_format.profile import ProfileError, load_profile
+from thesis_format.structure import StructureError
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="thesis-format",
+        description="Format Chinese degree theses in Word (docx).",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    analyze = sub.add_parser("analyze", help="识别每一块是什么角色，输出 structure.json")
+    analyze.add_argument("input", help="Markdown 文件")
+    analyze.add_argument("-o", "--output", required=True, help="structure.json 的输出路径")
+
+    build = sub.add_parser("build", help="按 structure.json 和学校配置生成 .docx")
+    build.add_argument("structure", help="analyze 输出的 structure.json")
+    build.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    build.add_argument("-o", "--output", required=True, help="输出的 .docx")
+    build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
+    return parser
+
+
+def _analyze(args) -> int:
+    source = Path(args.input)
+    if source.suffix.lower() in (".md", ".markdown"):
+        structure = analyze_markdown(source, Path(args.output))
+    elif source.suffix.lower() == ".docx":
+        print("错误：Word 初稿的识别还没有实现，目前 analyze 只支持 Markdown。", file=sys.stderr)
+        return 2
+    else:
+        print(f"错误：不支持的输入类型 {source.suffix}，目前只支持 .md", file=sys.stderr)
+        return 2
+    print(f"已写入 {args.output}：{len(structure.blocks)} 个块，清单：{', '.join(structure.options.lists) or '无'}")
+    review = structure.needs_review()
+    if review:
+        print(f"有 {len(review)} 个块置信度低于 0.8，请逐个确认：")
+        for block in review:
+            print(f"  第 {block.index} 行 {block.role}：{block.text}")
+    return 0
+
+
+def _build(args) -> int:
+    profile = load_profile(args.school)
+    lists = None
+    if args.lists is not None:
+        lists = [x.strip() for x in args.lists.split(",") if x.strip()]
+    result = build_from_markdown(Path(args.structure), profile, Path(args.output), lists)
+    print(f"已生成 {result.path}：{len(result.plans)} 节")
+    for warning in result.warnings:
+        print(f"警告 {warning}", file=sys.stderr)
+    if result.problems:
+        for problem in result.problems:
+            print(f"自检未通过：{problem}", file=sys.stderr)
+        return 1
+    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        return {"analyze": _analyze, "build": _build}[args.command](args)
+    except (MarkdownError, StructureError, ProfileError, BuildError, OSError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+```
+
+- [ ] **Step 4: 运行测试，确认通过**
+
+Run: `uv run pytest tests/test_cli_build.py tests/test_cli_analyze.py -q`
+Expected: `8 passed`
+
+再跑一遍全量测试，确认没有破坏前面的任务：
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 5: 提交**
+
+
+```bash
+git add src/thesis_format/cli.py tests/test_cli_build.py
+git commit -m "feat(cli): add the build command" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+
+### Task 15: 跑通示例论文，生成待检查的 docx
+
+用命令行把示例论文真的走一遍，得到交给用户检查的文件。这一步不改代码，也不提交（输出目录已被 `.gitignore` 忽略）。
+
+**Files:**
+- 无文件改动
+
+- [ ] **Step 1: 运行全量测试**
+
+Run: `uv run pytest -q`
+Expected: 全部通过，没有 `failed` 和 `error`
+
+- [ ] **Step 2: 生成示例图片，analyze，build**
+
+```bash
+uv run python examples/bigc-sample/make_images.py examples/bigc-sample/figures
+uv run thesis-format analyze examples/bigc-sample/thesis.md -o examples/bigc-sample/out/structure.json
+uv run thesis-format build examples/bigc-sample/out/structure.json --school bigc -o examples/bigc-sample/out/thesis.docx
+```
+
+预期输出（块数 67 和节数 14 只取决于示例论文，不取决于 P1）：
+
+```
+已写入 examples/bigc-sample/out/structure.json：67 个块，清单：figures, tables, symbols
+已生成 examples/bigc-sample/out/thesis.docx：14 节
+自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。
+```
+
+build 的最后一行是「自检通过」。如果打印了「警告 [math] …」，说明示例论文里有公式 P1 转不了，处理办法见 Task 13。如果打印了「自检未通过」，不要继续，先查原因。
+
+- [ ] **Step 3: 确认命令行入口可用，工作区干净**
+
+```bash
+uv run thesis-format --version
+git status --short
+```
+
+Expected: 先打印 `thesis-format 0.1.0`，`git status --short` 没有输出（`figures/` 和 `out/` 被 `.gitignore` 忽略）。
+
+- [ ] **Step 4: 把 `examples/bigc-sample/out/thesis.docx` 交给 Task 16**
+
+
+### Task 16: 人工检查点：请用户在 WPS 里核对示例论文
+
+**这个任务不写代码。** 前面的测试只能证明文件结构对、参数写对了，不能证明页面上看起来对。下面是要请用户做的事，和一份逐项清单。
+
+**Files:**
+- 要核对的文件：`examples/bigc-sample/out/thesis.docx`（Task 15 生成）
+- 参照：设计文档 §3.2、§3.3
+
+- [ ] **Step 1: 把文件交给用户，说明怎么做**
+
+请用户在 WPS 里：
+
+1. 打开 `examples/bigc-sample/out/thesis.docx`。如果弹出「更新域」的提示，选「是」。
+2. 更新全部域：Ctrl+A 全选，按 F9（或右键 → 更新域）。目录和图清单、表清单会弹出「更新页码」还是「更新整个目录」的选项，选「更新整个目录」。
+3. 回到文档开头，依次翻页，逐项核对下面的清单。
+4. 对每一项回报「对」或「不对」；不对的，截图并说明在哪一页。
+
+**不要手改文档里的格式来「修好」它。** 不对的项记下来，回到代码或配置里改，改完重新生成再看。
+
+- [ ] **Step 2: 逐项核对（§3.2 的参数）**
+
+示例论文一共 14 节。下面「预期」一栏是按配置推出来的，不是渲染出来的。
+
+| # | 项目 | 怎么看 | 预期 |
+|---|---|---|---|
+| 1 | 页面 | 页面设置对话框 | A4 纵向；上 30 mm，下 25 mm，左右 25 mm，装订线 10 mm 在左侧；页眉 16 mm，页脚 15 mm |
+| 2 | 页眉内容 | 翻到每一节第一页 | 左边「北京印刷学院硕士学位论文」，右边按节为：摘要、ABSTRACT、目录、图清单、表清单、主要符号说明、引言、方法设计、实验与分析、结论、参考文献、网络结构参数、致谢、独创性声明和学位论文授权使用声明。从摘要页到声明页每页都有 |
+| 3 | 页眉版式 | 放大看 | 五号宋体；右边文字右端对齐版心右边界（和正文右边界对齐），没有跑偏到页面中间；页眉下面有一条细线（0.5 磅），线是通栏的 |
+| 4 | 页码 | 看页脚 | 摘要页是 I，ABSTRACT 是 II，目录 III，之后罗马数字连续；第 1 章（引言）第一页是 1，之后阿拉伯数字连续一直到声明页；居中，小五号 Times New Roman |
+| 5 | 摘要、ABSTRACT | 看这两页 | 标题三号黑体（ABSTRACT 为三号 Times New Roman）居中；正文小四，行距 20 磅，首行缩进 2 字符，两端对齐；「关键词：」「KEYWORDS：」加粗，关键词用分号分隔 |
+| 6 | 目录页 | 更新域之后看 | 标题「目录」三号黑体居中，且「目录」本身不在目录里；条目依次为：摘要、ABSTRACT、图清单、表清单、主要符号说明、第1章 到第4章（含二级、三级标题）、参考文献、附录A、致谢、独创性声明；一级不缩进，二级左缩进 2 字符，三级 4 字符；页码右对齐，前导符是点线；条目小四，段前 6 磅 |
+| 7 | 目录条目的样式 | 点一个条目看样式栏 | 一级条目是「目录 1」，二级「目录 2」，三级「目录 3」 |
+| 8 | 图清单、表清单 | 更新域之后看 | 图清单有 2 条（图1-1、图3-1），表清单有 3 条（表3-1、表3-2、表A-1），带页码；**条目套用的样式是「目录 1」**（研究结论第 2 条的实测项）。如果清单是空的，Alt+F9 看域代码，把逗号换成分号再更新，记录结果 |
+| 9 | 主要符号说明 | 看这一页 | 标题三号黑体居中；一张三线表（符号、含义、单位），五号字；用罗马数字页码 |
+| 10 | 一级标题 | 看每章第一页 | 「第1章  引言」三号黑体居中，编号和标题之间两个空格；每章从新的一页开始 |
+| 11 | 二、三级标题 | 看 1.1、1.2.1 | 二级小三黑体，三级四号黑体，都左对齐，编号和标题之间两个空格 |
+| 12 | 正文 | 看任一页 | 小四宋体，行距 20 磅，首行缩进 2 字符，两端对齐；段内序号 (1)、(2)… 出现在 1.2 节 |
+| 13 | 图 | 图1-1、图3-1 | 图居中，图题在图下面，「图1-1 整体技术路线」，图号和图题之间一个空格，五号宋体居中；图和图题不分在两页；图上方、图题下方各空出约一行；图3-1 的原图比版心宽，应该被缩到版心宽度以内 |
+| 14 | 表 | 表3-1、表3-2、表A-1 | 三线表：顶线和底线 1.5 磅，表头线 0.75 磅，没有竖线、没有左右边线；表题在表上面，五号宋体居中；表上方、表下方各空出约一行；表3-2 的两行表头：「方法」「耗时/ms」纵向合并，「准确率/%」横向跨两列，表头线在第二行表头下面 |
+| 15 | 跨页重复表头 | 需要一张长表 | 示例里的表都很短，看不到。要验证的话：在 WPS 里把表3-1 复制若干行直到跨页，看第二页顶部有没有重复表头。（这一项用 `tblHeader` 实现，只能这样验证。）此外，「表1-1（续表）」本来就要用户手动加，程序不做 |
+| 16 | 公式 | 式（2-1）、（2-2）、（2-3） | 单独成行居中；编号写成全角括号「（2-1）」，右端对齐版心右边界，公式和编号之间没有点线；公式没有被截断（分式、求和完整显示）；式（2-3）里的求和上下限在符号上下还是右侧（P1 按行间公式生成上下限，进了带制表位的段落后可能被压到侧边，两种都能接受，但要记下来）。**式（2-2）是超宽公式，应该用无边框三列表格排版，公式在中间一列，编号在右列，不会被挤到下一行。** 如果它没有走表格，或者普通公式（2-1）也被误判成宽公式，把现象告诉我，调 `equation.est_char_width` |
+| 17 | 公式字体 | 点一个公式 | Cambria Math |
+| 18 | 引用角标 | 1.1 节、2.1 节等 | `[1]`、`[2,3]`、`[4-6]` 是上标，跟随正文小四；标题里没有引用 |
+| 19 | 脚注 | 2.2.1 节 | 页面底部有脚注，编号是上标，脚注文字小五宋体 |
+| 20 | 参考文献 | 参考文献一页 | 从新的一页开始；标题三号黑体居中；条目五号，行距 16 磅；`[1]`～`[9]` 的悬挂缩进 0.64 cm，`[10]`～`[12]` 为 0.74 cm；编号后面是制表符，**首行文字和续行文字左端对齐**（看换行的条目，如 `[5]`、`[6]`） |
+| 21 | 附录 | 附录A | 「附录A」和「网络结构参数」各占一行，居中，三号黑体；目录里只有「附录A」；内容五号宋体，行距 16 磅 |
+| 22 | 致谢 | 致谢页 | 标题三号黑体居中，内容同正文 |
+| 23 | 声明页 | 最后一页 | **两个声明在同一页**；标题三号黑体居中；内容小四宋体，行距 20 磅；「学位论文作者签名」「签字日期」「导师签名」对齐，签名处有足够空白。逐字对照学校模板的文字 |
+| 24 | 字体 | 看是否有「缺少字体」提示 | 宋体、黑体、Times New Roman 都能显示。本机缺字体时 WPS 会替换，那样看到的不是文件本身的问题 |
+
+- [ ] **Step 3: 逐项核对（§3.3 里和「更新域之后」相关的几条）**
+
+| # | 项目 | 怎么看 | 预期 |
+|---|---|---|---|
+| 25 | **章标题位置（§3.3 第 16 条）** | 把第 1、2、3、4 章第一页并排看，量标题距页眉线的距离 | 四章一样。这是研究结论第 1 条里没查清的：WPS 是否保留章首页的段前 24 磅。不一样的话，记下哪几章、差多少 |
+| 26 | 更新目录后分节还在 | 目录更新后翻到目录页之后 | 图清单还是从新的一页开始，页码还是罗马数字（目录域和分节符在不同段落里，应该不受影响） |
+| 27 | 目录条目的外观 | 看目录 | 条目是黑色，没有蓝色下划线（`Hyperlink` 样式被定义成「和正文一样」） |
+| 28 | 打开时的更新提示 | 重新打开文件 | 设置了 `updateFields`，WPS 可能提示、也可能不提示（设计文档 §12 已经说明不能依赖它），记下 WPS 的实际表现 |
+| 29 | 声明在目录里的显示 | 看目录最后一条 | 显示「独创性声明」，没有合并成「独创性声明和学位论文授权使用声明」。见上表第 2 条。如果你要合并，现在决定做法 |
+| 30 | 附录两行的间距 | 附录A 页 | 「附录A」和「网络结构参数」之间约 18 磅，是否可以接受 |
+| 31 | 行内公式 | 2.1、2.2、3.1 节里的 $I$、$\mu$、$s_i$、$F_1$ 等 | 固定行距 20 磅下没有被截断；行内分式没有出现在示例里，需要时自己加一个试 |
+| 32 | 英文摘要缩进 | ABSTRACT 页 | 英文摘要正文首行缩进 2 字符是否合适（规范没写英文摘要是否缩进，这里和中文摘要一致） |
+| 33 | 表后空行 | 表3-1 之后的段落（「评价指标采用…」） | 表格下方与正文之间空出约一行 |
+
+- [ ] **Step 4: 记录结果**
+
+请用户逐项回报，我把结果整理成一份清单。每个「不对」的项，要写清楚：
+
+- 项目编号和现象（截图）；
+- 用的软件和版本（WPS 版本号）；
+- 是不是更新域之后才出现。
+
+「对」的项和「不对」的项一起放进 P2 的收尾记录，「不对」的项各自开成后续任务。**这一步通过之前，不要开始 P3。**
+
+---
+
+## 设计文档覆盖对照
+
+| 设计文档 | 内容 | 对应任务 |
+|---|---|---|
+| §3.2 页面、页眉、页码 | 页边距、页眉文字与下边框、页脚 PAGE 域 | 2（参数）、4（样式）、5（分节、页眉页脚） |
+| §3.2 摘要、关键词、ABSTRACT | 字体字号、20 磅行距、关键词加粗 | 2、4、13 |
+| §3.2 目录、图表清单、符号表 | 目录域、清单域、符号表、标题进目录 | 6、7、13 |
+| §3.2 标题、正文、结论 | 三级标题样式、「第N章  标题」、正文样式 | 2、4、12、13 |
+| §3.2 图、表、公式 | 图题、三线表、公式版式、编号 | 7、8、9、12、13 |
+| §3.2 引用角标 | 上标、`[1,3-5]`、`[1]15-19` | 9、12 |
+| §3.2 参考文献、附录、致谢、声明页 | 悬挂缩进三档、附录两行、声明页片段 | 2、4、9、13 |
+| §3.3 第 1～16 条 | 逐条的口径 | 2、4、5、6、9、13；第 16 条在 Task 16 核对 |
+| §4 命令行 | `analyze`、`build` | 11、14（`check`、`format` 是 P4） |
+| §5 学校配置 | pydantic 校验、键和行号、号数、长度单位、声明页片段 | 2 |
+| §6 structure.json | 格式、sha256、角色、置信度 | 3、10、13 |
+| §6.2 Markdown | 元数据、标题、图表公式、交叉引用、脚注、符号表、图片路径 | 10、12、13 |
+| §6.3 转不了的公式 | 保留原文、标红、进警告列表 | 8、12、13 |
+| §7 样式 | 四种字体槽、清主题字体、字符缩进加 twips、`toc 1/2/3` | 4 |
+| §7 分节 | 每部分一节、`pgNumType`、起始值 | 5、13 |
+| §7 页眉 | 150 mm 制表位、清继承制表位、0.5 磅下边框、每节自己的页眉 | 4、5 |
+| §7 页脚 | PAGE 域 | 5 |
+| §7 目录 | 完整域结构、占位文字、`updateFields`、不留 `attachedTemplate` | 4、6 |
+| §7 三线表 | 清表格和单元格边框、线宽、`tblHeader` | 7 |
+| §7 图 | 单倍行距、与下段同页 | 4、9 |
+| §7 公式 | 单倍行距、两个制表位、超宽用三列表格 | 4、8 |
+| §7 章标题位置 | 兼容性选项调研 | 研究结论第 1 条；Task 16 第 25 项 |
+| §10 端到端 | python-docx 重新打开、关系引用有效 | 13（自检）、15 |
+| §6.1、§8、§9、§11 | Word 初稿、完整 check、SKILL.md、仓库边界 | P3、P4，不在 P2 |
+
+未覆盖、需要注意的地方：
+
+- §7「长章名在页眉放不下时给警告」：已做成 build 时的警告；放进检查报告是 P4。
+- §8「引用首次出现顺序必须连续」等检查：P4 的 check。P2 只检查 Markdown 里的 `[n]` 编号顺序和交叉引用是否存在。
+- 设计文档 §11 要求确认声明页原文能否公开。`declaration.yaml` 里的文字取自学校模板，**推送到 GitHub 之前要先确认**，这是路线图里 P4 结束时的检查点，这里先提醒。
