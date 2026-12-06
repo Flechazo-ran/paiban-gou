@@ -1,0 +1,61 @@
+import json
+import shutil
+
+from thesis_format.cli import main
+
+
+def test_analyze_writes_structure_json(root, tmp_path, capsys, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    code = main(["analyze", str(tmp_path / "thesis.md"), "-o", str(tmp_path / "structure.json")])
+    assert code == 0
+    data = json.loads((tmp_path / "structure.json").read_text(encoding="utf-8"))
+    assert data["source"] == "thesis.md"
+    assert data["options"] == {"lists": ["figures", "tables", "symbols"]}
+    assert data["blocks"][0] == {
+        "id": 1, "kind": "paragraph", "index": 3, "role": "abstract",
+        "text": data["blocks"][0]["text"], "confidence": 1.0, "confirmed": False,
+    }
+    assert "已写入" in capsys.readouterr().out
+
+
+def test_analyze_reports_markdown_errors_with_line(tmp_path, capsys):
+    (tmp_path / "bad.md").write_text("# 引言\n", encoding="utf-8")
+    code = main(["analyze", str(tmp_path / "bad.md"), "-o", str(tmp_path / "s.json")])
+    assert code == 1
+    assert "第 1 行" in capsys.readouterr().err
+
+
+def test_analyze_rejects_word_input_for_now(tmp_path, capsys):
+    (tmp_path / "a.docx").write_bytes(b"x")
+    assert main(["analyze", str(tmp_path / "a.docx"), "-o", str(tmp_path / "s.json")]) == 2
+    assert "Markdown" in capsys.readouterr().err
+
+
+def test_no_command_prints_help(capsys):
+    assert main([]) == 0
+    assert "analyze" in capsys.readouterr().out
+
+
+def test_version_flag_still_works(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as info:
+        main(["--version"])
+    assert info.value.code == 0
+    assert "thesis-format 0.1.0" in capsys.readouterr().out
+
+
+def test_citation_in_a_heading_is_an_error_with_the_line_and_writes_nothing(md_file, tmp_path, capsys):
+    path = md_file("# 引言\n\n## 方法[1]\n")
+    assert main(["analyze", str(path), "-o", str(tmp_path / "s.json")]) == 1
+    assert "第 10 行：各级标题里不能有引用标注" in capsys.readouterr().err
+    assert not (tmp_path / "s.json").exists()
+
+
+def test_analyze_refuses_to_overwrite_its_input(md_file, capsys):
+    path = md_file("# 引言\n\n正文。\n")
+    before = path.read_bytes()
+    assert main(["analyze", str(path), "-o", str(path)]) == 1
+    assert "覆盖原文件" in capsys.readouterr().err
+    assert path.read_bytes() == before
