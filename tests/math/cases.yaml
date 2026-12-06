@@ -576,3 +576,103 @@
     - "boolean(/m:oMath/m:r[m:rPr/m:sty/@m:val='p'][string(m:t)='R'])"
     - "/m:oMath/m:r[string(m:t)='d']/w:rPr/w:rFonts/@w:ascii='Cambria Math'"
     - "/m:oMath/m:r[string(m:t)='dx']/w:rPr/w:rFonts/@w:ascii='Cambria Math'"
+
+# ---- 第六组（复审后追加）：\text 里的 \mathrm、点号、⊔⊓、带上标的竖线 ----
+- id: text_contains_mathrm
+  note: \text 里面套 \mathrm 会变成乱码，要报不支持
+  latex: '\text{\mathrm{A}}'
+  expect: unsupported
+  node: '\mathrm'
+
+- id: text_after_mathrm_still_ok
+  note: \text 和 \mathrm 并排（不嵌套）照常转换
+  latex: '\text{ab}\mathrm{A}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:r[m:rPr/m:nor][string(m:t)='ab'])"
+    - "boolean(/m:oMath/m:r[m:rPr/m:sty/@m:val='p'][string(m:t)='A'])"
+
+- id: nary_cdots_then_plus
+  note: \cdots 是普通操作数，后面的 + 是二元加号，要在这里断开
+  latex: '\sum_i a_i \cdots + b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai⋯'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='b'"
+
+- id: nary_ldots_then_plus
+  note: \ldots 和 \cdots 行为一致：+ 在求和外面
+  latex: '\sum_i a_i \ldots + b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai…'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='b'"
+
+- id: nary_vdots_then_minus
+  note: 竖省略号、斜省略号后面的减号也是二元减号
+  latex: '\sum_i a_i \vdots - \ddots - b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai⋮'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='−'"
+
+- id: nary_stops_at_sqcup
+  note: 方并 ⊔ 和并集 ∪ 一样结束求和体
+  latex: '\sum_i A_i \sqcup B'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='Ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='⊔'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='B'"
+
+- id: nary_stops_at_sqcap
+  note: 方交 ⊓ 和交集 ∩ 一样结束求和体
+  latex: '\sum_i A_i \sqcap B'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='Ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='⊓'"
+
+- id: nary_abs_power
+  note: 绝对值带平方，上标挂在整个 |...| 上，求和体是这个上标，+ c 在外面
+  latex: '\sum_i |a_i+b_i|^2 + c'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=3"
+    - "/m:oMath/m:nary/m:e/m:sSup/m:e/m:d/m:dPr/m:begChr/@m:val='|'"
+    - "/m:oMath/m:nary/m:e/m:sSup/m:e/m:d/m:dPr/m:endChr/@m:val='|'"
+    - "string(/m:oMath/m:nary/m:e/m:sSup/m:e/m:d/m:e)='ai+bi'"
+    - "string(/m:oMath/m:nary/m:e/m:sSup/m:sup)='2'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
+
+- id: abs_power_plain
+  note: 不在求和里的 |x|^2，同样合成上标加 m:d
+  latex: '|x|^2'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=1"
+    - "/m:oMath/m:sSup/m:e/m:d/m:dPr/m:begChr/@m:val='|'"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e)='x'"
+    - "string(/m:oMath/m:sSup/m:sup)='2'"
+
+- id: norm_subscript
+  note: 范数带下标 ‖x‖_2，底数是两条双竖线的 m:d，下标 2
+  latex: '\|x\|_2 + y'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=3"
+    - "/m:oMath/m:sSub/m:e/m:d/m:dPr/m:begChr/@m:val='‖'"
+    - "/m:oMath/m:sSub/m:e/m:d/m:dPr/m:endChr/@m:val='‖'"
+    - "string(/m:oMath/m:sSub/m:e/m:d/m:e)='x'"
+    - "string(/m:oMath/m:sSub/m:sub)='2'"
+
+- id: abs_plain_pairs_stay_flat
+  note: 两个不带上标的绝对值并排，不能被错配成一个括号
+  latex: '|a| + |b|^2'
+  expect: ok
+  checks:
+    - "count(/m:oMath/*)=5"
+    - "string(/m:oMath/m:sSup/m:e/m:d/m:e)='b'"
+    - "string(/m:oMath/m:r[1])='|'"

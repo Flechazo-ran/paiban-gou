@@ -89,9 +89,25 @@ def _check_braces_and_dollars(latex: str) -> None:
         raise UnsupportedMath("{", latex, "unpaired opening brace")
 
 
+def _check_text_groups(latex: str) -> None:
+    """Refuse \\mathrm inside \\text{...}: latex2mathml turns it into garbage."""
+    for found in re.finditer(r"\\text\{", latex):
+        depth = 1
+        i = found.end()
+        while i < len(latex) and depth:
+            if latex[i] == "\\":
+                if latex.startswith("\\mathrm", i):
+                    raise UnsupportedMath("\\mathrm", latex, "\\mathrm inside \\text")
+                i += 2
+                continue
+            depth += {"{": 1, "}": -1}.get(latex[i], 0)
+            i += 1
+
+
 def _preprocess(latex: str) -> str:
     """Reject or rewrite LaTeX that latex2mathml would mishandle."""
     _check_braces_and_dollars(latex)
+    _check_text_groups(latex)
     big = _BIG_DELIMITER.search(latex)
     if big:
         raise UnsupportedMath(big.group(0), latex, "sized delimiters are not supported")
@@ -316,7 +332,7 @@ class _Converter:
     # Where the operand of a big operator ends (outside brackets). A character is
     # a break when it is one of:
     #   * ASCII + - = < > ~ , ;  (latex2mathml writes \\sim as ~)
-    #   * the binary operators U+2212 U+00B1 U+2213 and the set operators U+222A U+2229
+    #   * the binary operators U+2212 U+00B1 U+2213 and the set operators U+222A U+2229 U+2293 U+2294
     #   * an arrow (Unicode blocks Arrows, Supplemental Arrows-A and -B)
     #   * a relation: a math symbol (category Sm) in Mathematical Operators,
     #     Miscellaneous Mathematical Symbols-A or Supplemental Mathematical Operators
@@ -324,7 +340,8 @@ class _Converter:
     #     _NOT_BREAKS.
     # Everything else stays in the operand: products (· × ÷ ∘ ∗ ⊕ ⊗), logic
     # (∧ ∨), dots (⋯ …), atoms (∞ ∅), prefix operators (∇ ∂) and big operators.
-    _BREAK_CHARS = {"+", "-", "=", "<", ">", "~", ",", ";", "\u2212", "\u00b1", "\u2213", "\u222a", "\u2229"}
+    _BREAK_CHARS = {"+", "-", "=", "<", ">", "~", ",", ";", "\u2212", "\u00b1", "\u2213", "\u222a", "\u2229",
+        "\u2293", "\u2294"}  # ⊓ ⊔ behave like ∩ ∪
     _BREAK_RANGES = (
         (0x2190, 0x21FF), (0x27F0, 0x27FF), (0x2900, 0x297F),  # arrows
         (0x2200, 0x22FF), (0x27C0, 0x27EF), (0x2A66, 0x2AFF),  # relations (Sm only)
@@ -374,6 +391,7 @@ class _Converter:
             len(text) == 1
             and unicodedata.category(text) == "Sm"
             and text not in self._OPERAND_SYMBOLS
+            and not 0x22EE <= ord(text) <= 0x22F1  # ⋮ ⋯ ⋰ ⋱ are operands
             and text not in self._BARS
         )
     _FUNCTIONS = {
@@ -603,6 +621,21 @@ class _Converter:
                 return [self._delimited(_text(kids[0]), "", kids[1:])]
         return self.seq(kids)
 
+    def _matching_bar(self, nodes, i):
+        """Index of the next bar equal to nodes[i] outside nested brackets, else None."""
+        depth = 0
+        for j in range(i + 1, len(nodes)):
+            delta = self._paren_delta(nodes[j])
+            bar = nodes[j]
+            if _local(bar) in self._SCRIPTS and len(bar):
+                bar = bar[0]
+            if depth == 0 and _local(bar) == "mo" and _text(bar) == _text(nodes[i]):
+                return j
+            depth += delta
+            if depth < 0:
+                return None
+        return None
+
     def _rule_scripted_group(self, nodes, i):
         """(a+b)^2: latex2mathml puts the script on the closing bracket alone.
 
@@ -610,20 +643,30 @@ class _Converter:
         the script element around an m:d holding everything in between.
         """
         opener = nodes[i]
-        if _local(opener) != "mo" or self._paren_delta(opener) <= 0:
+        if _local(opener) != "mo":
             return None
-        depth = 0
-        for j in range(i, len(nodes)):
-            depth += self._paren_delta(nodes[j])
-            if depth == 0:
-                break
+        if _text(opener) in self._BARS and opener.get("fence") != "true":
+            j = self._matching_bar(nodes, i)
+        elif self._paren_delta(opener) > 0:
+            j = None
+            depth = 0
+            for j in range(i, len(nodes)):
+                depth += self._paren_delta(nodes[j])
+                if depth == 0:
+                    break
+            else:
+                j = None
         else:
+            return None
+        if j is None:
             return None
         closer = nodes[j]
         tag = _local(closer)
         if tag not in ("msub", "msup", "msubsup"):
             return None
         kids = self.need(closer, 3 if tag == "msubsup" else 2)
+        if _text(kids[0]) in self._BARS and _text(kids[0]) != _text(opener):
+            return None
         group = self._delimited(_text(opener), _text(kids[0]), nodes[i + 1 : j])
         base = el("e", group)
         if tag == "msub":
