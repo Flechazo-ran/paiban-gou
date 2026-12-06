@@ -61,7 +61,11 @@ def new_paragraph(style_id: str | None = None) -> etree._Element:
 
 
 def add_to_ppr(p: etree._Element, child: etree._Element) -> None:
-    """Append ``child`` to the paragraph's ``pPr`` (created when missing)."""
+    """Append ``child`` to the paragraph's ``pPr`` (created when missing).
+
+    Only for elements whose place is still valid when they come last in ``pPr``: nothing
+    is reordered. For others, insert at the schema position yourself.
+    """
     ppr = p.find(qn("w:pPr"))
     if ppr is None:
         ppr = el("pPr")

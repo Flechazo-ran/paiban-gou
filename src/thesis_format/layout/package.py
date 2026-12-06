@@ -77,5 +77,6 @@ def save_document(doc: DocumentType, path: Path) -> None:
         for name in names:
             info = zipfile.ZipInfo(name, _ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3  # Unix on every platform, so the bytes do not depend on the host
             info.external_attr = 0o600 << 16
             out.writestr(info, payload[name])

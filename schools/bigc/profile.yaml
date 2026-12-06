@@ -82,8 +82,8 @@ styles:
   table_caption: {name: 表题, size: 五号, font: body, align: center, line: single, before: 20pt, after: 0pt, keep_next: true}
   table_text: {name: 表内文字, size: 五号, font: body, align: center, line: single}
   equation: {name: 公式, size: 小四, font: body, align: left, line: single, before: 6pt, after: 6pt, tabs: [{pos: 75mm, align: center}, {pos: 150mm, align: right}]}
-  equation_cell: {name: 公式单元格, size: 小四, font: body, align: center, line: single}
-  equation_number: {name: 公式编号, size: 小四, font: body, align: right, line: single}
+  equation_cell: {name: 公式单元格, size: 小四, font: body, align: center, line: single, before: 6pt, after: 6pt}
+  equation_number: {name: 公式编号, size: 小四, font: body, align: right, line: single, before: 6pt, after: 6pt}
   reference: {name: 参考文献条目, size: 五号, font: body, align: justify, line: 16pt}
   appendix_title: {name: 附录标题, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
   # clear_tabs removes the centre/right tab stops (7.62 cm / 15.24 cm) that the
@@ -91,6 +91,7 @@ styles:
   header: {name: header, size: 五号, font: body, line: single, tabs: [{pos: 150mm, align: right}], clear_tabs: [7.62cm, 15.24cm]}
   footer: {name: footer, size: 小五, font: body, align: center, line: single, clear_tabs: [7.62cm, 15.24cm]}
   footnote_text: {name: footnote text, size: 小五, font: body, align: justify, line: single}
+  # character style: size is required by the model but not written, the text around it decides
   footnote_ref: {name: footnote reference, kind: character, size: 小四, font: body, superscript: true}
   decl_title: {name: 声明标题, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
   decl_body: {name: 声明正文, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}

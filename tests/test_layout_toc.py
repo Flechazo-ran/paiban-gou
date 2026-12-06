@@ -74,3 +74,11 @@ def test_table_list_uses_the_table_caption_style_name(profile):
     assert title.xpath("string(w:pPr/w:pStyle/@w:val)") == "Heading1"
     assert field_parts(first) == ['begin', 'instr:TOC \\h \\z \\t "表题,1"', "separate", "text:请右键更新域以生成清单"]
     assert field_parts(last) == ["end"]
+
+
+def test_tc_entry_with_a_double_quote_is_rejected():
+    from thesis_format.layout.fields import tc_field
+
+    with pytest.raises(ValueError, match="TC 条目不能含双引号"):
+        tc_field('含"引号"的标题', 1)
+    assert tc_field("普通标题", 1)

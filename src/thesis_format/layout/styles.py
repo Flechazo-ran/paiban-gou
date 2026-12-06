@@ -78,14 +78,15 @@ def _rpr(profile: Profile, spec: StyleSpec):
     if spec.bold:
         rpr.append(el("b"))
         rpr.append(el("bCs"))
-    rpr.append(el("sz", val=half_points))
-    rpr.append(el("szCs", val=half_points))
+    if spec.kind == "paragraph":  # a character style takes the size of the text it is applied to
+        rpr.append(el("sz", val=half_points))
+        rpr.append(el("szCs", val=half_points))
     if spec.superscript:
         rpr.append(el("vertAlign", val="superscript"))
     return rpr
 
 
-def _tabs(profile: Profile, spec: StyleSpec, extra=()):
+def _tabs(spec: StyleSpec, extra=()):
     entries = []
     for pos in spec.clear_tabs:
         entries.append((pos.twips(), el("tab", val="clear", pos=pos.twips())))
@@ -101,7 +102,7 @@ def _tabs(profile: Profile, spec: StyleSpec, extra=()):
     return el("tabs", *[e for _, e in sorted(entries, key=lambda item: item[0])])
 
 
-def _ppr(profile: Profile, spec: StyleSpec, *, hanging: Length | None = None, extra_tabs=(),
+def _ppr(spec: StyleSpec, *, hanging: Length | None = None, extra_tabs=(),
          border_bottom: Length | None = None, at_least: bool = False):
     ppr = el("pPr")
     if spec.keep_next:
@@ -111,7 +112,7 @@ def _ppr(profile: Profile, spec: StyleSpec, *, hanging: Length | None = None, ex
     if border_bottom is not None:
         eighths = int(round(border_bottom.pt() * 8))
         ppr.append(el("pBdr", el("bottom", val="single", sz=eighths, space=1, color="auto")))
-    tabs = _tabs(profile, spec, extra_tabs)
+    tabs = _tabs(spec, extra_tabs)
     if tabs is not None:
         ppr.append(tabs)
     if spec.line == "single":
@@ -157,7 +158,7 @@ def _style(style_id_: str, spec: StyleSpec, profile: Profile, *, default=False,
         style.append(el("next", val=next_id))
     style.append(el("qFormat"))
     if spec.kind == "paragraph":
-        style.append(ppr if ppr is not None else _ppr(profile, spec))
+        style.append(ppr if ppr is not None else _ppr(spec))
     style.append(_rpr(profile, spec))
     return style
 
@@ -222,7 +223,7 @@ def build_styles(doc: Document, profile: Profile) -> None:
         elif key == "footnote_ref":
             styles.append(_style(sid, spec, profile, based_on="DefaultParagraphFont"))
         elif key == "header":
-            ppr = _ppr(profile, spec, border_bottom=profile.header.border)
+            ppr = _ppr(spec, border_bottom=profile.header.border)
             styles.append(_style(sid, spec, profile, ppr=ppr))
         elif key.startswith("heading_"):
             styles.append(_style(sid, spec, profile, next_id=body_id))
@@ -236,7 +237,7 @@ def build_styles(doc: Document, profile: Profile) -> None:
             spec = base.model_copy(
                 update={"before": profile.table.space_after if after_table else base.before, "name": name}
             )
-            ppr = _ppr(profile, spec, at_least=math)
+            ppr = _ppr(spec, at_least=math)
             styles.append(_style(STYLE_IDS[key] + suffix, spec, profile, ppr=ppr))
 
     gap = profile.styles["equation_cell"].model_copy(
@@ -248,5 +249,5 @@ def build_styles(doc: Document, profile: Profile) -> None:
     for i, tier in enumerate(profile.references.tiers):
         spec = base.model_copy(update={"name": f"{base.name}{i + 1}"})
         # explicit tab stop at the hanging indent so the tab after "[n]" lands there
-        ppr = _ppr(profile, spec, hanging=tier.indent, extra_tabs=[TabStop(pos=tier.indent)])
+        ppr = _ppr(spec, hanging=tier.indent, extra_tabs=[TabStop(pos=tier.indent)])
         styles.append(_style(reference_style_id(i), spec, profile, ppr=ppr))

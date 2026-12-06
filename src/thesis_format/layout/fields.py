@@ -13,6 +13,9 @@ def _fld(kind: str, dirty: bool = False) -> etree._Element:
 def tc_field(entry: str, level: int) -> list[etree._Element]:
     """Hidden ``TC`` field: the entry a ``TOC ... \\f`` field collects (it has no visible result)."""
 
+    if '"' in entry:
+        raise ValueError(f"TC 条目不能含双引号：{entry!r}")
+
     def hidden(child: etree._Element) -> etree._Element:
         return el("r", el("rPr", el("vanish")), child)
 

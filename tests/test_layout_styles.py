@@ -170,3 +170,27 @@ def test_equation_gap_style_is_one_point_high(doc):
     spacing = gap.find(qn("w:pPr")).find(qn("w:spacing"))
     assert (spacing.get(qn("w:line")), spacing.get(qn("w:lineRule"))) == ("20", "exact")  # 1 pt
     assert gap.find(qn("w:rPr")).find(qn("w:sz")).get(qn("w:val")) == "2"
+
+
+def test_footnote_reference_has_no_font_size_so_it_inherits_the_context(doc):
+    rpr = style(doc, "FootnoteReference").find(qn("w:rPr"))
+    assert rpr.find(qn("w:sz")) is None and rpr.find(qn("w:szCs")) is None
+
+
+def test_equation_table_cells_have_the_same_spacing_as_an_equation_paragraph(doc):
+    def spacing(sid):
+        sp = style(doc, sid).find(qn("w:pPr")).find(qn("w:spacing"))
+        return sp.get(qn("w:before")), sp.get(qn("w:after"))
+
+    assert spacing("ThesisEquation") == ("120", "120")
+    assert spacing("ThesisEquationCell") == spacing("ThesisEquation")
+    assert spacing("ThesisEquationNumber") == spacing("ThesisEquation")
+
+
+def test_saved_zip_entries_declare_unix_as_creating_system_on_any_platform(doc, tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "win32")  # ZipInfo would otherwise record 0 (FAT)
+    save_document(doc, tmp_path / "t.docx")
+    with zipfile.ZipFile(tmp_path / "t.docx") as z:
+        assert {info.create_system for info in z.infolist()} == {3}
