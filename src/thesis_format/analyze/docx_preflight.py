@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import zipfile
 from collections import Counter
+from pathlib import Path
 
 from docx import Document
 from docx.document import Document as DocumentType
@@ -43,8 +44,28 @@ class InvalidDocxError(BuildError):
     """The file is not a readable .docx."""
 
 
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0"  # an OLE compound file: an encrypted .docx, or a .doc given the wrong extension
+
+
+def _head(source) -> bytes:
+    """The first bytes of a path or of a file object (its position is kept)."""
+    if hasattr(source, "read"):
+        position = source.tell()
+        head = source.read(4)
+        source.seek(position)
+        return head
+    with open(source, "rb") as handle:
+        return handle.read(4)
+
+
 def open_docx(source) -> Document:
-    """Open a .docx (path or file object); a broken package becomes a Chinese error, not a traceback."""
+    """Open a .docx (path or file object); a missing, an encrypted or a broken file becomes its own Chinese error."""
+    if not hasattr(source, "read"):
+        if not Path(source).is_file():
+            raise InvalidDocxError(f"文件不存在：{source}，请检查路径")
+    if _head(source) == _OLE_MAGIC:
+        raise InvalidDocxError("文件是加密的，或者是把 .doc 改了扩展名的旧版文件（OLE 复合文档），程序打不开。"
+                               "加密的请先在 Word 或 WPS 里取消密码；.doc 请用 WPS 或 Word 另存为 .docx，再重新运行")
     try:
         return Document(source)
     except (PackageNotFoundError, zipfile.BadZipFile, KeyError, etree.XMLSyntaxError, ValueError) as exc:

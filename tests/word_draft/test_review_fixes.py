@@ -404,3 +404,75 @@ def test_a_body_block_under_the_references_is_refused_and_the_message_names_the_
         build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "body"})
     message = str(error.value)
     assert "第 5 个块" in message and "reference_item" in message and "discard" in message and "body" in message
+
+
+# ----- minor ------------------------------------------------------------------------------------------------------
+
+def test_the_audit_says_in_chinese_that_a_file_is_missing_and_does_not_print_a_traceback(built_draft, tmp_path, capsys):
+    from thesis_format.build.docx_audit import main
+
+    assert main([str(tmp_path / "none.json"), str(built_draft.output)]) == 2
+    assert main([str(built_draft.structure), str(tmp_path / "none.docx")]) == 2
+    out = capsys.readouterr().out
+    assert out.count("文件不存在") == 2 and "none.json" in out and "none.docx" in out and "Traceback" not in out
+
+
+def test_opening_a_missing_encrypted_or_broken_file_gives_three_different_chinese_errors(tmp_path):
+    from thesis_format.analyze.docx_preflight import InvalidDocxError, open_docx
+
+    with pytest.raises(InvalidDocxError, match="文件不存在"):
+        open_docx(str(tmp_path / "none.docx"))
+    ole = tmp_path / "locked.docx"
+    ole.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 512)
+    with pytest.raises(InvalidDocxError) as error:
+        open_docx(str(ole))
+    assert "加密" in str(error.value) and ".doc" in str(error.value) and "WPS" in str(error.value) and "另存为 .docx" in str(error.value)
+    junk = tmp_path / "junk.docx"
+    junk.write_bytes(b"this is not a zip file")
+    with pytest.raises(InvalidDocxError) as error:
+        open_docx(str(junk))
+    assert "不是有效的 .docx" in str(error.value) and "加密" not in str(error.value) and "不存在" not in str(error.value)
+
+
+def test_a_draft_without_any_content_is_refused_with_partial_too(run_source, tmp_path):
+    from thesis_format.errors import BuildError
+
+    path = tmp_path / "empty.docx"
+    Document().save(str(path))
+    with pytest.raises(BuildError, match="初稿里没有任何正文内容"):
+        run_source(path, partial=True, edits={})
+
+
+def test_a_heading_that_is_only_a_number_is_reported(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, plain("第四章"), plain("正文。"))
+    found = [m for m in messages(result, "heading") if "只有编号" in m]
+    assert len(found) == 1 and "第 2 个块" in found[0] and "第四章" in found[0]
+
+
+def test_a_second_level_heading_with_a_chinese_numeral_and_a_pause_mark_loses_that_number(run_source, tmp_path):
+    from thesis_format.analyze import docx_patterns as pat
+
+    assert pat.strip_heading_number("一、绪论小标题", 2) == ("一、", "绪论小标题")
+    assert pat.strip_heading_number("（一）绪论", 2) == ("（一）", "绪论")
+    result = build_tiny(run_source, tmp_path, H1, plain("一、绪论小标题", style="Heading2"), plain("十二、另一节", style="Heading2"))
+    headings = [para_text(p) for p in out_paragraphs(result) if p.find(f"{W}pPr/{W}pStyle").get(W + "val") == "Heading2"]
+    assert headings == ["1.1  绪论小标题", "1.2  另一节"]
+    assert not [m for m in messages(result, "heading") if "手打编号" in m]
+
+
+def test_references_numbered_by_word_get_one_hint_that_names_them(run_source, tmp_path):
+    auto = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+    entries = [plain(f"作者{n}. 题目{n}[J]. 期刊, 2020.", extra_ppr=auto) for n in (1, 2, 3)]
+    result = build_tiny(run_source, tmp_path, H1, plain("参考文献", style="Heading1"), *entries)
+    found = [str(w) for w in result.result.warnings if w.kind == "reference" and "自动编号" in w.message]
+    assert len(found) == 1 and "第 3～5 个块" in found[0] and "[1]" in found[0] and "[3]" in found[0]
+    texts = [para_text(p) for p in out_paragraphs(result)]
+    assert "[2]\t作者2. 题目2[J]. 期刊, 2020." in texts
+    hand = build_tiny(run_source, tmp_path / "h", H1, *REFS) if (tmp_path / "h").mkdir() is None else None
+    assert not [w for w in hand.result.warnings if "自动编号" in w.message]
+
+
+def test_the_dead_helpers_are_gone():
+    from thesis_format.build import docx_package, from_docx
+
+    assert not hasattr(docx_package, "_owner_of") and not hasattr(from_docx, "_FRONT_ROLES")

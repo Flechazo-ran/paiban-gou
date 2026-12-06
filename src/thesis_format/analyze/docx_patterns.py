@@ -12,7 +12,7 @@ SUBSECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)\s*[.．]\s*(\d+)(?![.．]?\
 SECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$", re.S)
 #: numbers a heading carries although it is already known to be a heading (by its style)
 H1_LOOSE_RE = re.compile(rf"^(?:[{_CN}]+\s*[、.．]|\d+\s*[、.．]|\d+\s+)\s*")
-H2_LOOSE_RE = re.compile(rf"^[（(][{_CN}]+[)）]\s*")
+H2_LOOSE_RE = re.compile(rf"^(?:[（(][{_CN}]+[)）]|[{_CN}]+\s*[、.．])\s*")
 APPENDIX_RE = re.compile(r"^附录\s*([A-Z])\s*[:：、.．]?\s*(.*)$", re.S)
 CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$", re.S)
 #: "图1 标题", "表 1 实验统计": a caption without the hyphen; only trusted next to a figure or a table

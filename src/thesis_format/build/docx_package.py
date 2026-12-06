@@ -46,13 +46,6 @@ def drop_old_parts(doc) -> None:
     drop_relationships(doc.part, {RT.HEADER, RT.FOOTER, STYLES_WITH_EFFECTS})
 
 
-def _owner_of(rels_name: str) -> str:
-    """"word/_rels/document.xml.rels" -> "word/document.xml"; the root "_rels/.rels" -> "" (the package itself)."""
-    folder, base = posixpath.split(posixpath.dirname(rels_name))  # ("word", "_rels")
-    owner = base[: -len(".rels")] if base.endswith(".rels") else base
-    return posixpath.join(folder, owner) if owner else ""
-
-
 def _read_relationships(z: zipfile.ZipFile, names: set[str], problems: list[str]) -> dict[str, dict[str, tuple[str, str, bool]]]:
     """Every ``.rels`` file of the package (the root one and the ones of VML and other parts included)."""
     found: dict[str, dict[str, tuple[str, str, bool]]] = {}

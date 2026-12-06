@@ -84,7 +84,8 @@ def test_headings_are_numbered_again_and_the_order_follows_the_profile(built_dra
 def test_a_word_numbered_heading_loses_its_list_reference_and_a_list_item_keeps_it(built_draft):
     paragraphs = {para_text(p): p for p in output_paragraphs(built_draft.output)}
     assert paragraphs["1.2  研究内容"].find(f".//{W}numPr") is None
-    assert paragraphs["自动编号的列表项。"].find(f"{W}pPr/{W}numPr") is not None
+    numbering = paragraphs["自动编号的列表项。"].find(f"{W}pPr/{W}numPr")
+    assert (numbering.find(W + "ilvl").get(W + "val"), numbering.find(W + "numId").get(W + "val")) == ("0", "2")
     assert style_of(paragraphs["自动编号的列表项。"]) == "ThesisBody"
 
 

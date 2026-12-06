@@ -50,7 +50,6 @@ from thesis_format.structure import Structure, StructureError, load_structure, r
 _TABLE_ROLES = {"table", "symbol_table", "equation", "discard"}
 _HEADING_ROLES = ("heading_1", "heading_2", "heading_3", "conclusion", "references_heading", "acknowledgement",
                   "appendix_heading", "appendix_title")
-_FRONT_ROLES = ("abstract", "abstract_en", "keywords", "keywords_en")
 
 
 @dataclass
@@ -302,6 +301,8 @@ class _Builder:
         """Format one heading: its hand-typed number is replaced by ``label``."""
         clean_paragraph(item.element, style_id(key), self.styles)
         number, rest = blocks_.renumber_heading(item.element, level, label, self.profile.numbering.heading_separator)
+        if number and not rest:
+            self.warn("heading", item, f"标题只有编号「{number}」，没有标题文字，请在初稿里补上")
         if pat.LEFTOVER_NUMBER_RE.match(rest):
             self.warn("heading", item, f"标题「{rest}」开头还有像手打编号的字样，程序没能删掉它，请手动改")
         if number and not _same_number(number, label):
@@ -327,16 +328,23 @@ class _Builder:
 
     def references(self, unit: _Unit) -> None:
         self.simple_title(unit.lead, "references")
+        counted: list[tuple[int, int]] = []  # (block index, label)  # entries that had no [n] of their own (Word numbers them): the position gives the label
         for item in unit.items:
             if item.role != "reference_item":
                 raise BuildError(f"第 {item.index} 个块在「参考文献」下面，只能放参考文献条目（reference_item）或者丢弃（discard），现在是 {item.role}。"
                                  "排版层没有给参考文献下面的其他文字准备样式。请在 structure.json 里把它改成 reference_item（它是一条文献），"
                                  "或者改成 discard（它是说明文字，不进副本），再重新运行")
             self.reference_count += 1
+            if not pat.REFERENCE_LABEL_RE.match(para_text(item.element)):
+                counted.append((item.index, self.reference_count))
             number = blocks_.format_reference(item.element, self.profile, self.styles, self.reference_count)
             if number != self.reference_count:
                 self.warn("reference", item, f"参考文献编号是 [{number}]，按顺序应为 [{self.reference_count}]。编号保留初稿的写法，请核对正文引用")
             self.put(item.element, item)
+        if counted:
+            self.warnings.append(BuildWarning(
+                "reference", f"这些参考文献没有手写的 [n]（Word 自动编号），已按它们在列表里的位置补上 [{counted[0][1]}]～[{counted[-1][1]}]，"
+                f"共 {len(counted)} 条，请核对正文里的引用对得上", _ranges([i for i, _ in counted])))
 
     def appendix(self, unit: _Unit) -> None:
         """"附录A" in a Heading 1 paragraph; the title follows in its own paragraph.
@@ -699,6 +707,9 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
         for unit in (u for u in units if u.key == "symbols"):
             omitted |= {unit.lead.index} | {i.index for i in unit.items}
             warnings.append(BuildWarning("lists", f"初稿里有主要符号说明（第 {unit.lead.index} 个块起），但没有选择 symbols，已省略"))
+    if not kept:
+        raise BuildError("初稿里没有任何正文内容（没有识别出一个要保留的块），没有东西可排版。"
+                         "请检查初稿是不是空的，或者 structure.json 里的块是不是都被设成了 discard")
     labels = _heading_labels(profile, units)
     missing = missing_parts(profile, front, units)
     if missing and not partial:

@@ -23,8 +23,9 @@ from docx import Document
 from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_reader import BLOCK_TAGS, W, in_textbox, para_text
 from thesis_format.build.from_docx import _collect_items, _group, _split_front
+from thesis_format.errors import BuildError
 from thesis_format.profile import Profile, load_profile
-from thesis_format.structure import load_structure, resolve_source
+from thesis_format.structure import StructureError, load_structure, resolve_source
 
 #: roles whose paragraph text the build leaves as it is, and the styles they get
 TEXT_ROLES = ("body", "list_item", "abstract", "abstract_en", "keywords", "keywords_en", "figure_caption", "table_caption")
@@ -142,6 +143,9 @@ def _short(texts: list[str]) -> str:
 
 def audit(structure_path: Path, output: Path, profile: Profile, lists: list[str] | None = None) -> list[str]:
     """Differences between the text the draft should leave in the output and the text that is there (empty: the same)."""
+    for path in (structure_path, output):
+        if not path.is_file():
+            raise BuildError(f"文件不存在：{path}，请检查路径")
     expected, expected_tables = expected_in_output_order(structure_path, profile, lists)
     actual, actual_tables = actual_in_output(output)
     problems = []
@@ -174,10 +178,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lists", help="build 时用的 --lists（和 structure.json 里的不同时才需要）")
     args = parser.parse_args(argv)
     lists = [x for x in args.lists.split(",") if x] if args.lists is not None else None
-    problems = audit(Path(args.structure), Path(args.output), load_profile(args.school), lists)
+    try:
+        problems = audit(Path(args.structure), Path(args.output), load_profile(args.school), lists)
+        wanted_texts, wanted_tables = expected_in_output_order(Path(args.structure), load_profile(args.school), lists)
+    except (BuildError, StructureError) as exc:
+        print(f"没法核对：{exc}")
+        return 2
     for problem in problems:
         print(problem)
-    texts, tables = expected_in_output_order(Path(args.structure), load_profile(args.school), lists)
+    texts, tables = wanted_texts, wanted_tables
     print(COVERAGE)
     print(f"标题对账：{len(expected_headings(Path(args.structure), load_profile(args.school), lists))} 个标题（去掉手写编号和生成的编号后比较）")
     print(f"文字对账：{len(texts)} 段、{len(tables)} 张表格，{'有 ' + str(len(problems)) + ' 处差异' if problems else '一致'}")

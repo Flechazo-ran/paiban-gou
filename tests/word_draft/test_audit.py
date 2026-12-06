@@ -27,7 +27,8 @@ def test_a_changed_a_missing_and_a_swapped_paragraph_and_a_changed_cell_are_all_
     changed = edit_part(built_draft.output, tmp_path / "c.docx", "word/document.xml", lambda x: x.replace(text, text + "多"))
     assert any("实验在单张显卡上完成。多" in p for p in audit(built_draft.structure, changed, PROFILE))
     missing = edit_part(built_draft.output, tmp_path / "m.docx", "word/document.xml", lambda x: x.replace(text, ""))
-    assert len(audit(built_draft.structure, missing, PROFILE)) >= 1
+    problems = audit(built_draft.structure, missing, PROFILE)
+    assert len(problems) == 1 and "实验在单张显卡上完成。" in problems[0] and "副本第" in problems[0]
     swapped = edit_part(built_draft.output, tmp_path / "s.docx", "word/document.xml",
                         swap("网络由骨干、颈部和检测头三部分组成。", "实验在单张显卡上完成。"))
     assert audit(built_draft.structure, swapped, PROFILE)  # same paragraphs, other order: a Counter would miss this
