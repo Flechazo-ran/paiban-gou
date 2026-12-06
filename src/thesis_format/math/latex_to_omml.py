@@ -111,7 +111,7 @@ class _Converter:
         self.latex = latex
         # Rules look at a position in a sibling list and may consume several
         # siblings at once. Each returns (elements, next_index) or None.
-        self._rules = [self._rule_merge_runs]
+        self._rules = [self._rule_nary, self._rule_function, self._rule_merge_runs]
 
     def fail(self, node: str, detail: str = "") -> None:
         raise UnsupportedMath(node, self.latex, detail)
@@ -261,6 +261,197 @@ class _Converter:
                 self.container("sup", [sup]),
             )
         ]
+
+    # -- big operators, function names, accents ----------------------------
+
+    _SCRIPTS = ("msub", "msup", "msubsup", "munder", "mover", "munderover")
+    # \sum \prod \coprod \int \iint \iiint \oint \oiint \oiiint \bigcup \bigcap \bigvee \bigwedge
+    _NARY = {
+        "∑", "∏", "∐", "∫", "∬", "∭",
+        "∮", "∯", "∰", "⋃", "⋂", "⋁", "⋀",
+    }
+    _INTEGRALS = {"∫", "∬", "∭", "∮", "∯", "∰"}
+    _OPENERS = {"(", "[", "{", "⟨"}
+    _CLOSERS = {")", "]", "}", "⟩"}
+    # An operand ends at these (outside brackets): + - = <= >= < > ~= +- -> , ;
+    _BREAKS = {
+        "+", "-", "−", "=", "≠", "≤", "≥", "<", ">", "≈",
+        "≡", "±", "∓", "→", "⇒", "⇔", "∈", ",", ";",
+    }
+    _FUNCTIONS = {
+        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+        "sinh", "cosh", "tanh", "coth", "exp", "ln", "log", "lg", "det", "dim",
+        "ker", "deg", "gcd", "arg", "Pr", "hom",
+    }
+    # Functions whose subscript sits under the name (m:limLow).
+    _LIMIT_FUNCTIONS = {"lim", "limsup", "liminf", "max", "min", "sup", "inf"}
+    # Accent characters from latex2mathml, and the combining characters Word uses
+    # in `m:chr` (UnicodeMath, Unicode TR25).
+    _ACCENTS = {
+        "^": "\u0302", "ˇ": "\u030c", "˘": "\u0306", "´": "\u0301",
+        "`": "\u0300", "~": "\u0303", "¯": "\u0305", "˙": "\u0307",
+        "¨": "\u0308", "→": "\u20d7",
+    }
+    # latex2mathml uses U+2015 as the bar of both \overline and \underline.
+    _BAR = "\u2015"
+
+    def _paren_delta(self, node):
+        """+1 for an opening bracket, -1 for a closing one, else 0."""
+        if _local(node) in self._SCRIPTS and len(node):
+            node = node[0]  # a closing bracket that carries a script: (x)^2
+        if _local(node) == "mo" and node.get("fence") != "true":
+            if _text(node) in self._OPENERS:
+                return 1
+            if _text(node) in self._CLOSERS:
+                return -1
+        return 0
+
+    def _is_unary_sign(self, nodes, j, start):
+        """A + or - at the start of an operand, or right after an operator."""
+        if _local(nodes[j]) != "mo" or _text(nodes[j]) not in {"+", "-", "\u2212"}:
+            return False
+        if j == start:
+            return True
+        before = nodes[j - 1]
+        return _local(before) == "mo" and self._paren_delta(before) >= 0
+
+    def _body_end(self, nodes, start):
+        """Index after the operand of a big operator."""
+        depth = 0
+        j = start
+        while j < len(nodes):
+            delta = self._paren_delta(nodes[j])
+            is_break = _local(nodes[j]) == "mo" and _text(nodes[j]) in self._BREAKS
+            if is_break and self._is_unary_sign(nodes, j, start):
+                is_break = False
+            if depth == 0 and (delta < 0 or is_break):
+                break
+            depth += delta
+            j += 1
+        return j
+
+    def _nary_parts(self, node):
+        """Return (char, script_tag, sub, sup) if node is a big operator, else None."""
+        tag = _local(node)
+        if tag == "mo" and _text(node) in self._NARY:
+            return _text(node), None, None, None
+        if tag in self._SCRIPTS and len(node):
+            base = node[0]
+            if _local(base) == "mo" and _text(base) in self._NARY:
+                kids = self.need(node, 3 if tag in ("msubsup", "munderover") else 2)
+                if tag in ("msub", "munder"):
+                    return _text(base), tag, kids[1], None
+                if tag in ("msup", "mover"):
+                    return _text(base), tag, None, kids[1]
+                return _text(base), tag, kids[1], kids[2]
+        return None
+
+    def _rule_nary(self, nodes, i):
+        parts = self._nary_parts(nodes[i])
+        if parts is None:
+            return None
+        char, tag, sub, sup = parts
+        end = self._body_end(nodes, i + 1)
+        stacked = tag in ("munder", "mover", "munderover") or (
+            tag is None and char not in self._INTEGRALS
+        )
+        props = [el("chr", val=char), el("limLoc", val="undOvr" if stacked else "subSup")]
+        if sub is None:
+            props.append(el("subHide", val=1))
+        if sup is None:
+            props.append(el("supHide", val=1))
+        nary = el(
+            "nary",
+            el("naryPr", *props),
+            self.container("sub", [] if sub is None else [sub]),
+            self.container("sup", [] if sup is None else [sup]),
+            self.container("e", nodes[i + 1 : end]),
+        )
+        return [nary], end
+
+    def _func_base(self, node):
+        """Return (base_node, name) if node is a function name, possibly with scripts."""
+        base = node[0] if _local(node) in self._SCRIPTS and len(node) else node
+        text = _text(base)
+        if _local(base) == "mi" and text in self._FUNCTIONS:
+            return base, text
+        if _local(base) == "mo" and len(text) > 1 and text.isalpha():
+            return base, text  # \lim \max \min \det \operatorname{...}
+        return None
+
+    def _func_name(self, node, base, name):
+        """Elements for the function name itself, scripts included."""
+        name_run = run(name, "p")
+        if node is base:
+            return [name_run]
+        tag = _local(node)
+        if tag in ("munderover", "mover"):  # \max\limits_a^b, \lim\limits^a
+            self.fail(f"{tag}({name})", "limits above a function name are not supported")
+        kids = self.need(node, 3 if tag == "msubsup" else 2)
+        if tag in ("msub", "munder") and name in self._LIMIT_FUNCTIONS:
+            return [el("limLow", el("e", name_run), self.container("lim", [kids[1]]))]
+        if tag == "msub":
+            return [el("sSub", el("e", name_run), self.container("sub", [kids[1]]))]
+        if tag == "msup":
+            return [el("sSup", el("e", name_run), self.container("sup", [kids[1]]))]
+        if tag == "msubsup":
+            return [
+                el(
+                    "sSubSup",
+                    el("e", name_run),
+                    self.container("sub", [kids[1]]),
+                    self.container("sup", [kids[2]]),
+                )
+            ]
+        self.fail(f"{tag}({name})", "limits below this function name are not supported")
+
+    def _func_arg(self, nodes, start):
+        """The argument of a function: one atom, or a whole bracketed group."""
+        if start >= len(nodes):
+            return [], start
+        first = nodes[start]
+        if _local(first) == "mspace" or self._func_base(first) is not None:
+            return [], start
+        if _local(first) == "mo":
+            if self._paren_delta(first) <= 0:
+                return [], start  # an operator follows: the function has no argument
+            depth = 0
+            for j in range(start, len(nodes)):
+                depth += self._paren_delta(nodes[j])
+                if depth == 0:
+                    return nodes[start : j + 1], j + 1
+            return nodes[start:], len(nodes)
+        return [first], start + 1
+
+    def _rule_function(self, nodes, i):
+        found = self._func_base(nodes[i])
+        if found is None:
+            return None
+        name = self._func_name(nodes[i], *found)
+        arg, end = self._func_arg(nodes, i + 1)
+        if not arg:
+            return name, i + 1  # no argument (e.g. y_{\max}): keep the name as text
+        func = el("func", el("fName", *name), self.container("e", arg))
+        return [func], end
+
+    def _bar(self, position, base):
+        return el("bar", el("barPr", el("pos", val=position)), self.container("e", [base]))
+
+    def _t_mover(self, node):
+        base, mark = self.need(node, 2)
+        char = _text(mark) if _local(mark) == "mo" else ""
+        if char in self._ACCENTS:
+            chr_el = el("chr", val=self._ACCENTS[char])
+            return [el("acc", el("accPr", chr_el), self.container("e", [base]))]
+        if char == self._BAR:
+            return [self._bar("top", base)]
+        self.fail(f"mover({char})", "only accents and \\overline are supported")
+
+    def _t_munder(self, node):
+        base, mark = self.need(node, 2)
+        if _local(mark) == "mo" and _text(mark) == self._BAR:
+            return [self._bar("bot", base)]
+        self.fail("munder", "only \\underline is supported")
 
 
 def latex_to_omml(latex: str, display: bool = True) -> etree._Element:

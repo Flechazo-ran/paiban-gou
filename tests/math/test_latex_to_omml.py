@@ -58,3 +58,15 @@ def test_math_runs_use_cambria_math_and_text_runs_follow_body_font():
     assert fonts == ["Cambria Math"]
     assert root.xpath("/m:oMath/m:r[m:rPr/m:nor]", namespaces=NS)
     assert not root.xpath("/m:oMath/m:r[m:rPr/m:nor]/w:rPr", namespaces=NS)
+
+
+def test_inline_style_puts_limits_at_the_side():
+    root = latex_to_omml(r"\sum_{i=1}^{n} x_i", display=False)
+    limits = root.xpath("/m:oMath/m:nary/m:naryPr/m:limLoc/@m:val", namespaces=NS)
+    assert limits == ["subSup"]
+
+
+def test_inline_style_keeps_limit_function_below_the_name():
+    root = latex_to_omml(r"\lim_{x\to 0} f", display=False)
+    check = "boolean(/m:oMath/m:func/m:fName/m:limLow[string(m:e)='lim' and string(m:lim)='x→0'])"
+    assert root.xpath(check, namespaces=NS)

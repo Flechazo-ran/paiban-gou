@@ -96,3 +96,156 @@
   latex: '\binom{n}{k}'
   expect: unsupported
   node: mfrac
+
+# ---- 第二组：求和与积分（n-ary）、函数名、重音符号 ----
+- id: sum_squares
+  note: 求和，上下限在符号正上方、正下方
+  latex: '\sum_{i=1}^{n} x_i^2'
+  expect: ok
+  checks:
+    - "/m:oMath/m:nary/m:naryPr/m:chr/@m:val='∑'"
+    - "/m:oMath/m:nary/m:naryPr/m:limLoc/@m:val='undOvr'"
+    - "string(/m:oMath/m:nary/m:sub)='i=1'"
+    - "string(/m:oMath/m:nary/m:sup)='n'"
+    - "boolean(/m:oMath/m:nary/m:e/m:sSubSup)"
+
+- id: sum_unary_minus
+  note: 求和后面的负号是操作数的一部分，负号和 x_i 都在求和里面
+  latex: '\sum_{i=1}^{n} -x_i'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='−xi'"
+    - "string(/m:oMath/m:nary/m:e/m:r[1])='−'"
+    - "boolean(/m:oMath/m:nary/m:e/m:sSub[string(m:e)='x' and string(m:sub)='i'])"
+    - "count(/m:oMath/m:r)=0"
+
+- id: sum_binary_minus
+  note: x_i 后面的减号是二元运算，减号和 y 在求和外面
+  latex: '\sum_{i=1}^{n} x_i-y'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='xi'"
+    - "count(/m:oMath/m:nary/m:e/m:r)=0"
+    - "count(/m:oMath/m:r)=2"
+    - "string(/m:oMath/m:r[1])='−'"
+    - "string(/m:oMath/m:r[2])='y'"
+
+- id: integral_rms
+  note: 积分上下限在符号右侧，dt 的 d 用正体
+  latex: 'I = \sqrt{\frac{1}{T}\int_0^T i^2(t)\,\mathrm{d}t}'
+  expect: ok
+  checks:
+    - "/m:oMath/m:rad/m:e/m:nary/m:naryPr/m:chr/@m:val='∫'"
+    - "/m:oMath/m:rad/m:e/m:nary/m:naryPr/m:limLoc/@m:val='subSup'"
+    - "string(/m:oMath/m:rad/m:e/m:nary/m:sub)='0'"
+    - "string(/m:oMath/m:rad/m:e/m:nary/m:sup)='T'"
+    - "contains(string(/m:oMath/m:rad/m:e/m:nary/m:e),'i2(t)')"
+    - "boolean(/m:oMath/m:rad/m:e/m:nary/m:e/m:r[m:rPr/m:nor][string(m:t)='d'])"
+
+- id: integral_fourier
+  note: 无穷限积分，下限是负无穷
+  latex: 'F(\omega)=\int_{-\infty}^{\infty} f(t)e^{-j\omega t}\,\mathrm{d}t'
+  expect: ok
+  checks:
+    - "/m:oMath/m:nary/m:naryPr/m:chr/@m:val='∫'"
+    - "string(/m:oMath/m:nary/m:sub)='−∞'"
+    - "string(/m:oMath/m:nary/m:sup)='∞'"
+    - "boolean(/m:oMath/m:nary/m:e/m:sSup)"
+    - "boolean(/m:oMath/m:r[string(m:t)='='])"
+
+- id: product_gain
+  note: 连乘
+  latex: '\prod_{k=1}^{N} G_k(s)'
+  expect: ok
+  checks:
+    - "/m:oMath/m:nary/m:naryPr/m:chr/@m:val='∏'"
+    - "string(/m:oMath/m:nary/m:sub)='k=1'"
+    - "string(/m:oMath/m:nary/m:sup)='N'"
+    - "string(/m:oMath/m:nary/m:e)='Gk(s)'"
+
+- id: limit_sinc
+  note: 极限，x→0 在 lim 正下方；分子里的 sin 是函数名
+  latex: '\lim_{x\to 0}\frac{\sin x}{x}=1'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:func/m:fName/m:limLow[string(m:e)='lim'][string(m:lim)='x→0'])"
+    - "boolean(/m:oMath/m:func/m:e/m:f/m:num/m:func/m:fName[string(.)='sin'])"
+    - "string(/m:oMath/m:func/m:e/m:f/m:num/m:func/m:e)='x'"
+    - "string(/m:oMath/m:r[1])='='"
+
+- id: function_trig
+  note: sin、cos 是正体函数名，参数 θ 是斜体
+  latex: '\sin\theta+\cos\theta'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:func)=2"
+    - "string(/m:oMath/m:func[1]/m:fName)='sin'"
+    - "string(/m:oMath/m:func[2]/m:fName)='cos'"
+    - "string(/m:oMath/m:func[1]/m:e)='θ'"
+    - "string(/m:oMath/m:func[2]/m:e)='θ'"
+    - "boolean(/m:oMath/m:func[1]/m:fName/m:r/m:rPr/m:sty[@m:val='p'])"
+
+- id: function_power
+  note: 函数名带指数，指数在 sin 上，不在 θ 上
+  latex: '\sin^2\theta+\cos^2\theta=1'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:func)=2"
+    - "boolean(/m:oMath/m:func[1]/m:fName/m:sSup[string(m:e)='sin' and string(m:sup)='2'])"
+    - "string(/m:oMath/m:func[1]/m:e)='θ'"
+    - "string(/m:oMath/m:r[last()])='1'"
+
+- id: function_max_subscript
+  note: 下标里的 max 是正体文字，后面的 max 带下方条件
+  latex: 'y_{\max}=\max_{t} y(t)'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:sSub/m:sub/m:r[m:rPr/m:sty/@m:val='p'][string(m:t)='max'])"
+    - "not(/m:oMath/m:sSub/m:sub/m:func)"
+    - "boolean(/m:oMath/m:func/m:fName/m:limLow[string(m:e)='max' and string(m:lim)='t'])"
+    - "string(/m:oMath/m:func/m:e)='y'"
+
+- id: accent_hat
+  note: 估计值符号 θ 带帽子
+  latex: '\hat{\theta}'
+  expect: ok
+  checks:
+    - "/m:oMath/m:acc/m:accPr/m:chr/@m:val='\u0302'"
+    - "string(/m:oMath/m:acc/m:e)='θ'"
+
+- id: accent_dots
+  note: 动力学方程，一个点、两个点分别是一阶、二阶导数
+  latex: 'M\ddot{q}+C\dot{q}+Kq=F'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:acc[m:accPr/m:chr/@m:val='\u0308'][string(m:e)='q'])"
+    - "boolean(/m:oMath/m:acc[m:accPr/m:chr/@m:val='\u0307'][string(m:e)='q'])"
+    - "count(/m:oMath/m:acc)=2"
+
+- id: accent_vector
+  note: 向量箭头
+  latex: '\vec{F}=m\vec{a}'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:acc[m:accPr/m:chr/@m:val='\u20D7'])=2"
+    - "boolean(/m:oMath/m:acc[string(m:e)='F'])"
+
+- id: overline_underline
+  note: 上划线和下划线是 m:bar，不是重音符号
+  latex: '\overline{AB}+\underline{x}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:bar[m:barPr/m:pos/@m:val='top'][string(m:e)='AB'])"
+    - "boolean(/m:oMath/m:bar[m:barPr/m:pos/@m:val='bot'][string(m:e)='x'])"
+
+- id: unsupported_function_limits_above
+  note: \limits 写法的 max 上下都有限，转不了，要报不支持，并且报错信息要看得懂
+  latex: '\max\limits_{a}^{b} f(x)'
+  expect: unsupported
+  node: munderover(max)
+
+- id: unsupported_overbrace
+  note: 上大括号转不了，要报不支持
+  latex: '\overbrace{a+b}^{c}'
+  expect: unsupported
+  node: mover
