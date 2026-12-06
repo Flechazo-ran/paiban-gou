@@ -95,7 +95,7 @@ def test_error_names_key_and_line(tmp_path):
 
 
 def test_error_on_bad_font_size(tmp_path):
-    path = _write_variant(tmp_path, "size: 三号, font: heading, align: center, autospace: false, line: single, before: 24pt, after: 18pt, outline_level: 1", "size: 三号字, font: heading, align: center, autospace: false, line: single, before: 24pt, after: 18pt, outline_level: 1")
+    path = _write_variant(tmp_path, "size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1", "size: 三号字, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1")
     with pytest.raises(ProfileError) as info:
         load_profile(path)
     assert info.value.issues[0].key == "styles.heading_1.size"

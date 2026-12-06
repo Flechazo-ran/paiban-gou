@@ -486,7 +486,8 @@ def test_bold_italic_headings_and_captions_come_out_plain_and_body_bold_goes_too
               para([rpr_run(both, "表5-2 示例表")], messy=False),
               _small_table(["a", "b"], ["1", "2"])]
     result = build_tiny(run_source, tmp_path, *blocks, edits={})
-    for needle in ("讨论", "加粗", "下划线", "示例表"):
+    assert out_run_props(result, "讨论") == [["rFonts"]]  # the heading keeps nothing of the bold but the hint of its number
+    for needle in ("加粗", "下划线", "示例表"):
         assert all(not props for props in out_run_props(result, needle)), needle
 
 

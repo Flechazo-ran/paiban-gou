@@ -49,6 +49,32 @@ def text_run(text: str, *, bold=False, italic=False, superscript=False,
     return run
 
 
+def set_east_asia_hint(p: etree._Element) -> None:
+    """Give every run of the paragraph ``<w:rFonts w:hint="eastAsia"/>``, as the template does for its headings.
+
+    The hint only decides which font the characters shared by both scripts (the spaces after a heading number)
+    use: they take the Chinese font and width. Digits and letters still take the Latin font, so the run gets no
+    other font attribute. A run that already has ``rFonts`` (a symbol font) keeps it as it is. ``rFonts`` is
+    written right after ``rStyle``, where the schema puts it. Runs in text boxes are left alone.
+    """
+    hint = qn("w:hint")
+    for run in p.iter(qn("w:r")):
+        if any(a.tag == qn("w:txbxContent") for a in run.iterancestors()):
+            continue
+        rpr = run.find(qn("w:rPr"))
+        if rpr is None:
+            rpr = el("rPr")
+            run.insert(0, rpr)
+        if rpr.find(qn("w:rFonts")) is not None:
+            continue
+        fonts = el("rFonts", hint="eastAsia")
+        style = rpr.find(qn("w:rStyle"))
+        if style is None:
+            rpr.insert(0, fonts)
+        else:
+            style.addnext(fonts)
+
+
 def tab_run() -> etree._Element:
     return el("r", el("tab"))
 

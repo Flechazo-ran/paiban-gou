@@ -26,7 +26,7 @@ from thesis_format.layout.settings import apply_settings
 from thesis_format.layout.styles import build_styles, style_id, text_style_id
 from thesis_format.layout.tables import TableCell, add_three_line_table
 from thesis_format.layout.toc import add_list, add_toc
-from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, text_run
+from thesis_format.layout.xmlutil import append_to_body, el, new_paragraph, set_east_asia_hint, text_run
 from thesis_format.profile import Profile
 from thesis_format.report import BuildWarning
 from thesis_format.structure import load_structure, resolve_source
@@ -109,10 +109,13 @@ class _Builder:
         render_inline(p, tokens, self.ctx, line, citations=citations)
         return list(p)
 
-    def _paragraph(self, style: str, nodes: list[etree._Element]) -> None:
+    def _paragraph(self, style: str, nodes: list[etree._Element], *, hint: bool = False) -> None:
+        """``hint``: a numbered title, whose runs all get ``w:hint="eastAsia"`` like the template's."""
         p = new_paragraph(style)
         for node in nodes:
             p.append(node)
+        if hint:
+            set_east_asia_hint(p)
         append_to_body(self.doc, p)
 
     def _text_paragraph(self, key: str, nodes: list[etree._Element], *, after_table: bool = False) -> None:
@@ -120,8 +123,8 @@ class _Builder:
         math = any(n.tag == qn("m:oMath") for n in nodes)
         self._paragraph(text_style_id(key, after_table=after_table, math=math), nodes)
 
-    def _title(self, text: str, key: str = "heading_1") -> None:
-        self._paragraph(style_id(key), [text_run(text)])
+    def _title(self, text: str, key: str = "heading_1", *, hint: bool = False) -> None:
+        self._paragraph(style_id(key), [text_run(text)], hint=hint)
 
     def _caption(self, key: str, label: str, tokens, line: int) -> None:
         """Label, separator and the caption's inline content (italics, formulas, citation marks)."""
@@ -150,7 +153,7 @@ class _Builder:
             nodes = [text_run(f"{label}{sep}{self.profile.parts['conclusion'].title}")]
         else:
             nodes = [text_run(f"{label}{sep}")] + self._scratch(b.tokens, b.index, citations=False)
-        self._paragraph(style_id(key), nodes)
+        self._paragraph(style_id(key), nodes, hint=True)
 
     def chapter(self, unit: _Unit) -> None:
         self.heading(unit.lead)
@@ -166,7 +169,7 @@ class _Builder:
 
     def appendix(self, unit: _Unit) -> None:
         _, title = split_appendix(plain_text(unit.lead.tokens))
-        self._title(self.numbered.labels[unit.lead.index])
+        self._title(self.numbered.labels[unit.lead.index], hint=True)
         if title:
             self._title(title, "appendix_title")
         self.blocks(unit.blocks, appendix=True)

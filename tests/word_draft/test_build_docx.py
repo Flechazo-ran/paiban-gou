@@ -288,13 +288,16 @@ def test_no_direct_formatting_is_left_on_paragraphs_and_runs(built_draft):
     for ppr in document.iter(W + "pPr"):
         if style_of(ppr.getparent()) != "DeclarationLine":  # the declaration page is written from the profile, with its own tab stops
             assert {c.tag.split("}")[1] for c in ppr} <= {"pStyle", "numPr", "sectPr"}
-    allowed = {"rStyle", "i", "iCs", "vanish", "vertAlign"}
+    allowed = {"rStyle", "i", "iCs", "vanish", "vertAlign", "rFonts"}  # rFonts: only the hint of a numbered heading, see below
     for rpr in document.iter(W + "rPr"):
         if rpr.getparent().tag == W + "r":
             # the bold of the keywords label is written by the program, from the template
             extra = {"b", "bCs"} if style_of(rpr.getparent().getparent()) in ("ThesisKeywords", "ThesisKeywordsEn") else set()
             assert {c.tag.split("}")[1] for c in rpr} <= allowed | extra
-    for tag in ("rFonts", "color", "sz", "szCs"):
+    for fonts in document.iter(W + "rFonts"):  # the hint of a heading number is the one font property the program writes
+        assert {k.split("}")[1]: v for k, v in fonts.attrib.items()} == {"hint": "eastAsia"}
+        assert style_of(fonts.getparent().getparent().getparent()) in ("Heading1", "Heading2", "Heading3")
+    for tag in ("color", "sz", "szCs"):
         assert not list(document.iter(W + tag)), tag
 
 
@@ -679,19 +682,8 @@ def test_a_heading_with_a_digit_in_its_words_is_numbered_but_a_sentence_with_a_n
     assert run.result.problems == []
 
 
-def test_headings_toc_and_header_styles_of_the_word_draft_output_switch_off_auto_spacing(built_draft):
+def test_headings_toc_and_header_of_the_word_draft_output_keep_the_automatic_spacing(built_draft):
     out = built_draft.output
-    styles = xml_of(out, "word/styles.xml")
-    document = xml_of(out, "word/document.xml")
-    ns = {"w": W[1:-1]}
-
-    def switches(sid):
-        ppr = styles.xpath(f'w:style[@w:styleId="{sid}"]/w:pPr', namespaces=ns)[0]
-        return [(ppr.find(W + n) is not None and ppr.find(W + n).get(W + "val")) for n in ("autoSpaceDE", "autoSpaceDN")]
-
-    headings = [p for p in document.iterfind(f".//{W}p") if style_of(p) in ("Heading1", "Heading2", "Heading3")]
-    assert headings
-    for sid in {style_of(p) for p in headings} | {"TOC1", "TOCHeading", "Header"}:
-        assert switches(sid) == ["0", "0"], sid
-    for sid in ("ThesisBody", "TableText", "FigureCaption", "TableCaption", "FootnoteText"):
-        assert switches(sid) == [False, False], sid
+    for part in ("word/styles.xml", "word/document.xml"):
+        root = xml_of(out, part)
+        assert not list(root.iter(W + "autoSpaceDE")) and not list(root.iter(W + "autoSpaceDN")), part

@@ -44,7 +44,7 @@ from thesis_format.layout.sections import SectionPlan, close_section
 from thesis_format.layout.settings import apply_settings
 from thesis_format.layout.styles import EQUATION_GAP_ID, style_id, text_style_id
 from thesis_format.layout.toc import add_list, add_toc
-from thesis_format.layout.xmlutil import append_to_body, new_paragraph, text_run
+from thesis_format.layout.xmlutil import append_to_body, new_paragraph, set_east_asia_hint, text_run
 from thesis_format.profile import Profile
 from thesis_format.report import BuildWarning
 from thesis_format.structure import Structure, StructureError, load_structure, resolve_source
@@ -310,6 +310,7 @@ class _Builder:
             self.warn("heading", item, f"标题「{rest}」开头还有像手打编号的字样，程序没能删掉它，请手动改")
         if number and not _same_number(number, label):
             self.warn("heading", item, f"初稿写的编号是「{number}」，按顺序重新编号成「{label}」")
+        set_east_asia_hint(item.element)
         self.put(item.element, item)
 
     def chapter(self, unit: _Unit) -> None:
@@ -318,6 +319,7 @@ class _Builder:
             clean_paragraph(lead.element, style_id("heading_1"), self.styles)
             blocks_.retitle(lead.element, f"{self.labels[lead.index]}{self.profile.numbering.heading_separator}"
                             f"{self.profile.parts['conclusion'].title}")
+            set_east_asia_hint(lead.element)
             self.put(lead.element, lead)
         else:
             self.heading(lead, "heading_1", 1, self.labels[lead.index])
@@ -360,6 +362,7 @@ class _Builder:
         if rest:
             label = new_paragraph(style_id("heading_1"))
             label.append(text_run(label_text))
+            set_east_asia_hint(label)
             self.put(label, lead)
             clean_paragraph(lead.element, style_id("appendix_title"), self.styles)
             self.flush(lead)
@@ -368,6 +371,7 @@ class _Builder:
         else:
             clean_paragraph(lead.element, style_id("heading_1"), self.styles)
             blocks_.retitle(lead.element, label_text)
+            set_east_asia_hint(lead.element)
             self.put(lead.element, lead)
         self.blocks(unit.items, appendix=True)
 
