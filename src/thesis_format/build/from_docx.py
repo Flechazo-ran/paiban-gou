@@ -248,9 +248,16 @@ class _Builder:
         where = f"第 {item.index} 个块" if item else ""
         self.warnings.append(BuildWarning(kind, message, where))
 
+    def flush(self, item: Item) -> None:
+        """Warn about what the cleaning of ``item`` kept or dropped (each message once per block)."""
+        for message in dict.fromkeys(m for _, m in self.styles.events):
+            self.warn("format", item, message)
+        self.styles.events.clear()
+
     def put(self, element: etree._Element, item: Item | None = None) -> None:
         """Add ``element`` to the body; for an ``item``, its markers go first and the item is counted."""
         if item is not None:
+            self.flush(item)
             for marker in item.markers:
                 append_to_body(self.doc, marker)
             self.emitted[item.index] += 1
@@ -294,7 +301,9 @@ class _Builder:
     def heading(self, item: Item, key: str, level: int, label: str) -> None:
         """Format one heading: its hand-typed number is replaced by ``label``."""
         clean_paragraph(item.element, style_id(key), self.styles)
-        number, _ = blocks_.renumber_heading(item.element, level, label, self.profile.numbering.heading_separator)
+        number, rest = blocks_.renumber_heading(item.element, level, label, self.profile.numbering.heading_separator)
+        if pat.LEFTOVER_NUMBER_RE.match(rest):
+            self.warn("heading", item, f"标题「{rest}」开头还有像手打编号的字样，程序没能删掉它，请手动改")
         if number and not _same_number(number, label):
             self.warn("heading", item, f"初稿写的编号是「{number}」，按顺序重新编号成「{label}」。"
                       "图、表、公式的编号和正文里的引用不会跟着改，请核对是否对得上")
@@ -341,6 +350,7 @@ class _Builder:
             label.append(text_run(label_text))
             self.put(label, lead)
             clean_paragraph(lead.element, style_id("appendix_title"), self.styles)
+            self.flush(lead)
             blocks_.split_appendix_title(lead.element)
             self.put(lead.element)
         else:
@@ -641,6 +651,8 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     styles = replace_styles(doc, profile)
     fix_numbering(doc, styles)
     _clean_notes(doc, styles)
+    warnings += [BuildWarning("format", message, "脚注或尾注") for message in dict.fromkeys(m for _, m in styles.events)]
+    styles.events.clear()
     _drop_section_references(doc)
     drop_old_parts(doc)
 

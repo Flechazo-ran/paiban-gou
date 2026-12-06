@@ -7,14 +7,14 @@ from typing import Optional
 _CN = "零〇一二三四五六七八九十百"
 _CN_VALUE = {c: n for n, c in enumerate("零一二三四五六七八九")} | {"〇": 0}
 
-CHAPTER_RE = re.compile(rf"^第\s*([0-9]+|[{_CN}]+)\s*章\s*(.*)$")
-SUBSECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$")
-SECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$")
+CHAPTER_RE = re.compile(rf"^第\s*([0-9]+|[{_CN}]+)\s*章\s*(.*)$", re.S)
+SUBSECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$", re.S)
+SECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$", re.S)
 #: numbers a heading carries although it is already known to be a heading (by its style)
 H1_LOOSE_RE = re.compile(rf"^(?:[{_CN}]+\s*[、.．]|\d+\s*[、.．]|\d+\s+)\s*")
 H2_LOOSE_RE = re.compile(rf"^[（(][{_CN}]+[)）]\s*")
-APPENDIX_RE = re.compile(r"^附录\s*([A-Z])\s*[:：、.．]?\s*(.*)$")
-CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$")
+APPENDIX_RE = re.compile(r"^附录\s*([A-Z])\s*[:：、.．]?\s*(.*)$", re.S)
+CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$", re.S)
 REFERENCE_LABEL_RE = re.compile(r"^\s*\[\s*(\d+)\s*\]\s*")
 KEYWORDS_RE = re.compile(r"^关键[词字]\s*[:：]?")
 KEYWORDS_EN_RE = re.compile(r"^key\s*words?\s*[:：]?", re.IGNORECASE)
@@ -33,6 +33,10 @@ REFERENCE_TITLES = {"参考文献"}
 ACKNOWLEDGEMENT_TITLES = {"致谢"}
 DECLARATION_TITLES = {"独创性声明", "学位论文授权使用声明", "学位论文版权使用授权书", "版权使用授权书"}
 SENTENCE_END = "。！？；;.!?，,：:"
+
+
+#: what is left of a heading's text when a hand-typed number was not taken off: "1.2.3.4 …", "第三章 …", "三、…", "2 …"
+LEFTOVER_NUMBER_RE = re.compile(rf"^\s*(?:第\s*(?:\d+|[{_CN}]+)\s*[章节]|(?:\d+|[{_CN}]+)\s*[、.．]|\d+(?:\s*[.．]\s*\d+)+|\d+\s)")
 
 
 def parse_number(text: str) -> Optional[int]:

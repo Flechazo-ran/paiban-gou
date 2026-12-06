@@ -32,6 +32,14 @@ _SEMANTIC_RUN_STYLES: dict[str, Optional[str]] = {
 _NOTE_MARKS = (W + "footnoteReference", W + "endnoteReference", W + "footnoteRef", W + "endnoteRef")
 _THEME_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
 _FALSE = ("0", "false", "off")
+_FONT_ATTRS = ("ascii", "hAnsi", "eastAsia", "cs", "hint")
+STRIKE_NOTICE = "文字有删除线，已保留（删除线带语义，属于内容），请核对是不是要表达「删除」的意思"
+HIGHLIGHT_NOTICE = "文字有荧光笔标记，已清除，请核对原来的标记有没有表达什么"
+
+
+def has_private_use(run: etree._Element) -> bool:
+    """A character of the private use area U+F000-F0FF: what a Symbol or Wingdings font draws its signs with."""
+    return any("\uf000" <= ch <= "\uf0ff" for t in run.iter(W + "t") for ch in t.text or "")
 
 
 @dataclass
@@ -46,6 +54,8 @@ class StyleMap:
     effects: dict[str, dict] = field(default_factory=dict)
     #: original paragraph style id -> the ``w:numPr`` it carries (own or inherited)
     numbering: dict[str, etree._Element] = field(default_factory=dict)
+    #: things the cleaning kept or dropped that a person should look at: ``(kind, message)``, drained by the builder
+    events: list[tuple[str, str]] = field(default_factory=list)
 
     def run_style(self, original: str) -> Optional[str]:
         """The character style a run may keep: only the ones that carry meaning."""
@@ -173,7 +183,8 @@ def _truthy(node: etree._Element) -> bool:
 
 
 def clean_run(run: etree._Element, styles: StyleMap) -> None:
-    """Keep bold, italic, underline, super/subscript, hidden text and meaningful character styles.
+    """Keep bold, italic, strikethrough, underline, super/subscript, hidden text, the font of a symbol and
+    meaningful character styles. Strikethrough and highlight leave an event: the first is kept, the second dropped.
 
     What the run's own character style said is written as direct formatting when that style is dropped;
     an explicit "not bold" (``b=0``) stays; a direct value beats the style's.
@@ -189,6 +200,13 @@ def clean_run(run: etree._Element, styles: StyleMap) -> None:
         effects = {} if mapped else styles.effects.get(original, {})
         if mapped:
             new.append(el("rStyle", val=mapped))
+        fonts = old.find(W + "rFonts")
+        if fonts is not None and has_private_use(run):  # without its font a symbol shows as a box
+            kept = el("rFonts")
+            for attr in _FONT_ATTRS:
+                if fonts.get(W + attr) is not None:
+                    kept.set(W + attr, fonts.get(W + attr))
+            new.append(kept)
         for tag, key in (("b", "b"), ("i", "i")):
             direct = old.find(W + tag)
             if direct is not None:
@@ -199,6 +217,14 @@ def clean_run(run: etree._Element, styles: StyleMap) -> None:
             elif effects.get(key):
                 new.append(el(tag))
                 new.append(el(tag + "Cs"))
+        for tag in ("strike", "dstrike"):
+            mark = old.find(W + tag)
+            if mark is not None and _truthy(mark):
+                new.append(copy.deepcopy(mark))
+                styles.events.append(("strike", STRIKE_NOTICE))
+        highlight = old.find(W + "highlight")
+        if highlight is not None and highlight.get(W + "val", "") != "none":
+            styles.events.append(("highlight", HIGHLIGHT_NOTICE))
         vanish = old.find(W + "vanish")
         if vanish is not None and _truthy(vanish):
             new.append(copy.deepcopy(vanish))
