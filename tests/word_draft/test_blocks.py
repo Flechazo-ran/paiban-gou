@@ -290,13 +290,13 @@ def test_restyle_table_makes_a_three_line_table_and_keeps_merges_text_and_the_re
     assert {p.find(f"{W}pPr/{W}pStyle").get(W + "val") for p in tbl.iter(W + "p")} == {"TableText"}
 
 
-def test_a_floating_table_keeps_its_position_and_an_existing_cant_split_and_shading():
+def test_a_floating_table_keeps_its_position_and_an_existing_cant_split_and_loses_its_shading():
     tbl = table(cell("a") + cell("b"), cell("1") + cell("2"),
                 tblpr="<w:tblpPr w:leftFromText='180' w:vertAnchor='text' w:tblpY='1'/><w:shd w:val='clear' w:fill='EEEEEE'/>")
     tbl.find(W + "tr").insert(0, parse_xml(f"<w:trPr {NS}><w:cantSplit/></w:trPr>"))
     blocks.restyle_table(tbl, PROFILE, STYLES)
     props = tbl.find(W + "tblPr")
-    assert tags(props) == ["tblpPr", "tblBorders", "shd"] and props.find(W + "jc") is None
+    assert tags(props) == ["tblpPr", "tblBorders"] and props.find(W + "jc") is None
     assert tags(tbl.find(f"{W}tr/{W}trPr")) == ["cantSplit", "tblHeader"]  # schema order, and nothing forced on the other rows
     assert tbl.findall(W + "tr")[1].find(W + "trPr") is None
 

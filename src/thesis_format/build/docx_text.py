@@ -19,7 +19,7 @@ from typing import Callable, Iterator
 
 from lxml import etree
 
-from thesis_format.analyze.docx_reader import M, MC, W, text_items
+from thesis_format.analyze.docx_reader import M, MC, W, is_on, text_items
 from thesis_format.layout.xmlutil import el, text_run
 
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -219,7 +219,7 @@ def style_range(p: etree._Element, index: int, lo: int, hi: int, apply: Callable
 
 
 def is_bold_off(node: etree._Element) -> bool:
-    return node.get(W + "val", "true").lower() in ("0", "false", "off")
+    return not is_on(node)
 
 
 def set_bold(run: etree._Element) -> bool:

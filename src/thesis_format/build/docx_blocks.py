@@ -14,7 +14,7 @@ from typing import Optional
 from lxml import etree
 
 from thesis_format.analyze import docx_patterns as pat
-from thesis_format.analyze.docx_reader import M, W, WP, formula_children, in_textbox, is_text_box, norm, para_text
+from thesis_format.analyze.docx_reader import M, W, WP, formula_children, in_textbox, is_on, is_text_box, norm, para_text
 from thesis_format.build.docx_clean import StyleMap, clean_paragraph
 from thesis_format.build.docx_text import (
     delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, style_range,
@@ -335,7 +335,7 @@ def _sorted_children(parent: etree._Element, order: list[str]) -> None:
 def marked_header_rows(tbl: etree._Element) -> int:
     rows = tbl.findall(W + "tr")
     count = 0
-    while count < len(rows) and rows[count].find(f"{W}trPr/{W}tblHeader") is not None:
+    while count < len(rows) and is_on(rows[count].find(f"{W}trPr/{W}tblHeader")):
         count += 1
     return count
 
@@ -343,7 +343,7 @@ def marked_header_rows(tbl: etree._Element) -> int:
 def header_row_count(tbl: etree._Element) -> int:
     """How many leading rows are the header.
 
-    The rows the author marked as header; at least one. Then a row is added when the last header row
+    The rows the author marked as header (``tblHeader`` that is on: a ``w:val`` of false/0/off is not a mark); at least one. Then a row is added when the last header row
     groups columns (a cell that spans columns *and* the next row has more cells than this one: the
     sub-headings) or when a vertical merge that starts in the header continues into the next row.
     At least one body row is left.
@@ -369,14 +369,14 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> in
 
     Only what the spec lists changes (6.1): the borders (table and every cell), the alignment, the cell
     paragraph style; plus the table style reference (the style sheet is replaced) and ``tblHeader`` on
-    the header rows (7). Floating position, indent, shading, widths, merges and content stay.
+    the header rows (7). Floating position, indent, widths, merges and content stay. Shading goes: no background colour in a table (the user's decision).
     Returns the number of header rows that were used.
     """
     rows = tbl.findall(W + "tr")
     header_rows = header_row_count(tbl)
     lines = _boundaries(profile, len(rows), header_rows)
     old = tbl.find(W + "tblPr")
-    kept = [copy.deepcopy(c) for c in old if etree.QName(c).localname not in ("tblStyle", "tblBorders", "jc")] \
+    kept = [copy.deepcopy(c) for c in old if etree.QName(c).localname not in ("tblStyle", "tblBorders", "jc", "shd")] \
         if old is not None else []
     new = el("tblPr", *kept)
     if new.find(W + "tblpPr") is None:  # a floating table is positioned by its own properties
@@ -388,8 +388,10 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> in
         tbl.remove(old)
     tbl.insert(0, new)
     for r, row in enumerate(rows):
-        if r < header_rows and row.find(f"{W}trPr/{W}tblHeader") is None:
-            trpr = row.find(W + "trPr")
+        trpr = row.find(W + "trPr")
+        for mark in (trpr.findall(W + "tblHeader") if trpr is not None else []):
+            trpr.remove(mark)  # written again below for the header rows, plain (no value)
+        if r < header_rows:
             if trpr is None:
                 trpr = el("trPr")
                 anchor = row.find(W + "tblPrEx")
@@ -414,4 +416,6 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> in
     for p in tbl.iter(W + "p"):
         if not in_textbox(p):
             clean_paragraph(p, style_id("table_text"), styles, keep_numbering=True)
+    for shading in list(tbl.iter(W + "shd")):  # cells, rows (tblPrEx), nested tables: no background colour
+        shading.getparent().remove(shading)
     return header_rows

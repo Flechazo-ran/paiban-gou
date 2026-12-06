@@ -29,6 +29,15 @@ _SPACE_RE = re.compile(r"[\s　]+")
 _HEADING_NAME_RE = re.compile(r"^(?:heading|标题)\s*([1-9])$", re.IGNORECASE)
 
 
+_OFF_VALUES = ("0", "false", "off")
+
+
+def is_on(node: Optional[etree._Element]) -> bool:
+    """An OOXML on/off property (``w:b``, ``w:tblHeader``, ``w:cantSplit``…): absent is off; present without a
+    value or with ``true``/``1``/``on`` is on; ``false``/``0``/``off`` is off."""
+    return node is not None and node.get(W + "val", "true").lower() not in _OFF_VALUES
+
+
 def body_blocks(doc: Document) -> list[etree._Element]:
     """Paragraphs, tables and content controls directly under ``w:body``, in order."""
     return [c for c in doc.element.body if c.tag in BLOCK_TAGS]

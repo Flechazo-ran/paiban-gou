@@ -31,7 +31,7 @@ from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_preflight import UnsupportedDocxError, find_textboxes, open_docx, preflight
 from thesis_format.analyze.docx_reader import (
     MC, W, StyleIndex, body_blocks, field_kinds, formula_children, has_anchor, has_visible_content, heading_level,
-    in_textbox, is_discardable_sdt, is_formula_object, norm, para_text, paragraph_style_id, runs_of,
+    in_textbox, is_discardable_sdt, is_formula_object, is_on, norm, para_text, paragraph_style_id, runs_of,
 )
 from thesis_format.errors import refuse_overwrite
 from thesis_format.layout.citations import CITATION_RE
@@ -86,8 +86,8 @@ def _has_picture(p: etree._Element) -> bool:
 def _is_bold(p: etree._Element, styles: StyleIndex) -> bool:
     runs = [r for r in runs_of(p) if "".join(r.itertext()).strip()]
     if runs:
-        return all(r.find(f"{W}rPr/{W}b") is not None for r in runs)
-    return styles.run_property(paragraph_style_id(p), "b") is not None
+        return all(is_on(r.find(f"{W}rPr/{W}b")) for r in runs)
+    return is_on(styles.run_property(paragraph_style_id(p), "b"))
 
 
 def _font_half_points(p: etree._Element, styles: StyleIndex) -> Optional[int]:

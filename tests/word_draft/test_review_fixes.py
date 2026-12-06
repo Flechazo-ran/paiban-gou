@@ -250,3 +250,102 @@ def test_a_heading_that_is_missing_or_renamed_in_the_output_is_reported(built_dr
     renamed = edit_part(built_draft.output, tmp_path / "r.docx", "word/document.xml", lambda x: x.replace("网络结构</w:t>", "网络构造</w:t>", 1))
     problems = audit(built_draft.structure, renamed, PROFILE, ["figures", "tables"])
     assert any("标题" in p and "网络结构" in p and "网络构造" in p for p in problems)
+
+
+# ----- 8: the header rows of a table follow the on/off value of w:tblHeader ------------------------------
+
+def thirteen_rows(first_mark: str, other_mark: str, extra_row="", tblpr="") -> str:
+    def row(n):
+        mark = first_mark if n == 0 else other_mark
+        trpr = f"<w:trPr>{mark}</w:trPr>" if mark else ""
+        cells = "".join(f'<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>{extra_row}</w:tcPr><w:p><w:r><w:t>r{n}c{c}</w:t></w:r></w:p></w:tc>' for c in range(2))
+        return f"<w:tr>{trpr}{cells}</w:tr>"
+
+    return (f'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>{tblpr}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>'
+            + "".join(row(n) for n in range(13)) + "</w:tbl>")
+
+
+def out_table(result):
+    return Document(str(result.output)).element.body.find(W + "tbl")
+
+
+def edge(row, side: str):
+    """``(val, sz)`` of one side of the first cell of a row."""
+    node = row.find(f"{W}tc/{W}tcPr/{W}tcBorders/{W}{side}")
+    return node.get(W + "val"), node.get(W + "sz")
+
+
+def test_header_rows_switched_off_with_val_false_are_not_header_rows_and_the_three_lines_are_in_place(run_source, tmp_path):
+    """The real draft: row 0 was ``<w:tblHeader/>``, rows 1-12 ``<w:tblHeader w:val="false"/>``: 12 header rows, the 0.75 pt rule at the bottom."""
+    result = build_tiny(run_source, tmp_path, H1, thirteen_rows("<w:tblHeader/>", '<w:tblHeader w:val="false"/>'))
+    tbl = out_table(result)
+    rows = tbl.findall(W + "tr")
+    assert len(rows) == 13
+    assert edge(rows[0], "top") == ("single", "12")      # top rule 1.5 pt
+    assert edge(rows[0], "bottom") == ("single", "6")    # header rule 0.75 pt under the only header row
+    assert edge(rows[12], "bottom") == ("single", "12")  # bottom rule 1.5 pt
+    for n in range(1, 12):
+        assert edge(rows[n], "top")[0] == ("single" if n == 1 else "nil"), n
+        assert edge(rows[n], "bottom")[0] == "nil", n
+    borders = tbl.find(f"{W}tblPr/{W}tblBorders")
+    assert borders.find(W + "top").get(W + "sz") == "12" and borders.find(W + "bottom").get(W + "sz") == "12"
+    assert borders.find(W + "insideH").get(W + "val") == "nil"
+    marked = [n for n, row in enumerate(rows) if row.find(f"{W}trPr/{W}tblHeader") is not None]
+    assert marked == [0]
+
+
+@pytest.mark.parametrize("off", ["false", "0", "off"])
+def test_every_off_spelling_of_tblheader_means_no_header_and_every_on_spelling_means_header(run_source, tmp_path, off):
+    result = build_tiny(run_source, tmp_path, H1, thirteen_rows(f'<w:tblHeader w:val="{off}"/>', f'<w:tblHeader w:val="{off}"/>'))
+    rows = out_table(result).findall(W + "tr")
+    assert edge(rows[0], "bottom") == ("single", "6")  # at least one header row: the first
+    on = build_tiny(run_source, tmp_path / "on", H1, thirteen_rows('<w:tblHeader w:val="true"/>', '<w:tblHeader w:val="1"/>')) \
+        if (tmp_path / "on").mkdir() is None else None
+    rows = out_table(on).findall(W + "tr")
+    assert edge(rows[11], "bottom")[0] == "single" and edge(rows[12], "bottom") == ("single", "12")  # all but the last row are header rows
+
+
+def test_a_bold_off_run_is_not_bold_for_the_font_hint(tmp_path):
+    """``<w:b w:val="0"/>`` is "not bold": a short line with it is no heading_3."""
+    off = '<w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>实验设置</w:t></w:r>'
+    on = '<w:r><w:rPr><w:b w:val="1"/></w:rPr><w:t>实验设置</w:t></w:r>'
+    assert analyzed(tmp_path, H1, para([off], messy=False))[2].role == "body"
+    assert analyzed(tmp_path / "x", H1, para([on], messy=False))[2].role == "heading_3" if (tmp_path / "x").mkdir() is None else None
+
+
+def test_on_off_values_follow_ooxml():
+    from lxml import etree
+
+    from thesis_format.analyze.docx_reader import is_on
+
+    def node(val):
+        attr = "" if val is None else f' w:val="{val}"'
+        return etree.fromstring(f'<w:b xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"{attr}/>')
+
+    assert [is_on(node(v)) for v in (None, "true", "1", "on", "TRUE")] == [True] * 5
+    assert [is_on(node(v)) for v in ("false", "0", "off", "False")] == [False] * 4
+    assert is_on(None) is False
+
+
+# ----- 9: no background colour in a table -----------------------------------------------------------------
+
+SHD = '<w:shd w:val="clear" w:color="auto" w:fill="D9D9D9"/>'
+
+
+def test_all_shading_and_highlight_in_a_table_is_removed(run_source, tmp_path):
+    cell_run = '<w:r><w:rPr><w:highlight w:val="yellow"/><w:shd w:val="clear" w:fill="FFFF00"/></w:rPr><w:t>黄</w:t></w:r>'
+    table = (f'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>{SHD}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>'
+             f'<w:tr><w:tblPrEx>{SHD}</w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>{SHD}</w:tcPr>'
+             f'<w:p><w:pPr>{SHD}</w:pPr>{cell_run}</w:p></w:tc>'
+             f'<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>乙</w:t></w:r></w:p></w:tc></w:tr>'
+             f'<w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>丙</w:t></w:r></w:p></w:tc>'
+             f'<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>丁</w:t></w:r></w:p></w:tc></w:tr></w:tbl>')
+    result = build_tiny(run_source, tmp_path, H1, table)
+    tbl = out_table(result)
+    assert list(tbl.iter(W + "shd")) == [] and list(tbl.iter(W + "highlight")) == []
+    assert "".join(t.text for t in tbl.iter(W + "t")) == "黄乙丙丁"
+    assert any("荧光笔" in m for m in messages(result))
+
+
+def test_the_compliant_draft_has_no_shading_in_its_table(built_draft):
+    assert list(out_table(built_draft).iter(W + "shd")) == []

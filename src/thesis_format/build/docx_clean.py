@@ -17,7 +17,7 @@ from typing import Optional
 from docx.document import Document
 from lxml import etree
 
-from thesis_format.analyze.docx_reader import W, in_textbox, runs_of
+from thesis_format.analyze.docx_reader import W, in_textbox, is_on, runs_of
 from thesis_format.layout.styles import HYPERLINK_ID, STYLE_IDS, build_styles, style_id as profile_style_id
 from thesis_format.layout.xmlutil import el
 from thesis_format.profile import Profile
@@ -31,7 +31,6 @@ _SEMANTIC_RUN_STYLES: dict[str, Optional[str]] = {
 }
 _NOTE_MARKS = (W + "footnoteReference", W + "endnoteReference", W + "footnoteRef", W + "endnoteRef")
 _THEME_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
-_FALSE = ("0", "false", "off")
 _FONT_ATTRS = ("ascii", "hAnsi", "eastAsia", "cs", "hint")
 STRIKE_NOTICE = "文字有删除线，已保留（删除线带语义，属于内容），请核对是不是要表达「删除」的意思"
 HIGHLIGHT_NOTICE = "文字有荧光笔标记，已清除，请核对原来的标记有没有表达什么"
@@ -86,7 +85,7 @@ def _character_effects(by_id: dict[str, etree._Element], sid: str) -> dict:
     """Bold, italic, underline and vertical alignment that character style ``sid`` stands for."""
     def flag(tag: str):
         node = _inherited(by_id, sid, lambda st: st.find(f"{W}rPr/{W}{tag}"))
-        return None if node is None else _truthy(node)
+        return None if node is None else is_on(node)
 
     underline = _inherited(by_id, sid, lambda st: st.find(f"{W}rPr/{W}u"))
     vert = _inherited(by_id, sid, lambda st: st.find(f"{W}rPr/{W}vertAlign"))
@@ -178,10 +177,6 @@ def fix_numbering(doc: Document, styles: StyleMap) -> None:
 
 # ----- run and paragraph properties ----------------------------------------------------------------
 
-def _truthy(node: etree._Element) -> bool:
-    return node.get(W + "val", "true").lower() not in _FALSE
-
-
 def clean_run(run: etree._Element, styles: StyleMap) -> None:
     """Keep bold, italic, strikethrough, underline, super/subscript, hidden text, the font of a symbol and
     meaningful character styles. Strikethrough and highlight leave an event: the first is kept, the second dropped.
@@ -219,14 +214,14 @@ def clean_run(run: etree._Element, styles: StyleMap) -> None:
                 new.append(el(tag + "Cs"))
         for tag in ("strike", "dstrike"):
             mark = old.find(W + tag)
-            if mark is not None and _truthy(mark):
+            if is_on(mark):
                 new.append(copy.deepcopy(mark))
                 styles.events.append(("strike", STRIKE_NOTICE))
         highlight = old.find(W + "highlight")
         if highlight is not None and highlight.get(W + "val", "") != "none":
             styles.events.append(("highlight", HIGHLIGHT_NOTICE))
         vanish = old.find(W + "vanish")
-        if vanish is not None and _truthy(vanish):
+        if is_on(vanish):
             new.append(copy.deepcopy(vanish))
         underline = old.find(W + "u")
         if underline is not None:
