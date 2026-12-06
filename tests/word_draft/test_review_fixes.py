@@ -488,3 +488,30 @@ def test_bold_italic_headings_and_captions_come_out_plain_and_body_bold_goes_too
     result = build_tiny(run_source, tmp_path, *blocks, edits={})
     for needle in ("讨论", "加粗", "下划线", "示例表"):
         assert all(not props for props in out_run_props(result, needle)), needle
+
+
+# ----- the group column of a table is merged, with a warning, and the audit still agrees ------------------------
+
+def _grouped_table() -> str:
+    def row(*cells):
+        body = "".join(f'<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p>'
+                       f'{run(c, messy=False) if c else ""}</w:p></w:tc>' for c in cells)
+        return f"<w:tr>{body}</w:tr>"
+
+    return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/>'
+            '<w:gridCol w:w="2000"/></w:tblGrid>' + row("维度", "项目", "数量") + row("类别甲", "项一", "3") + row("", "项二", "4")
+            + row("", "项三", "5") + row("类别乙", "项四", "6") + row("", "项五", "7") + "</w:tbl>")
+
+
+def test_a_grouped_table_is_merged_with_a_warning_and_the_audit_agrees(run_source, tmp_path):
+    from thesis_format.build.docx_audit import audit
+    from thesis_format.profile import load_profile
+
+    caption = para([rpr_run("", "表1 示例表")], messy=False)
+    result = build_tiny(run_source, tmp_path, H1, plain("正文"), caption, _grouped_table(), edits={})
+    table = Document(str(result.output)).element.body.find(W + "tbl")
+    marks = [row.find(f"{W}tc/{W}tcPr/{W}vMerge") for row in table.findall(W + "tr")]
+    assert [None if m is None else m.get(W + "val", "continue") for m in marks] == [None, "restart", "continue", "continue", "restart", "continue"]
+    found = [m for m in messages(result) if "已和上方分组标签合并" in m]
+    assert len(found) == 1 and "表 1-1 第一列的 3 个空单元格已和上方分组标签合并" in found[0]
+    assert audit(result.structure, result.output, load_profile("bigc")) == []

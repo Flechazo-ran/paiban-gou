@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import io
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -381,6 +382,7 @@ class _Builder:
     # -- blocks inside a chapter, an appendix, the acknowledgement, the symbol list or an abstract
     def blocks(self, items: list[Item], *, appendix: bool = False, chapter: bool = False) -> None:
         last = ""
+        caption_text = ""
         for item in items:
             role, p = item.role, item.element
             after_table = last == "table"
@@ -411,11 +413,16 @@ class _Builder:
                     self.warn("picture", item, "这张图片是浮动的（锚定在段落上），位置没有改动，请在 WPS 里核对")
             elif role in ("figure_caption", "table_caption"):
                 clean_paragraph(p, style_id(role), self.styles)
+                caption_text = para_text(p)
                 self.cite(p)
             elif role in ("table", "symbol_table"):
                 marked = blocks_.marked_header_rows(p)
-                header_rows = blocks_.restyle_table(p, self.profile, self.styles)
+                merged: list[int] = []
+                header_rows = blocks_.restyle_table(p, self.profile, self.styles, merged=merged)
                 self.cite(p)
+                if merged:
+                    self.warn("table", item, f"{_table_name(caption_text if last == 'table_caption' else '')}第一列的 {merged[0]} 个空单元格已和上方分组标签合并，"
+                              "表格结构动过，不需要的话可以在 WPS 里拆开")
                 if header_rows > max(marked, 1):
                     self.warn("table", item, f"表头按 {header_rows} 行处理（根据合并单元格推断，初稿里标记的是 {marked} 行），请在 WPS 里核对表头线的位置")
                 if role == "symbol_table":
@@ -506,6 +513,12 @@ def _landscape_warnings(doc) -> list[BuildWarning]:
     if not landscape:
         return []
     return [BuildWarning("page", "初稿里有横向页，排版后全部改成纵向，宽表格、大图可能超出版心，请在 WPS 里核对", _ranges(landscape))]
+
+
+def _table_name(caption: str) -> str:
+    """"表 5-2" for the table whose caption text is ``caption`` (already numbered); "这张表" when there is none."""
+    match = re.match(r"\s*表\s*([A-Z]?\d+\s*[-.－]\s*\d+)", caption)
+    return "表 " + "".join(match.group(1).split()) + " " if match else "这张表"
 
 
 def _same_number(hand: str, label: str) -> bool:

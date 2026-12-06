@@ -316,3 +316,125 @@ def test_only_inline_pictures_are_measured_and_floating_ones_are_counted_separat
     assert blocks.wide_pictures(p_of(inline(100)), PROFILE) == []
     assert [round(w) for w in blocks.wide_pictures(p_of(inline(100), inline(200), anchor, box), PROFILE)] == [200]
     assert blocks.floating_pictures(p_of(inline(100), anchor)) == 1 and blocks.floating_pictures(p_of(box)) == 0
+
+
+# ----- the group column of a table: label cells merge down and are centred ------------------------------------
+
+def _vm(tbl):
+    """The vertical-merge state of the first column, row by row: None, 'restart' or 'continue'."""
+    out = []
+    for row in tbl.findall(W + "tr"):
+        mark = row.find(f"{W}tc/{W}tcPr/{W}vMerge")
+        out.append(None if mark is None else mark.get(W + "val", "continue"))
+    return out
+
+
+def _grouped(extra_first=""):
+    """The shape of a table with group labels: a header, then two group labels written on their first row only."""
+    return table(cell("维度") + cell("项目") + cell("数量"),
+                 cell("类别甲") + cell("项一") + cell("3"), cell() + cell("项二") + cell("4"), cell() + cell("项三") + cell("5"),
+                 cell("类别乙") + cell("项四") + cell("6"), cell() + cell("项五") + cell("7"),
+                 marked=1)
+
+
+def test_group_labels_are_merged_down_over_the_empty_cells_and_centred_in_both_directions():
+    tbl = _grouped()
+    merged = []
+    assert blocks.restyle_table(tbl, PROFILE, STYLES, merged=merged) == 1
+    assert _vm(tbl) == [None, "restart", "continue", "continue", "restart", "continue"]
+    assert merged == [3]
+    first = [row.find(W + "tc") for row in tbl.findall(W + "tr")]
+    assert all(c.find(f"{W}tcPr/{W}vAlign").get(W + "val") == "center" for c in first)
+    assert {c.find(f"{W}p/{W}pPr/{W}pStyle").get(W + "val") for c in first} == {"TableText"}  # that style is centred
+    assert [para_text(c.find(W + "p")) for c in first] == ["维度", "类别甲", "", "", "类别乙", ""]
+
+
+def test_the_vertical_merge_children_follow_the_schema_order_of_the_cell_properties():
+    tbl = _grouped()
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    for row in tbl.findall(W + "tr")[1:]:
+        assert tags(row.find(f"{W}tc/{W}tcPr")) == ["vMerge", "tcBorders", "vAlign"]
+
+
+def test_a_cell_with_a_picture_a_formula_or_a_field_is_not_an_empty_cell():
+    for content in ('<w:r><w:drawing><wp:inline/></w:drawing></w:r>', '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>',
+                    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>', '<w:r><w:tab/></w:r>'):
+        tbl = table(cell("维度") + cell("项目"), cell("甲") + cell("a"),
+                    f"<w:tc><w:tcPr/><w:p>{content}</w:p></w:tc>" + cell("b"), cell("乙") + cell("c"), marked=1)
+        merged = []
+        blocks.restyle_table(tbl, PROFILE, STYLES, merged=merged)
+        assert _vm(tbl) == [None, None, None, None] and merged == [], content
+
+
+def test_a_blank_cell_with_only_spaces_or_an_anchor_is_empty():
+    tbl = table(cell("维度") + cell("项目"),
+                cell("甲") + cell("a"),
+                f'<w:tc><w:tcPr/><w:p><w:bookmarkStart w:id="1" w:name="x"/><w:r><w:t xml:space="preserve">  </w:t></w:r><w:bookmarkEnd w:id="1"/></w:p></w:tc>' + cell("b"),
+                cell("乙") + cell("c"), marked=1)
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    assert _vm(tbl) == [None, "restart", "continue", None]
+
+
+def test_the_header_rows_never_take_part():
+    # an empty cell under a header label, inside the header rows (two marked), is not merged
+    tbl = table(cell("维度") + cell("项目") + cell("数量"), cell() + cell("子项") + cell("个"),
+                cell("甲") + cell("a") + cell("1"), cell() + cell("b") + cell("2"), cell("乙") + cell("c") + cell("3"), marked=2)
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    assert _vm(tbl) == [None, None, "restart", "continue", None]
+
+
+def test_only_a_row_with_content_in_another_column_joins_a_group():
+    tbl = table(cell("维度") + cell("项目"), cell("甲") + cell("a"), cell() + cell("b"), cell() + cell(), cell("乙") + cell("c"), marked=1)
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    assert _vm(tbl) == [None, "restart", "continue", None, None]
+
+
+def test_one_group_or_an_empty_first_column_or_no_empty_cells_means_no_merge():
+    one = table(cell("维度") + cell("项目"), cell("甲") + cell("a"), cell() + cell("b"), cell() + cell("c"), marked=1)
+    empty = table(cell() + cell("项目"), cell() + cell("a"), cell() + cell("b"), marked=1)
+    full = table(cell("维度") + cell("项目"), cell("甲") + cell("a"), cell("乙") + cell("b"), marked=1)
+    for tbl in (one, empty, full):
+        merged = []
+        blocks.restyle_table(tbl, PROFILE, STYLES, merged=merged)
+        assert _vm(tbl) == [None] * 3 + ([None] if tbl is one else []) and merged == []
+
+
+def test_only_the_first_column_is_merged():
+    tbl = table(cell("维度") + cell("项目"), cell("甲") + cell("a"), cell("乙") + cell(), cell("丙") + cell("c"), marked=1)
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    assert all(row.findall(W + "tc")[1].find(f"{W}tcPr/{W}vMerge") is None for row in tbl.findall(W + "tr"))
+
+
+def test_a_table_that_already_merges_or_spans_is_left_alone():
+    existing = table(cell("维度") + cell("项目"), cell("甲", merge="restart") + cell("a"), cell(merge="continue") + cell("b"),
+                     cell("乙") + cell("c"), cell() + cell("d"), marked=1)
+    spanning = table(cell("维度") + cell("项目"), cell("甲") + cell("a"), cell() + cell("b"), cell("乙", span=1) + cell("c"), marked=1)
+    for tbl in (existing, spanning):
+        before = _vm(tbl)
+        merged = []
+        blocks.restyle_table(tbl, PROFILE, STYLES, merged=merged)
+        assert _vm(tbl) == before and merged == []
+
+
+def test_the_rules_stay_three_lines_and_the_bottom_rule_runs_through_a_merged_last_group():
+    tbl = _grouped()
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+
+    def edges(row, col=0):
+        tcpr = tbl.findall(W + "tr")[row].findall(W + "tc")[col].find(W + "tcPr")
+        return {b.tag.split("}")[1]: (b.get(W + "val"), b.get(W + "sz")) for b in tcpr.find(W + "tcBorders")}
+
+    last = len(tbl.findall(W + "tr")) - 1
+    assert edges(last)["bottom"] == ("single", "12") and edges(last - 1)["bottom"] == ("single", "12")  # whole merged block
+    # the cells of a merged block agree: the header rule on top of the first block, no line between the two blocks
+    assert [edges(r)["top"] for r in (1, 2, 3)] == [("single", "6")] * 3 and [edges(r)["bottom"][0] for r in (1, 2, 3)] == ["nil"] * 3
+    assert edges(4)["top"][0] == "nil" and edges(5)["top"][0] == "nil"
+    assert edges(0)["bottom"] == ("single", "6")
+    assert edges(last, 1)["bottom"] == ("single", "12")
+
+
+def test_merging_does_not_change_any_text_of_the_table():
+    tbl = _grouped()
+    before = [para_text(p) for p in tbl.iter(W + "p")]
+    blocks.restyle_table(tbl, PROFILE, STYLES)
+    assert [para_text(p) for p in tbl.iter(W + "p")] == before

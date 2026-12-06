@@ -364,16 +364,86 @@ def header_row_count(tbl: etree._Element) -> int:
     return min(count, max(len(rows) - 1, 1))
 
 
-def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> int:
+#: what may stand in an empty cell: the paragraph properties, anchors, and runs that hold nothing but white space
+_BLANK_PARAGRAPH_CHILDREN = {"pPr", "bookmarkStart", "bookmarkEnd", "proofErr", "commentRangeStart", "commentRangeEnd"}
+
+
+def _cell_is_blank(cell: etree._Element) -> bool:
+    """No text, no picture, formula, field, tab or break: only paragraphs of white space (and anchors)."""
+    for child in cell:
+        if child.tag == W + "tcPr":
+            continue
+        if child.tag != W + "p":
+            return False
+        for node in child:
+            name = etree.QName(node).localname
+            if name in _BLANK_PARAGRAPH_CHILDREN:
+                continue
+            if name == "r" and all(etree.QName(c).localname in ("rPr", "t") and (c.tag != W + "t" or not (c.text or "").strip())
+                                   for c in node):
+                continue
+            return False
+    return True
+
+
+def group_runs(tbl: etree._Element, header_rows: int) -> list[tuple[int, int]]:
+    """The runs of rows ``(first, last)`` whose first-column cells merge: a label cell and the blank cells under it.
+
+    Only the body (not the header rows) and only the first column. A blank cell joins the label above it when its
+    row has something in another column. Nothing merges when the first column has fewer than two labels (one group
+    is no grouping), or when the table already merges or spans in the first column (the author's structure stays).
+    """
+    rows = tbl.findall(W + "tr")
+    first: list[Optional[etree._Element]] = []
+    for row in rows:
+        cells = row.findall(W + "tc")
+        usable = cells and row.find(f"{W}trPr/{W}gridBefore") is None and row.find(f"{W}tblPrEx") is None
+        first.append(cells[0] if usable else None)
+    body = range(header_rows, len(rows))
+    if any(first[r] is not None and first[r].find(f"{W}tcPr/{W}vMerge") is not None for r in body) \
+            or any(first[r] is not None and first[r].find(f"{W}tcPr/{W}gridSpan") is not None for r in body) \
+            or any(first[r] is None for r in body):
+        return []
+    labels = [r for r in body if not _cell_is_blank(first[r])]
+    if len(labels) < 2:
+        return []
+    runs = []
+    for start in labels:
+        end = start
+        while end + 1 < len(rows) and _cell_is_blank(first[end + 1]) \
+                and any(not _cell_is_blank(c) for c in rows[end + 1].findall(W + "tc")[1:]):
+            end += 1
+        if end > start:
+            runs.append((start, end))
+    return runs
+
+
+def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, merged: Optional[list[int]] = None) -> int:
     """Three-line borders, centred table, one cell style (cell text size comes from the style).
 
     Only what the spec lists changes (6.1): the borders (table and every cell), the alignment, the cell
     paragraph style; plus the table style reference (the style sheet is replaced) and ``tblHeader`` on
     the header rows (7). Floating position, indent, widths, merges and content stay. Shading goes: no background colour in a table (the user's decision).
     Returns the number of header rows that were used.
+
+    The body's first column is the one structural change (a thesis convention): a group label written on
+    the first row of its group only is merged down over the blank cells under it (``vMerge``), centred in the cell
+    like every cell of the table (the cell style is centred, ``vAlign`` is centre). The rules follow the merged
+    block: no line inside it, and the cells of the block carry the top rule of its first row and the
+    bottom rule of its last row. ``merged``, when given, receives the number of blank cells merged (once per table
+    that was changed), so the caller can warn.
     """
     rows = tbl.findall(W + "tr")
     header_rows = header_row_count(tbl)
+    block_of: dict[int, tuple[int, int]] = {}
+    count = 0
+    for start, end in group_runs(tbl, header_rows):
+        for r in range(start, end + 1):
+            block_of[r] = (start, end)
+            if r > start:
+                count += 1
+    if merged is not None and count:
+        merged.append(count)
     lines = _boundaries(profile, len(rows), header_rows)
     old = tbl.find(W + "tblPr")
     kept = [copy.deepcopy(c) for c in old if etree.QName(c).localname not in ("tblStyle", "tblBorders", "jc", "shd")] \
@@ -409,8 +479,15 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> in
             for tag in ("tcBorders", "vAlign"):
                 for node in tcpr.findall(W + tag):
                     tcpr.remove(node)
-            tcpr.append(el("tcBorders", _edge("top", lines[r]), _edge("left", None),
-                           _edge("bottom", lines[r + 1]), _edge("right", None)))
+            top, bottom = lines[r], lines[r + 1]
+            if r in block_of and cell is row.find(W + "tc"):  # the first cell of a merged block
+                start, end = block_of[r]
+                top, bottom = lines[start], lines[end + 1]
+                for node in tcpr.findall(W + "vMerge"):
+                    tcpr.remove(node)
+                tcpr.append(el("vMerge", val="restart") if r == start else el("vMerge"))
+            tcpr.append(el("tcBorders", _edge("top", top), _edge("left", None),
+                           _edge("bottom", bottom), _edge("right", None)))
             tcpr.append(el("vAlign", val="center"))
             _sorted_children(tcpr, _TCPR_ORDER)
     for p in tbl.iter(W + "p"):
