@@ -27,7 +27,7 @@ from lxml import etree
 from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_analyzer import headings_without_parent
 from thesis_format.analyze.docx_preflight import find_textboxes, open_docx, preflight
-from thesis_format.analyze.docx_reader import BLOCK_TAGS, BODY_MARKER_TAGS, M, W, in_textbox, para_text
+from thesis_format.analyze.docx_reader import BLOCK_TAGS, BODY_MARKER_TAGS, M, W, field_kinds, fields_of, in_textbox, para_text
 from thesis_format.build import docx_blocks as blocks_
 from thesis_format.build.docx_citations import has_citation, superscript_citations
 from thesis_format.build.docx_clean import StyleMap, clean_note_part, clean_paragraph, fix_numbering, replace_styles
@@ -373,6 +373,10 @@ class _Builder:
         for item in items:
             role, p = item.role, item.element
             after_table = last == "table"
+            if role in ("body", "list_item", "figure_caption", "table_caption"):
+                self.check_fields(item)
+            if role in ("figure_caption", "table_caption"):
+                self.check_caption(item)
             put = p
             if role in ("body", "list_item"):
                 key = "appendix_body" if appendix else "body"
@@ -412,6 +416,22 @@ class _Builder:
             self.put(put, item)
             last = "table" if role == "table" else role
 
+    def check_fields(self, item: Item) -> None:
+        """A cross reference whose result was set as superscript: updating the field gives the result back its own format."""
+        for instr, runs in fields_of(item.element):
+            if instr.split(None, 1)[:1] == ["REF"] and any(
+                    (r.find(f"{W}rPr/{W}vertAlign") is not None and r.find(f"{W}rPr/{W}vertAlign").get(W + "val") == "superscript")
+                    for r in runs):
+                self.warn("field", item, "正文里的交叉引用（REF 域）结果设成了上标，更新域后上标可能会丢，请更新后核对")
+                return
+
+    def check_caption(self, item: Item) -> None:
+        text = para_text(item.element).strip()
+        if not pat.SCHOOL_CAPTION_RE.match(text):
+            self.warn("caption", item, "编号格式与学校要求的图1-1不同，请手动统一")
+        if field_kinds(item.element) & {"SEQ", "STYLEREF"}:
+            self.warn("caption", item, "题注由 Word 题注域生成，更新域后编号可能变化，请更新后核对")
+
     def equation(self, item: Item) -> etree._Element:
         """Format a formula block. Returns the element that goes into the body (the table of a wide formula, or the paragraph)."""
         p = item.element
@@ -436,6 +456,47 @@ class _Builder:
         for message in blocks_.layout_equation(p, self.profile, self.styles):
             self.warn("equation", item, message)
         return p
+
+
+def _is_landscape(sect: etree._Element) -> bool:
+    size = sect.find(W + "pgSz")
+    if size is None:
+        return False
+    if size.get(W + "orient") == "landscape":
+        return True
+    width, height = size.get(W + "w"), size.get(W + "h")
+    return bool(width and height and width.isdigit() and height.isdigit() and int(width) > int(height))
+
+
+def _ranges(indexes: list[int]) -> str:
+    """[1, 2, 3, 7] -> "第 1～3、7 个块"."""
+    parts, start = [], 0
+    for n in range(1, len(indexes) + 1):
+        if n == len(indexes) or indexes[n] != indexes[n - 1] + 1:
+            first, last = indexes[start], indexes[n - 1]
+            parts.append(str(first) if first == last else f"{first}～{last}")
+            start = n
+    return "第 " + "、".join(parts) + " 个块"
+
+
+def _landscape_warnings(doc) -> list[BuildWarning]:
+    """The build writes portrait pages only: the blocks of every landscape section of the draft are listed."""
+    blocks, section, landscape = 0, [], []
+    for child in doc.element.body:
+        if child.tag in BLOCK_TAGS:
+            blocks += 1
+            section.append(blocks)
+            end = child.find(f"{W}pPr/{W}sectPr") if child.tag == W + "p" else None
+            if end is not None:
+                if _is_landscape(end):
+                    landscape += section
+                section = []
+    last = doc.element.body.find(W + "sectPr")
+    if last is not None and _is_landscape(last):
+        landscape += section
+    if not landscape:
+        return []
+    return [BuildWarning("page", "初稿里有横向页，排版后全部改成纵向，宽表格、大图可能超出版心，请在 WPS 里核对", _ranges(landscape))]
 
 
 def _same_number(hand: str, label: str) -> bool:
@@ -610,6 +671,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     warnings += [BuildWarning("textbox", "文本框或形状里的文字没有套用格式，请在 WPS 里手动检查", f"第 {i} 个块")
                  for i in find_textboxes(doc)]
 
+    warnings += _landscape_warnings(doc)
     kept, dropped, trailing = _collect_items(structure, blocks, doc)
     _check_fields(blocks, {item.index for item in dropped})
     for item in dropped:

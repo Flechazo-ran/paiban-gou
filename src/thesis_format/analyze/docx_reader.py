@@ -209,3 +209,36 @@ def heading_level(p: etree._Element, styles: StyleIndex) -> Optional[int]:
     if direct is not None:
         return _level(direct)
     return styles.outline_level(paragraph_style_id(p))
+
+
+def fields_of(p: etree._Element) -> list[tuple[str, list[etree._Element]]]:
+    """``(instruction, result runs)`` of every field in a paragraph, complex (``fldChar``) and simple (``fldSimple``).
+
+    The instruction is stripped ("REF _Ref1 \\h"); a field inside another field's result is listed on its own.
+    """
+    found: list[tuple[str, list[etree._Element]]] = []
+    stack: list[dict] = []
+    for node in p.iter():
+        if node.tag == W + "fldSimple":
+            found.append((node.get(W + "instr", "").strip(), list(node.iter(W + "r"))))
+        elif node.tag == W + "fldChar":
+            kind = node.get(W + "fldCharType")
+            if kind == "begin":
+                stack.append({"instr": "", "result": False, "runs": []})
+            elif kind == "separate" and stack:
+                stack[-1]["result"] = True
+            elif kind == "end" and stack:
+                top = stack.pop()
+                found.append((top["instr"].strip(), top["runs"]))
+        elif node.tag == W + "instrText" and stack and not stack[-1]["result"]:
+            stack[-1]["instr"] += node.text or ""
+        elif node.tag == W + "r":
+            for entry in stack:
+                if entry["result"]:
+                    entry["runs"].append(node)
+    return found
+
+
+def field_kinds(p: etree._Element) -> set[str]:
+    """Upper-case field names in a paragraph: ``{"SEQ", "REF"}``."""
+    return {instr.split(None, 1)[0].upper() for instr, _ in fields_of(p) if instr}

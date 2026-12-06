@@ -30,7 +30,7 @@ from lxml import etree
 from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_preflight import UnsupportedDocxError, find_textboxes, open_docx, preflight
 from thesis_format.analyze.docx_reader import (
-    MC, W, StyleIndex, body_blocks, formula_children, has_anchor, has_visible_content, heading_level,
+    MC, W, StyleIndex, body_blocks, field_kinds, formula_children, has_anchor, has_visible_content, heading_level,
     in_textbox, is_discardable_sdt, is_formula_object, norm, para_text, paragraph_style_id, runs_of,
 )
 from thesis_format.errors import refuse_overwrite
@@ -44,6 +44,8 @@ _SHORT = 40  # characters: the longest text a font-only heading hint can be
 class Classified:
     role: str
     confidence: float
+    #: what the block is when a condition that cannot be checked yet fails (a loose caption that is not next to a figure or table)
+    alt: Optional["Classified"] = None
 
 
 @dataclass
@@ -234,6 +236,10 @@ class _Classifier:
         """A caption pattern is only trusted next to the picture or table it names: "图1-1 给出了结果" is a sentence."""
         wanted = {"figure_caption": "figure", "table_caption": "table"}
         for i, result in enumerate(out):
+            if result.alt is not None:  # a caption without the hyphen: only next to its figure or table
+                around = [out[j].role for j in (i - 1, i + 1) if 0 <= j < len(out)]
+                out[i] = Classified(result.role, result.confidence) if wanted[result.role] in around else result.alt
+                continue
             if result.role not in wanted or result.confidence != 0.9:
                 continue
             around = [out[j].role for j in (i - 1, i + 1) if 0 <= j < len(out)]
@@ -321,6 +327,10 @@ class _Classifier:
         caption = self._caption(p, text)
         if caption:
             return caption
+        return self._rest(p, text)
+
+    def _rest(self, p: etree._Element, text: str) -> Classified:
+        """What a paragraph is when it is no title, no heading, no caption: abstract text, list item, font hint, body."""
         if self.section in ("abstract", "abstract_en"):
             return Classified(self.section, 0.9)
         if pat.LIST_ITEM_RE.match(text) or _has_numpr(p) or _style_name(p, self.styles).startswith("list"):
@@ -408,7 +418,14 @@ class _Classifier:
     def _caption(self, p: etree._Element, text: str) -> Optional[Classified]:
         match = pat.CAPTION_RE.match(text)
         named = _style_name(p, self.styles) in ("caption", "题注", "图题", "表题")
+        if text.startswith(("图", "表")) and len(text) <= 80 and not text.endswith("。") \
+                and field_kinds(p) & {"SEQ", "STYLEREF"}:
+            return Classified("figure_caption" if text.startswith("图") else "table_caption", 0.95)  # made by Word's "insert caption"
         if not match and not named:
+            loose = pat.LOOSE_CAPTION_RE.match(text)
+            if loose and len(text) <= 80 and not text.endswith("。"):
+                return Classified("figure_caption" if loose.group(1) == "图" else "table_caption", 0.85,
+                                  alt=self._rest(p, text))
             return None
         if match:
             role = "figure_caption" if match.group(1) == "图" else "table_caption"

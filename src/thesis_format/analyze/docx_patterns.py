@@ -15,6 +15,10 @@ H1_LOOSE_RE = re.compile(rf"^(?:[{_CN}]+\s*[、.．]|\d+\s*[、.．]|\d+\s+)\s*"
 H2_LOOSE_RE = re.compile(rf"^[（(][{_CN}]+[)）]\s*")
 APPENDIX_RE = re.compile(r"^附录\s*([A-Z])\s*[:：、.．]?\s*(.*)$", re.S)
 CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$", re.S)
+#: "图1 标题", "表 1 实验统计": a caption without the hyphen; only trusted next to a figure or a table
+LOOSE_CAPTION_RE = re.compile(r"^(图|表)\s*(\d+)(?![\d\-.－–—A-Za-z])\s*(\S.*)$", re.S)
+#: the number as the school wants it: 图1-1, 表A-1
+SCHOOL_CAPTION_RE = re.compile(r"^(图|表)([A-Z]|\d+)-(\d+)(?!\d)")
 REFERENCE_LABEL_RE = re.compile(r"^\s*\[\s*(\d+)\s*\]\s*")
 KEYWORDS_RE = re.compile(r"^关键[词字]\s*[:：]?")
 KEYWORDS_EN_RE = re.compile(r"^key\s*words?\s*[:：]?", re.IGNORECASE)
