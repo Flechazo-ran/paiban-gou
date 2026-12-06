@@ -42,7 +42,8 @@ _ENV_RE = re.compile(r"\\begin\{([A-Za-z*]+)\}")
 _ENV_OPTION = re.compile(r"\\begin\{(aligned|array)\}\[")
 # latex2mathml turns these into plain text or garbage without any error.
 _UNSUPPORTED_SOURCE = re.compile(r"\\tag\b|\\operatorname\*")
-# latex2mathml loses the upright style of a single-letter \mathrm{d}.
+# latex2mathml loses the upright style of a single-letter \mathrm{d}. A doubled brace
+# makes it keep mathvariant="normal", the same as \mathrm{dx}.
 _SINGLE_MATHRM = re.compile(r"\\mathrm\{\s*([A-Za-z])\s*\}")
 
 # \big \Big \bigg \Bigg with an optional l, r or m. latex2mathml turns them into
@@ -109,7 +110,7 @@ def _preprocess(latex: str) -> str:
     # not even valid XML. `split` produces a proper table with the same layout.
     latex = latex.replace(r"\begin{aligned}", r"\begin{split}")
     latex = latex.replace(r"\end{aligned}", r"\end{split}")
-    return _SINGLE_MATHRM.sub(r"\\text{\1}", latex)
+    return _SINGLE_MATHRM.sub(r"\\mathrm{{\1}}", latex)
 
 
 def _local(node: etree._Element) -> str:
