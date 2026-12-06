@@ -1,0 +1,124 @@
+# Beijing Institute of Graphic Communication (BIGC), master's thesis (professional degree).
+# Source of every value: docs/specs/2026-12-05-thesis-format-design.md section 3.2.
+# Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符.
+school: bigc
+name: 北京印刷学院硕士学位论文（专业学位）
+
+page:
+  width: 210mm
+  height: 297mm
+  margin_top: 30mm
+  margin_bottom: 25mm
+  margin_left: 25mm
+  margin_right: 25mm
+  gutter: 10mm
+  header_distance: 16mm
+  footer_distance: 15mm
+
+fonts:
+  cjk_body: 宋体
+  cjk_heading: 黑体
+  latin: Times New Roman
+  math: Cambria Math
+
+header:
+  left_text: 北京印刷学院硕士学位论文
+  right_tab: 150mm        # text width = 210 - 25 - 25 - 10 (gutter)
+  border: 0.5pt
+  max_right_chars: 25     # longer right-hand text gets a warning
+
+page_numbers:
+  front_format: upperRoman   # abstract .. lists
+  body_format: decimal       # chapter 1 .. declaration
+
+# title = heading text, header = right-hand header text (defaults to title)
+parts:
+  abstract: {title: 摘要}
+  abstract_en: {title: ABSTRACT}
+  toc: {title: 目录}
+  figures: {title: 图清单}
+  tables: {title: 表清单}
+  symbols: {title: 主要符号说明}
+  conclusion: {title: 结论}
+  references: {title: 参考文献}
+  acknowledgement: {title: 致谢}
+  declaration: {title: 独创性声明和学位论文授权使用声明}
+
+front_order: [abstract, abstract_en, toc, figures, tables, symbols]
+back_order: [references, appendix, acknowledgement, declaration]
+
+labels:
+  keywords: "关键词："
+  keywords_en: "KEYWORDS："
+  keywords_sep: "；"
+  keywords_en_sep: "; "
+
+numbering:
+  chapter: "第{n}章"
+  section: "{chapter}.{n}"
+  subsection: "{chapter}.{section}.{n}"
+  heading_separator: "  "
+  figure: "图{chapter}-{n}"
+  table: "表{chapter}-{n}"
+  equation: "（{chapter}-{n}）"
+  equation_ref: "式{number}"
+  appendix: "附录{letter}"
+  caption_separator: " "
+
+styles:
+  normal:   {name: Normal, size: 小四, font: body, line: single}
+  heading_1: {name: heading 1, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, outline_level: 1, keep_next: true, keep_lines: true}
+  heading_2: {name: heading 2, size: 小三, font: heading, align: left, line: single, before: 24pt, after: 18pt, outline_level: 2, keep_next: true, keep_lines: true}
+  heading_3: {name: heading 3, size: 四号, font: heading, align: left, line: single, before: 24pt, after: 18pt, outline_level: 3, keep_next: true, keep_lines: true}
+  toc_title: {name: TOC Heading, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
+  toc_1: {name: toc 1, size: 小四, font: body, line: single, before: 6pt, after: 0pt, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_2: {name: toc 2, size: 小四, font: body, line: single, before: 6pt, after: 0pt, left_indent: 2字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_3: {name: toc 3, size: 小四, font: body, line: single, before: 6pt, after: 0pt, left_indent: 4字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  body: {name: 论文正文, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  keywords: {name: 关键词, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  appendix_body: {name: 附录正文, size: 五号, font: body, align: justify, line: 16pt, first_line: 2字符}
+  figure: {name: 图片, size: 小四, font: body, align: center, line: single, before: 20pt, after: 0pt, keep_next: true}
+  figure_caption: {name: 图题, size: 五号, font: body, align: center, line: single, before: 0pt, after: 20pt}
+  table_caption: {name: 表题, size: 五号, font: body, align: center, line: single, before: 20pt, after: 0pt, keep_next: true}
+  table_text: {name: 表内文字, size: 五号, font: body, align: center, line: single}
+  equation: {name: 公式, size: 小四, font: body, align: left, line: single, before: 6pt, after: 6pt, tabs: [{pos: 75mm, align: center}, {pos: 150mm, align: right}]}
+  equation_cell: {name: 公式单元格, size: 小四, font: body, align: center, line: single}
+  equation_number: {name: 公式编号, size: 小四, font: body, align: right, line: single}
+  reference: {name: 参考文献条目, size: 五号, font: body, align: justify, line: 16pt}
+  appendix_title: {name: 附录标题, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
+  # clear_tabs removes the centre/right tab stops (7.62 cm / 15.24 cm) that the
+  # built-in header style carries in Word templates.
+  header: {name: header, size: 五号, font: body, line: single, tabs: [{pos: 150mm, align: right}], clear_tabs: [7.62cm, 15.24cm]}
+  footer: {name: footer, size: 小五, font: body, align: center, line: single, clear_tabs: [7.62cm, 15.24cm]}
+  footnote_text: {name: footnote text, size: 小五, font: body, align: justify, line: single}
+  footnote_ref: {name: footnote reference, kind: character, size: 小四, font: body, superscript: true}
+  decl_title: {name: 声明标题, size: 三号, font: heading, align: center, line: single, before: 24pt, after: 18pt, keep_next: true}
+  decl_body: {name: 声明正文, size: 小四, font: body, align: justify, line: 20pt, first_line: 2字符}
+  decl_line: {name: 声明签名行, size: 小四, font: body, align: left, line: 20pt}
+
+references:
+  label: "[{n}]"
+  tiers:
+    - {up_to: 9, indent: 0.64cm}
+    - {up_to: 99, indent: 0.74cm}
+    - {indent: 0.9cm}
+
+table:
+  top_rule: 1.5pt
+  header_rule: 0.75pt
+  bottom_rule: 1.5pt
+  space_after: 20pt
+  symbol_widths: [30mm, 90mm, 30mm]
+
+equation:
+  wide_threshold: 75mm     # wider formulas switch to the 3-column table layout
+  est_char_width: 2.3mm    # heuristic width of one formula symbol at 12 pt
+  table_widths: [20mm, 110mm, 20mm]
+
+toc:
+  levels: 3
+  placeholder: 请右键更新域以生成目录
+  list_placeholder: 请右键更新域以生成清单
+  update_fields_on_open: true
+
+declaration_file: declaration.yaml
