@@ -8,9 +8,14 @@ from docx.opc.part import Part
 from lxml import etree
 
 from thesis_format.layout.styles import style_id
-from thesis_format.layout.xmlutil import M_NS, el, text_run
+from thesis_format.layout.xmlutil import M_NS, W_NS, el, text_run
 
-_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+#: Children of ``w:settings`` that follow ``w:footnotePr`` in the CT_Settings sequence.
+_AFTER_FOOTNOTE_PR = frozenset(
+    "endnotePr compat docVars rsids mathPr attachedSchema themeFontLang clrSchemeMapping "
+    "doNotIncludeSubdocsInStats doNotAutoCompressPictures forceUpgrade captions readModeInkLockDown "
+    "smartTagType schemaLibrary shapeDefaults doNotEmbedSmartTags decimalSymbol listSeparator".split()
+)
 
 
 class FootnoteCollector:
@@ -40,10 +45,13 @@ def _separator(kind: str, fid: int) -> etree._Element:
 
 
 def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
-    """Create the footnotes part and relate it to the document (no-op when empty)."""
+    """Create the footnotes part, relate it to the document and declare it in settings.xml.
+
+    Does nothing when there are no footnotes. Run ``apply_settings`` first: it rebuilds settings.xml.
+    """
     if not collector:
         return
-    root = etree.Element(f"{{{_W}}}footnotes", nsmap={"w": _W, "m": M_NS})
+    root = etree.Element(f"{{{W_NS}}}footnotes", nsmap={"w": W_NS, "m": M_NS})
     root.append(_separator("separator", -1))
     root.append(_separator("continuationSeparator", 0))
     for i, nodes in enumerate(collector.entries, start=1):
@@ -60,3 +68,15 @@ def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
     package = doc.part.package
     part = Part(PackURI("/word/footnotes.xml"), CONTENT_TYPE.WML_FOOTNOTES, blob, package)
     doc.part.relate_to(part, RELATIONSHIP_TYPE.FOOTNOTES)
+    _add_footnote_pr(doc)
+
+
+def _add_footnote_pr(doc: Document) -> None:
+    """Insert ``w:footnotePr`` into settings.xml at its schema position."""
+    root = doc.settings.element
+    pr = el("footnotePr", el("footnote", id=-1), el("footnote", id=0))
+    for child in root:
+        if etree.QName(child).localname in _AFTER_FOOTNOTE_PR:
+            child.addprevious(pr)
+            return
+    root.append(pr)

@@ -27,7 +27,7 @@ def para(doc, text, style="ThesisBody"):
 def make(profile, warnings=None):
     doc = new_document()
     build_styles(doc, profile)
-    apply_settings(doc, profile, footnotes=False)
+    apply_settings(doc, profile)
     para(doc, "摘要内容")
     close_section(doc, SectionPlan("abstract", "摘要", "upperRoman", 1), profile, last=False, warnings=warnings)
     para(doc, "第一章内容")

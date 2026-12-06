@@ -329,8 +329,8 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         plans.append(plan)
 
+    apply_settings(builder.doc, profile)
     attach_footnotes(builder.doc, builder.collector)
-    apply_settings(builder.doc, profile, footnotes=bool(builder.collector))
     output.parent.mkdir(parents=True, exist_ok=True)
     save_document(builder.doc, output)
     # a requested symbols list without its table has already stopped the build in _plan_parts

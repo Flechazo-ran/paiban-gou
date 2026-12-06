@@ -8,6 +8,7 @@ from thesis_format.layout.figures import add_caption, add_figure
 from thesis_format.layout.footnotes import FootnoteCollector, attach_footnotes
 from thesis_format.layout.package import new_document, save_document
 from thesis_format.layout.references import add_reference
+from thesis_format.layout.settings import apply_settings
 from thesis_format.layout.styles import build_styles
 from thesis_format.layout.xmlutil import text_of, text_run
 from thesis_format.profile import load_profile
@@ -162,3 +163,34 @@ def test_tall_pictures_are_limited_in_height_too(doc, profile, tmp_path, write_p
     assert shapes[1].width == pytest.approx(150 * emu, abs=3)  # width is the binding limit
     assert shapes[1].height / shapes[1].width == pytest.approx(900 / 1600, abs=1e-3)
     assert shapes[2].width < 150 * emu and shapes[2].height < max_h * emu  # small stays as it is
+
+
+def _saved_parts(doc, path):
+    import zipfile
+
+    save_document(doc, path)
+    z = zipfile.ZipFile(path)
+    return z, etree.fromstring(z.read("word/settings.xml"))
+
+
+def test_attach_footnotes_adds_footnote_pr_to_settings_in_schema_order(doc, profile, tmp_path):
+    apply_settings(doc, profile)
+    collector = FootnoteCollector()
+    collector.add([text_run("脚注")])
+    attach_footnotes(doc, collector)
+    z, settings = _saved_parts(doc, tmp_path / "t.docx")
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    names = [etree.QName(c).localname for c in settings]
+    assert names.count("footnotePr") == 1
+    assert "word/footnotes.xml" in z.namelist()
+    assert names.index("updateFields") < names.index("footnotePr") < names.index("compat")
+    ids = settings.xpath("w:footnotePr/w:footnote/@w:id", namespaces={"w": W})
+    assert ids == ["-1", "0"]
+
+
+def test_without_footnotes_neither_settings_entry_nor_part(doc, profile, tmp_path):
+    apply_settings(doc, profile)
+    attach_footnotes(doc, FootnoteCollector())
+    z, settings = _saved_parts(doc, tmp_path / "t.docx")
+    assert "footnotePr" not in [etree.QName(c).localname for c in settings]
+    assert "word/footnotes.xml" not in z.namelist()

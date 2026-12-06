@@ -16,8 +16,11 @@ _NS = (
 )
 
 
-def apply_settings(doc: Document, profile: Profile, *, footnotes: bool) -> None:
-    """Rebuild settings.xml. Element order follows the CT_Settings schema."""
+def apply_settings(doc: Document, profile: Profile) -> None:
+    """Rebuild settings.xml. Element order follows the CT_Settings schema.
+
+    Call this before ``attach_footnotes``: that adds ``w:footnotePr`` when there are footnotes.
+    """
     parts = [
         '<w:zoom w:percent="100"/>',
         '<w:defaultTabStop w:val="420"/>',
@@ -25,8 +28,6 @@ def apply_settings(doc: Document, profile: Profile, *, footnotes: bool) -> None:
     ]
     if profile.toc.update_fields_on_open:
         parts.append('<w:updateFields w:val="true"/>')
-    if footnotes:
-        parts.append('<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>')
     parts.append(
         "<w:compat>"
         '<w:useFELayout/>'

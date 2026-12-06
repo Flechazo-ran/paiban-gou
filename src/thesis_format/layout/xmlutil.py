@@ -30,7 +30,7 @@ def text_run(text: str, *, bold=False, italic=False, superscript=False,
     if style:
         rpr.append(el("rStyle", val=style))
     if font:
-        rpr.append(el("rFonts", ascii=font, hAnsi=font, cs=font))
+        rpr.append(el("rFonts", ascii=font, hAnsi=font, eastAsia=font, cs=font))
     if bold:
         rpr.append(el("b"))
     if italic:

@@ -145,3 +145,11 @@ def test_footnotes_follow_the_same_citation_rule():
     (entry,) = ctx.collector.entries
     got = [(text_of(r), r.find(qn("w:rPr")) is not None and r.find(qn("w:rPr")).find(qn("w:vertAlign")) is not None) for r in entry]
     assert got == [("参考文献", False), ("[7]", True), ("指出，另见", False), ("[8]", True), ("。", False)]
+
+
+def test_text_run_font_fills_all_four_font_slots():
+    from thesis_format.layout.xmlutil import text_run
+
+    fonts = text_run("x", font="Courier New").find(qn("w:rPr")).find(qn("w:rFonts"))
+    for slot in ("ascii", "hAnsi", "eastAsia", "cs"):
+        assert fonts.get(qn(f"w:{slot}")) == "Courier New"

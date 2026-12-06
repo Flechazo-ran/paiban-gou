@@ -18,7 +18,7 @@ def profile():
 def doc(profile):
     d = new_document()
     build_styles(d, profile)
-    apply_settings(d, profile, footnotes=False)
+    apply_settings(d, profile)
     return d
 
 
