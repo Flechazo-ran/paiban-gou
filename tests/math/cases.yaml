@@ -1,0 +1,98 @@
+# 样例公式。每条：id、note（人工看渲染时要留意什么）、latex、expect（ok 或 unsupported）。
+# expect 为 ok 的写 checks：XPath 表达式，在 m:oMath 根上求值，结果必须为真。前缀 m: 是 OMML 命名空间，w: 是 WordprocessingML 命名空间。
+# expect 为 unsupported 的写 node：异常的 node 字段里必须包含这段文字。
+
+# ---- 第一组：分数、根号、上下标、文本、正斜体 ----
+- id: frac_simple
+  note: 最简分数
+  latex: '\frac{a}{b}'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:f/m:num)='a'"
+    - "string(/m:oMath/m:f/m:den)='b'"
+
+- id: frac_derivative
+  note: 微分算子 d 要用正体，y 和 x 用斜体
+  latex: '\frac{\mathrm{d}y}{\mathrm{d}x}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:f/m:num/m:r[m:rPr/m:nor][string(m:t)='d'])"
+    - "string(/m:oMath/m:f/m:num)='dy'"
+    - "string(/m:oMath/m:f/m:den)='dx'"
+
+- id: subscript_double
+  note: 双字符下标
+  latex: 'a_{ij}'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:sSub/m:e)='a'"
+    - "string(/m:oMath/m:sSub/m:sub)='ij'"
+
+- id: subsup_both
+  note: 上下标同时出现，必须是 sSubSup，不能拆成两层
+  latex: 'x_i^2'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:sSubSup[string(m:e)='x' and string(m:sub)='i' and string(m:sup)='2'])"
+
+- id: sqrt_sum_squares
+  note: 平方根，不显示根指数
+  latex: '\sqrt{x^2+y^2}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:rad/m:radPr/m:degHide[@m:val='1'])"
+    - "boolean(/m:oMath/m:rad/m:e/m:sSup)"
+    - "string(/m:oMath/m:rad/m:e)='x2+y2'"
+
+- id: root_cube
+  note: 三次方根，根指数 3 要显示
+  latex: '\sqrt[3]{x}'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:rad/m:deg)='3'"
+    - "string(/m:oMath/m:rad/m:e)='x'"
+    - "not(/m:oMath/m:rad/m:radPr/m:degHide)"
+
+- id: text_unit
+  note: 单位用 \text，正体
+  latex: 'v = 5\ \text{m/s}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:r[m:rPr/m:nor][string(m:t)='m/s'])"
+    - "not(/m:oMath/m:r[m:rPr/m:nor]/w:rPr)"
+
+- id: bold_symbols
+  note: 粗体矩阵、向量符号，三个字母都应是粗体
+  latex: '\mathbf{A}\mathbf{x}=\mathbf{b}'
+  expect: ok
+  checks:
+    - "count(/m:oMath/m:r[m:rPr/m:sty/@m:val='b'])=3"
+    - "boolean(/m:oMath/m:r[m:rPr/m:sty/@m:val='b'][string(m:t)='A'])"
+
+- id: mathrm_upright_subscript
+  note: 下标里的 max 是正体，不是三个斜体字母
+  latex: 'y_{\mathrm{max}}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:sSub/m:sub/m:r[m:rPr/m:sty/@m:val='p'][string(m:t)='max'])"
+
+- id: transfer_function
+  note: 二阶系统传递函数，分子分母里都有上下标
+  latex: 'G(s)=\frac{\omega_n^2}{s^2+2\zeta\omega_n s+\omega_n^2}'
+  expect: ok
+  checks:
+    - "boolean(/m:oMath/m:f/m:num/m:sSubSup[string(m:e)='ω' and string(m:sub)='n' and string(m:sup)='2'])"
+    - "count(/m:oMath/m:f/m:den/m:sSup)=1"
+    - "string(/m:oMath/m:f/m:den)='s2+2ζωns+ωn2'"
+
+- id: unsupported_unknown_command
+  note: 未知命令必须报不支持，不能静默变成文字
+  latex: '\foo x'
+  expect: unsupported
+  node: foo
+
+- id: unsupported_binom
+  note: 二项式系数转不了，要报不支持，不能画成没有分数线的普通分数
+  latex: '\binom{n}{k}'
+  expect: unsupported
+  node: mfrac
