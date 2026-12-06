@@ -677,3 +677,21 @@ def test_a_heading_with_a_digit_in_its_words_is_numbered_but_a_sentence_with_a_n
     assert "1.3  3D模型" in headings and "1.5 倍提升" not in headings
     assert "1.5 倍提升" in [para_text(p) for p in output_paragraphs(run.output) if style_of(p) == "ThesisBody"]
     assert run.result.problems == []
+
+
+def test_headings_toc_and_header_styles_of_the_word_draft_output_switch_off_auto_spacing(built_draft):
+    out = built_draft.output
+    styles = xml_of(out, "word/styles.xml")
+    document = xml_of(out, "word/document.xml")
+    ns = {"w": W[1:-1]}
+
+    def switches(sid):
+        ppr = styles.xpath(f'w:style[@w:styleId="{sid}"]/w:pPr', namespaces=ns)[0]
+        return [(ppr.find(W + n) is not None and ppr.find(W + n).get(W + "val")) for n in ("autoSpaceDE", "autoSpaceDN")]
+
+    headings = [p for p in document.iterfind(f".//{W}p") if style_of(p) in ("Heading1", "Heading2", "Heading3")]
+    assert headings
+    for sid in {style_of(p) for p in headings} | {"TOC1", "TOCHeading", "Header"}:
+        assert switches(sid) == ["0", "0"], sid
+    for sid in ("ThesisBody", "TableText", "FigureCaption", "TableCaption", "FootnoteText"):
+        assert switches(sid) == [False, False], sid

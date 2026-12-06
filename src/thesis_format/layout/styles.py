@@ -115,6 +115,9 @@ def _ppr(spec: StyleSpec, *, hanging: Length | None = None, extra_tabs=(),
     tabs = _tabs(spec, extra_tabs)
     if tabs is not None:
         ppr.append(tabs)
+    if not spec.autospace:  # schema order: after tabs, before spacing
+        ppr.append(el("autoSpaceDE", val=0))
+        ppr.append(el("autoSpaceDN", val=0))
     if spec.line == "single":
         line = dict(line=240, lineRule="auto")
     else:

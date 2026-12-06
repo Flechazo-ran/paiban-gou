@@ -249,6 +249,7 @@ class StyleSpec(_Model):
     outline_level: Optional[int] = None  # 1..3, written as w:outlineLvl 0..2
     keep_next: bool = False
     keep_lines: bool = False
+    autospace: bool = True  # False writes autoSpaceDE/DN = 0 (no automatic gap between CJK and Latin/digits)
     tabs: list[TabStop] = []
     clear_tabs: list[LengthT] = []
 
