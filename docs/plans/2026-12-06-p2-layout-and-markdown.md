@@ -21,7 +21,7 @@
 
 ### 这份计划的代码验证过什么、没验证什么
 
-计划里的每一段代码都在 `mktemp -d` 建的临时目录里按任务顺序重放过：先按 P1 计划的文件搭出骨架（`pyproject.toml`、`cli.py`、冒烟测试取自 P1 计划，`math/` 下的三个文件取自 P1 重放目录里**真实的** `latex_to_omml.py` 和 `omml.py`），然后每个任务先只放测试、确认失败，再放实现、确认通过，再跑全量测试，再提交。重放时 269 个测试通过，另有 1 个可选的 schema 校验测试在没有 XSD 时跳过（其中 3 个是 P1 的冒烟测试，P1 自己的公式测试没有放进来）。故障注入的测试用 `fake_unsupported_math` 把 `latex_to_omml` 换成会抛 `UnsupportedMath` 的替身，其余全部走真实的 P1。最后用示例论文和长目录样例生成了 docx，python-docx 能重新打开，最小自检通过，没有警告。
+计划里的每一段代码都在 `mktemp -d` 建的临时目录里按任务顺序重放过：先按 P1 计划的文件搭出骨架（`pyproject.toml`、`cli.py`、冒烟测试取自 P1 计划，`math/` 下的三个文件取自 P1 重放目录里**真实的** `latex_to_omml.py` 和 `omml.py`），然后每个任务先只放测试、确认失败，再放实现、确认通过，再跑全量测试，再提交。重放时 265 个测试通过，另有 1 个可选的 schema 校验测试在没有 XSD 时跳过（其中 3 个是 P1 的冒烟测试，P1 自己的公式测试没有放进来）。故障注入的测试用 `fake_unsupported_math` 把 `latex_to_omml` 换成会抛 `UnsupportedMath` 的替身，其余全部走真实的 P1。最后用示例论文和长目录样例生成了 docx，python-docx 能重新打开，最小自检通过，没有警告。
 
 额外的结构校验：用 ECMA-376 Transitional 的 `wml.xsd`（含公式的 `shared-math.xsd`，路径取自 P1 记录的 XSD 目录）校验了生成的文档、样式表、设置、页眉页脚和脚注，全部通过（页眉模板的 `mc:Ignorable` 属性按 Word 的做法先去掉）。这个校验在计划里是可选测试，没有 XSD 时跳过。
 
@@ -68,13 +68,11 @@
 - WPS 是否认它没有资料。
 - 所以计划里的做法是两个机制都用：`settings.xml` 的 `updateFields` 加目录、图清单、表清单这三种域的 `w:dirty="true"`，成本很低。无论哪个生效，**用户都要手动更新域**（人工检查清单第 28 项记录两者在 WPS 里的实际表现）。
 
-### 5. 引用角标：句子成分里的 `[n]` 不设上标
+### 5. 引用角标：一律上标
 
-- 规则（你的决定）：`[n]` 紧跟在「文献」「参考文献」后面（中间允许有空格）时，是句子成分，不设上标，和正文同字号，如「文献[12]提出」「由文献[3,5]可知」；其余情况都设上标。正文、表格单元格、图题、表题、脚注用同一条规则。
-- 依据：GB/T 7714-2015 第 10 章「参考文献标注法」的顺序编码制（10.1）。
-- **条款号没有核实到，所以这里不写条款号。** 我在 `北京印刷学院研究生学位论文撰写规范/` 下的 GB/T 7714-2015 PDF 里核对过：这份 PDF 是扫描图片，没有文字层，我用 OCR 逐页读了一遍。OCR 读到的第 10.1 节有 10.1.1（序号置于方括号中）、10.1.2（同一处引用多篇文献，序号用逗号，连续序号用短横线；示例「裴伟[570,83]提出…」把序号放在人名后面作句子成分）、10.1.3（引文页码），但**没有找到**「角标」「上标」「句子成分」这类字样，也就是说「序号作句子成分时不写成角标」这条规则的原文我没有读到，示例里序号的字号也没法从扫描图上确认。OCR 对小字不可靠，可能漏读，所以结论是「没找到」，不是「标准里没有」。
-- 学校的规范 4.7.8 要求引用序号「置于所引内容最后一个字的右上角，用小四号字体的上角标」，没有区分句子成分的情形。按你的决定，句子成分的情形以 GB/T 7714 为准。
-- 触发条件只有「文献」「参考文献」两个词（`citations.SENTENCE_LEAD`）。「见[3]」「如[5]所示」这类仍设上标；`文献综述[2]` 中间有字，也设上标。要扩大范围，改这个常量和对应的测试。
+按用户决定，所有引用一律上标（学校规范 4.7.8）：正文、表格单元格、图题、表题、脚注里的 `[n]` 都设成上标，包括紧跟在「文献」后面的「文献[12]方法」。
+
+GB/T 7714 关于序号作句子成分的例外未采用，扫描件里也未核实到原文：北京印刷学院资料目录下的 GB/T 7714-2015 PDF 是扫描图，没有文字层，我用 OCR 读过第 10 章「参考文献标注法」的 10.1 顺序编码制，没有找到「角标」「上标」「句子成分」这类字样（OCR 对小字不可靠，可能漏读）。
 
 ### 6. 动手时发现的 python-docx 和 Markdown 解析器的行为
 
@@ -117,8 +115,8 @@
 | 21 | 摘要段落的 `index` 是真实的文件行号 | 审核意见：人和工具靠它定位 | `markdown_analyzer._paragraph_lines` |
 | 22 | `lists`、`abstract`、`keywords` 的类型错误先校验，报中文错误和行号 | 审核意见 | `markdown_analyzer._front_matter_blocks` |
 | 23 | 图题、表题保留行内内容：斜体、行内公式都渲染，不再原样输出 `$`、`*` | 审核意见：物理量符号常出现在图题表题里 | `from_markdown._caption` |
-| 24 | 引用角标：`[n]` 紧跟在「文献」「参考文献」后面（可有空格）时不设上标，其余设上标；正文、表格单元格、图题、表题、脚注用同一条规则 | 你的决定，依据 GB/T 7714-2015 顺序编码制的标注规则，见研究结论第 5 条。示例论文里「文献[12]方法」保持正文字号 | `citations.split_citations` |
-| 25 | 脚注支持加粗、斜体、行内代码、行内公式；不支持脚注里再放脚注和图片（analyze 报错）；多个段落用空格连起来；脚注里的 `[n]` 和正文同一条规则 | 审核意见：脚注可能含公式 | `footnotes.py`、`inline.py` |
+| 24 | 引用角标：`[n]` 一律设成上标，正文、表格单元格、图题、表题、脚注用同一条规则，「文献[12]」也不例外 | 你的决定：正文里一般写成「某某等提出[12]」，不会直接写「文献[12]提出」；学校规范 4.7.8。见研究结论第 5 条 | `citations.split_citations` |
+| 25 | 脚注支持加粗、斜体、行内代码、行内公式；不支持脚注里再放脚注和图片（analyze 报错）；多个段落用空格连起来；脚注里的 `[n]` 和正文一样设成上标 | 审核意见：脚注可能含公式 | `footnotes.py`、`inline.py` |
 | 26 | 参考文献下用 `- [1] …` 列表写法时，去掉 `[n]` 并纳入顺序校验（不是禁止） | 作者两种写法都会用；去掉再校验，比报错更省事，也不会出现两个编号 | `markdown_analyzer._reference_entries` |
 | 27 | 图片高度也限制：不超过版心高度减去图前后间距和两行图题，等比缩放 | 审核意见：竖长图会被裁切，或者图和图题被拆到两页 | `figures.max_figure_size_mm` |
 | 28 | 紧挨着的两张超宽公式表格之间用 1 磅高的段落隔开 | Word 会合并相邻的表格，我没法验证，保留段落但不撑出整行空白 | `ThesisEquationGap` |
@@ -3509,11 +3507,11 @@ git commit -m "feat(layout): add equation layout with wide-formula table fallbac
 对应设计文档 §7 的「图」「引用上标」「参考文献」「声明页」，以及 §2 的「保留脚注」。
 
 要点：
-- 引用：识别 `[1]`、`[1,3-5]`、`[1，3–5]`、`[1～3]` 和带页码的 `[1]15-19`（页码在方括号外面，一起设成上标）。编号从 1 开始（`[1-9]\d*`），所以 `a[0]`、`b[01]` 不会被当成引用。**句子成分里的引用不设上标**：`[n]` 紧跟在「文献」或「参考文献」后面（中间可以有空格，「文献」也可以在前一个 run 里），如「文献[12]提出」「由参考文献 [3,5] 可知」，保持正文字号；其余情况一律上标。`split_citations(text, preceding)` 的 `preceding` 参数就是为「文献」和 `[n]` 分在两个 run 里准备的。依据见「研究结论」第 5 条。同一个函数 P3 处理 Word 初稿时也会用。
+- 引用：识别 `[1]`、`[1,3-5]`、`[1，3–5]`、`[1～3]` 和带页码的 `[1]15-19`（页码在方括号外面，一起设成上标）。编号从 1 开始（`[1-9]\d*`），所以 `a[0]`、`b[01]` 不会被当成引用。**所有 `[n]` 一律设成上标**，包括紧跟在「文献」后面的（规范 4.7.8，见「研究结论」第 5 条）。相邻的引用（`[1][2]`）合并成一个 run。同一个函数 P3 处理 Word 初稿时也会用。
 - 图：图片段落居中、单倍行距、与下段同页（都在 `ThesisFigure` 样式里）；宽度不超过版心 150 mm，高度不超过「版心高度 242 mm 减去图前后的间距和两行图题」（约 216.8 mm），超过的按比例同时缩小，保持长宽比；题注写进图片的 `descr`。
 - 参考文献：`[n]`、制表符、正文。按编号位数选悬挂缩进的档位（1～9 一档，10～99 一档，100 以上一档）。
 - 声明页：按配置里的片段逐个生成。两个标题都用没有大纲级别的 `DeclarationTitle`，不会被 `\o`、`\u` 收进目录；第一个标题后面插一个隐藏的 TC 域 `TC "独创性声明和学位论文授权使用声明" \l 1`（三个带 `vanish` 的 run：begin、域代码、end），主目录的 `\f` 把它收成一项。签名行用制表位对齐，空白由 `space_before` 和全角空格控制。
-- 脚注：python-docx 没有脚注支持，这里自己写 `footnotes.xml`（含分隔符条目 -1 和 0），挂到文档部件上；`settings.xml` 里同步写 `footnotePr`。没有脚注时不生成这个部件。脚注内容是一串 run 和公式节点，不是纯文字：支持加粗、斜体、行内代码、行内公式（转不了的标红并进警告）；不支持脚注里再放脚注、图片（analyze 报错并给出行号）；同一个脚注的多个段落用一个空格连起来；脚注里的 `[n]` 和正文用同一条规则。
+- 脚注：python-docx 没有脚注支持，这里自己写 `footnotes.xml`（含分隔符条目 -1 和 0），挂到文档部件上；`settings.xml` 里同步写 `footnotePr`。没有脚注时不生成这个部件。脚注内容是一串 run 和公式节点，不是纯文字：支持加粗、斜体、行内代码、行内公式（转不了的标红并进警告）；不支持脚注里再放脚注、图片（analyze 报错并给出行号）；同一个脚注的多个段落用一个空格连起来；脚注里的 `[n]` 和正文一样设成上标。
 
 **Files:**
 - Create: `src/thesis_format/layout/citations.py`
@@ -3559,28 +3557,18 @@ def test_split_citations(text, expected):
 @pytest.mark.parametrize(
     "text,expected",
     [
-        # a citation that is part of the sentence stays in the running text
-        ("文献[12]提出", [("文献[12]提出", False)]),
-        ("由文献[3,5]可知", [("由文献[3,5]可知", False)]),
-        ("参考文献 [3-5] 中", [("参考文献 [3-5] 中", False)]),
-        ("见文献\u3000[7]和文献  [8]。", [("见文献\u3000[7]和文献  [8]。", False)]),
-        ("文献[1]15-19提出", [("文献[1]15-19提出", False)]),
-        # everything else is a superscript mark
-        ("研究[4]表明", [("研究", False), ("[4]", True), ("表明", False)]),
-        ("见文献中的结论[4]", [("见文献中的结论", False), ("[4]", True)]),
+        # every citation mark is a superscript, also right after the word 文献
+        ("文献[12]提出", [("文献", False), ("[12]", True), ("提出", False)]),
+        ("由文献[3,5]可知", [("由文献", False), ("[3,5]", True), ("可知", False)]),
+        ("参考文献 [3-5] 中", [("参考文献 ", False), ("[3-5]", True), (" 中", False)]),
+        ("文献[1]15-19提出", [("文献", False), ("[1]15-19", True), ("提出", False)]),
+        ("某某等提出[12]。", [("某某等提出", False), ("[12]", True), ("。", False)]),
         ("文献综述[2]", [("文献综述", False), ("[2]", True)]),
-        ("文献[12]提出，另见[13]", [("文献[12]提出，另见", False), ("[13]", True)]),
         ("[5]在文献开头", [("[5]", True), ("在文献开头", False)]),
     ],
 )
-def test_a_citation_after_the_word_wenxian_is_not_a_superscript(text, expected):
+def test_every_citation_is_a_superscript_even_after_the_word_wenxian(text, expected):
     assert split_citations(text) == expected
-
-
-def test_the_word_may_sit_in_a_run_before_the_text():
-    assert split_citations("[12]提出", "这篇文献") == [("[12]提出", False)]
-    assert split_citations("[12]提出", "这篇文献 ") == [("[12]提出", False)]
-    assert split_citations("[12]提出", "这篇综述") == [("[12]", True), ("提出", False)]
 ```
 
 **`tests/test_layout_blocks.py`**
@@ -3775,17 +3763,11 @@ _NUM = rf"[1-9]\d*(?:\s*[{_DASH}]\s*[1-9]\d*)?"  # reference numbers start at 1:
 CITATION_RE = re.compile(rf"\[\s*{_NUM}(?:\s*[,，]\s*{_NUM})*\s*\](?:\d+(?:[{_DASH}]\d+)?)?")
 
 
-#: A citation that is part of the sentence ("文献[12]提出", "由参考文献 [3,5]可知") is not a
-#: superscript mark (GB/T 7714-2015, numeric style): it follows the word 文献 (also the end of
-#: 参考文献), spaces allowed in between, and has the size of the running text.
-SENTENCE_LEAD = "文献"
-
-
-def split_citations(text: str, preceding: str = "") -> list[tuple[str, bool]]:
+def split_citations(text: str) -> list[tuple[str, bool]]:
     """Split ``text`` into ``(segment, is_superscript)`` pieces, in order.
 
-    ``preceding`` is the text just before ``text`` in the same paragraph (it may sit in
-    another run), so that ``**文献**[12]`` is recognised too.
+    Every citation mark is a superscript, wherever it stands (rule 4.7.8). Neighbouring
+    marks such as ``[1][2]`` are joined into one piece.
     """
     out: list[tuple[str, bool]] = []
 
@@ -3797,9 +3779,9 @@ def split_citations(text: str, preceding: str = "") -> list[tuple[str, bool]]:
 
     pos = 0
     for match in CITATION_RE.finditer(text):
-        before = (preceding + text[:match.start()]).rstrip()
-        add(text[pos:match.start()], False) if match.start() > pos else None
-        add(match.group(0), not before.endswith(SENTENCE_LEAD))
+        if match.start() > pos:
+            add(text[pos:match.start()], False)
+        add(match.group(0), True)
         pos = match.end()
     if pos < len(text):
         add(text[pos:], False)
@@ -4003,7 +3985,7 @@ def attach_footnotes(doc: Document, collector: FootnoteCollector) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/test_citations.py tests/test_layout_blocks.py -q`
-Expected: `29 passed`
+Expected: `25 passed`
 
 再跑一遍全量测试，确认没有破坏前面的任务：
 
@@ -5702,12 +5684,10 @@ def test_footnotes_keep_bold_italic_and_inline_formulas():
     assert ctx.warnings == []
 
 
-def test_wenxian_citations_are_plain_in_every_context():
+def test_citations_are_superscript_after_wenxian_and_across_runs():
     p, _ = render("文献[12]提出，**文献**[3]和 `x` 文献 [4]；研究[5]表明")
-    assert runs(p)[0] == ("文献[12]提出，", False)
-    texts = runs(p)
-    assert [t for t, sup in texts if sup] == ["[5]"]  # only the one that is not part of a sentence
-    assert "".join(t for t, _ in texts) == "文献[12]提出，文献[3]和 x 文献 [4]；研究[5]表明"
+    assert [t for t, sup in runs(p) if sup] == ["[12]", "[3]", "[4]", "[5]"]
+    assert "".join(t for t, _ in runs(p)) == "文献[12]提出，文献[3]和 x 文献 [4]；研究[5]表明"
 
 
 def test_footnotes_follow_the_same_citation_rule():
@@ -5718,7 +5698,7 @@ def test_footnotes_follow_the_same_citation_rule():
     render_inline(OxmlElement("w:p"), inlines[0].children, ctx, 5)
     (entry,) = ctx.collector.entries
     got = [(text_of(r), r.find(qn("w:rPr")) is not None and r.find(qn("w:rPr")).find(qn("w:vertAlign")) is not None) for r in entry]
-    assert got == [("参考文献[7]指出，另见", False), ("[8]", True), ("。", False)]
+    assert got == [("参考文献", False), ("[7]", True), ("指出，另见", False), ("[8]", True), ("。", False)]
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
@@ -5863,7 +5843,6 @@ class InlineContext:
 class _Marks:
     bold: int = 0
     italic: int = 0
-    tail: str = ""  # the last characters written before the current text (for "文献[12]")
 
 
 def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line: int,
@@ -5876,7 +5855,6 @@ def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line:
         if key not in ctx.refs:
             raise MarkdownError(line, f"引用了没有编号的 {key}")
         p.append(text_run(ctx.refs[key], bold=bool(marks.bold), italic=bool(marks.italic)))
-        marks.tail = ctx.refs[key]
         pos = match.end()
     _plain(p, text[pos:], marks, citations)
 
@@ -5884,10 +5862,9 @@ def _text(p: etree._Element, text: str, marks: _Marks, ctx: InlineContext, line:
 def _plain(p: etree._Element, text: str, marks: _Marks, citations: bool) -> None:
     if not text:
         return
-    pieces = split_citations(text, marks.tail) if citations else [(text, False)]
+    pieces = split_citations(text) if citations else [(text, False)]
     for piece, is_citation in pieces:
         p.append(text_run(piece, bold=bool(marks.bold), italic=bool(marks.italic), superscript=is_citation))
-    marks.tail = (marks.tail + text)[-40:]
 
 
 def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, line: int,
@@ -5916,14 +5893,12 @@ def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, li
             marks.italic -= 1
         elif kind == "code_inline":
             p.append(text_run(tok.content, font=CODE_FONT))
-            marks.tail = ""
         elif kind in ("link_open", "link_close"):
             continue
         elif kind == "math_inline":
             nodes, _ = math_nodes(tok.content, display=False, location=ctx.where(line), warnings=ctx.warnings)
             for node in nodes:
                 p.append(node)
-            marks.tail = ""
         elif kind == "footnote_ref":
             label = tok.meta["label"]
             if label not in ctx.footnote_tokens:
@@ -5931,7 +5906,6 @@ def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, li
             body = el("p")  # footnotes keep bold, italic, inline formulas and the same citation rule
             render_inline(body, ctx.footnote_tokens[label], ctx, line, citations=True)
             p.append(ctx.collector.reference_run(ctx.collector.add(list(body))))
-            marks.tail = ""
         else:
             raise MarkdownError(line, f"行内内容暂不支持：{kind}")
 ```
@@ -5969,7 +5943,7 @@ git commit -m "feat(build): add automatic numbering and inline rendering" -m "Co
 
 符号表在 build 时按符号的英文字母顺序排序（规范 3.4），整行一起移动；排序键是符号里的字母和数字（`$\alpha$` 按 alpha，`$s_i$` 按 si），不分大小写，先去掉只起修饰作用的命令（`\hat`、`\bar`、`\vec`、`\tilde`、`\dot`、`\mathbf`、`\mathrm`、`\text` 等：`$\hat{I}$` 按 i，`$\mathbf{x}$` 按 x）。表头行不动。
 
-「紧跟表格之后」的状态只在一节之内有效：每一节开头都清零，所以以表格结尾的附录后面，致谢的第一段不会错套「表后正文」样式。图题、表题通过 `render_inline` 渲染，行内公式和斜体都保留；正文、表格单元格、图题、表题、脚注用同一条引用规则：`[n]` 紧跟在「文献」「参考文献」后面不设上标，其余设上标（摘要里不放引用）。示例论文里表3-2 的「文献[12]方法」因此保持正文字号。
+「紧跟表格之后」的状态只在一节之内有效：每一节开头都清零，所以以表格结尾的附录后面，致谢的第一段不会错套「表后正文」样式。图题、表题通过 `render_inline` 渲染，行内公式和斜体都保留；正文、表格单元格、图题、表题、脚注用同一条引用规则：`[n]` 一律设成上标（摘要里不放引用）。示例论文里表3-2 的「文献[12]方法」，`[12]` 也是上标。
 
 含行内公式的正文段落用 `Math` 派生样式（最小值 20 磅），没有行内公式的仍然固定 20 磅；转不了的公式是红色文字，不算公式，不改行距。
 
@@ -6319,12 +6293,14 @@ def test_appendix_text_after_a_table_uses_the_appendix_after_table_styles(md_fil
     assert {"ThesisAppendixBodyAfterTable", "ThesisAppendixBodyAfterTableMath"} <= ids  # both are defined
 
 
-def test_citations_in_table_cells_follow_the_same_rule_as_the_body(built_sample):
+def test_citations_in_table_cells_are_superscript_like_in_the_body(built_sample):
     work, _, _ = built_sample
     doc = Document(str(work / "thesis.docx"))
     cell = next(c for t in doc.tables for row in t.rows for c in row.cells if c.text.startswith("文献"))
-    # "文献[12]方法": the number is part of the sentence, so it keeps the running-text size
-    assert [(r.text, bool(r.font.superscript)) for r in cell.paragraphs[0].runs] == [("文献[12]方法", False)]
+    # "文献[12]方法": a bracketed number is a superscript wherever it stands (rule 4.7.8)
+    assert [(r.text, bool(r.font.superscript)) for r in cell.paragraphs[0].runs] == [
+        ("文献", False), ("[12]", True), ("方法", False)
+    ]
 
 
 def test_one_rule_for_body_cells_captions_and_footnotes(md_file, build_md):
@@ -6336,17 +6312,17 @@ def test_one_rule_for_body_cells_captions_and_footnotes(md_file, build_md):
     docx, _ = build_md(md_file(body))
     doc = Document(str(docx))
     sup = lambda paragraph: [r.text for r in paragraph.runs if r.font.superscript]  # noqa: E731
-    body_p = next(p for p in doc.paragraphs if p.text.startswith("文献[1]"))
-    assert sup(body_p) == ["[2]"]
+    body_p = next(p for p in doc.paragraphs if p.text.startswith("文献"))
+    assert sup(body_p) == ["[1]", "[2]"]
     caption = next(p for p in doc.paragraphs if p.style.style_id == "TableCaption")
-    assert sup(caption) == ["[4]"] and "文献[3]的数据" in caption.text
+    assert sup(caption) == ["[3]", "[4]"]
     cells = [c.paragraphs[0] for c in doc.tables[0].rows[1].cells]
-    assert [sup(c) for c in cells] == [[], ["[6]"]]
+    assert [sup(c) for c in cells] == [["[5]"], ["[6]"]]
     with zipfile.ZipFile(docx) as z:
         note = etree.fromstring(z.read("word/footnotes.xml"))
     W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     marked = note.xpath('//w:footnote[@w:id="1"]//w:r[w:rPr/w:vertAlign]/w:t/text()', namespaces={"w": W})
-    assert marked == ["[8]"]
+    assert marked == ["[7]", "[8]"]
 
 
 def test_caption_formulas_and_italics_are_rendered(md_file, build_md, write_png, tmp_path):
@@ -7873,7 +7849,7 @@ git commit -m "test: add a long-TOC sample generator for the manual check" -m "C
 | 15 | 跨页重复表头 | 需要一张长表 | 示例里的表都很短，看不到。要验证的话：在 WPS 里把表3-1 复制若干行直到跨页，看第二页顶部有没有重复表头。（这一项用 `tblHeader` 实现，只能这样验证。）此外，「表1-1（续表）」本来就要用户手动加，程序不做 |
 | 16 | 公式 | 式（2-1）、（2-2）、（2-3） | 单独成行居中；编号写成全角括号「（2-1）」，右端对齐版心右边界，公式和编号之间没有点线；公式没有被截断（分式、求和完整显示）；式（2-3）里的求和上下限在符号上下还是右侧（P1 按行间公式生成上下限，进了带制表位的段落后可能被压到侧边，两种都能接受，但要记下来）。**式（2-2）是超宽公式，应该用无边框三列表格排版，公式在中间一列，编号在右列，不会被挤到下一行。** 如果它没有走表格，或者普通公式（2-1）也被误判成宽公式，把现象告诉我，调 `equation.est_char_width` |
 | 17 | 公式字体 | 点一个公式 | Cambria Math |
-| 18 | 引用角标 | 1.1 节、2.1 节、3.1 节、表3-2 | `[1]`、`[2,3]`、`[4-6]` 是上标，跟随正文小四；标题里没有引用；表3-2 里「文献[12]方法」的 `[12]` **不是**上标，和正文同字号（句子成分，GB/T 7714 的标注规则）。示例论文里别的「文献[n]」写法同理 |
+| 18 | 引用角标 | 1.1 节、2.1 节、3.1 节、表3-2 | `[1]`、`[2,3]`、`[4-6]` 是上标，跟随正文小四；标题里没有引用；表3-2 里「文献[12]方法」的 `[12]` 也是上标（表格单元格里的 `[n]` 和正文一样，一律上标） |
 | 19 | 脚注 | 2.2.1 节 | 页面底部有脚注，编号是上标，脚注文字小五宋体 |
 | 20 | 参考文献 | 参考文献一页 | 从新的一页开始；标题三号黑体居中；条目五号，行距 16 磅；`[1]`～`[9]` 的悬挂缩进 0.64 cm，`[10]`～`[12]` 为 0.74 cm；编号后面是制表符，**首行文字和续行文字左端对齐**（看换行的条目，如 `[5]`、`[6]`） |
 | 21 | 附录 | 附录A | 「附录A」和「网络结构参数」各占一行，居中，三号黑体；目录里只有「附录A」；内容五号宋体，行距 16 磅 |
