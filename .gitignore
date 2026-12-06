@@ -7,3 +7,5 @@ __pycache__/
 dist/
 .pytest_cache/
 math_preview.docx
+examples/bigc-sample/figures/
+examples/bigc-sample/out/
