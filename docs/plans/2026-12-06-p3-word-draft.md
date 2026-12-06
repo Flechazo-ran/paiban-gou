@@ -23,7 +23,7 @@
 
 计划里的每一段代码，都是先在 `mktemp -d` 里的 `git clone` 上（基于 `dee9a67`，`uv sync`）写出来、跑通，再写进计划的。写完计划以后又做了一次**重放**：另起一个干净的克隆，让脚本从计划文本里取出带 `path=` 标记的代码块、按任务顺序写入，再运行每一步的命令，核对「预期」里写的失败或通过的个数。重放的结果见文末的「重放记录」，代码和计划是同一份文本，没有手抄的环节。
 
-- 测试在重放结束时一共 `747 passed, 11 skipped`（P2 结束时是 `471 passed, 1 skipped`），设了 `OOXML_XSD_DIR` 后 `758 passed`。新增的测试放在 `tests/word_draft/`，加上 `tests/test_cli_analyze.py` 里换掉的那一个。
+- 测试在重放结束时一共 `762 passed, 11 skipped`（P2 结束时是 `471 passed, 1 skipped`），设了 `OOXML_XSD_DIR` 后 `773 passed`。新增的测试放在 `tests/word_draft/`，加上 `tests/test_cli_analyze.py` 里换掉的那一个。
 - 用 `OOXML_XSD_DIR`（ECMA-376 Transitional 的 `wml.xsd`，路径取自 P1 记录的 XSD 目录）校验了生成文档的每一个 `word/*.xml` 部件，**样本草稿本身**的正文、脚注、批注也过了校验（文本框样本除外，`mc:AlternateContent` 要先由 Word 处理）。这些校验是可选测试，没有 XSD 时跳过。
 - 故意改坏代码做了七次变异检查（去掉表格单元格里的上标、不删旧页眉页脚、清格式时多留字体、去掉图题要挨着图的判断、丢掉块之间的书签批注标记、不替换输出文件、让 `set_bold` 对 `b=0` 不起作用），对应的测试都会失败。其中一次变异暴露了一个真的缺陷：`style_range` 用 `id()` 给 lxml 元素去重，元素被回收后 `id()` 会复用，导致引用标注漏设上标甚至死循环；已改成用列表和 `is` 比较。
 
@@ -95,9 +95,9 @@
 | 4 | 单独成行的「附录A」后面紧跟的短行（不超过 40 字、没有句末标点、不是编号标题） | `appendix_title`（0.85） |
 | 5 | 固定标题（去掉空白后恰好匹配，不管套了什么样式）：`摘要`/`中文摘要`、`ABSTRACT`/`英文摘要` | `discard`（0.95）：标题按配置重新生成，所以旧标题不留 |
 | 5 | `关键词：…`（有冒号，或在摘要段里）、`Keywords: …` | `keywords`、`keywords_en`（0.95） |
-| 5 | `结论`（或「第N章 结论」）、`参考文献`、`致谢`、`附录A …`（**标题多长都行**，只要不超过 80 字、没有句末标点）、`主要符号说明` | `conclusion`、`references_heading`、`acknowledgement`、`appendix_heading`、`heading_1`（0.95）；符号表标题后面紧跟的表格是 `symbol_table`（0.9） |
+| 5 | `结论`（或「第N章 结论」）、`参考文献`、`致谢`、`附录A …`（**标题多长都行**，只要不超过 80 字、没有句末标点）、`主要符号说明` | `conclusion`、`references_heading`、`acknowledgement`、`appendix_heading`、`heading_1`（0.95）；符号表标题之后、下一个标题之前的**第一张表**是 `symbol_table`（0.9），标题和表之间可以有说明段，第二张表是普通 `table` |
 | 6 | 在参考文献之后：`[n]` 开头；没有 `[n]` 但是 Word 自动编号；其他 | `reference_item`（0.95、0.85、0.7） |
-| 7 | 编号写法（不超过 80 字、没有句末标点）：`第N章`、`N.N`、`N.N.N`。**没有标题样式时，`N.N`、`N.N.N` 只在接着已经数到的编号往下数时才可信**（第 1 章里已有 1.1，下一个是 1.2 才可信）：「1.5 倍提升」「3.5 倍的提升」是句子，不接编号 | `heading_1/2/3`：`第N章` 0.9；`N.N`、`N.N.N` 接得上 0.9，接不上 0.6；有标题样式且级别一致 0.97；**样式和编号冲突时以样式为准**（§6.1），置信度 0.7；接不上的行不改变已经数到的编号 |
+| 7 | 编号写法（不超过 80 字、没有句末标点）：`第N章`、`N.N`、`N.N.N`。**没有标题样式时，`N.N`、`N.N.N` 只在接着已经数到的编号往下数时才可信**（第 1 章里已有 1.1，下一个是 1.2 才可信）：「1.5 倍提升」「3.5 倍的提升」是句子，不接编号。标题的字以数字开头（「1.3 3D模型」「1.4 4G 网络」）没有关系，接得上就是标题（0.9），接不上才降到 0.6 | `heading_1/2/3`：`第N章` 0.9；`N.N`、`N.N.N` 接得上 0.9，接不上 0.6；有标题样式且级别一致 0.97；**样式和编号冲突时以样式为准**（§6.1），置信度 0.7；接不上的行不改变已经数到的编号 |
 | 7 | 只有标题样式或大纲级别 | `heading_N`（0.95）；4 级及以下按 `heading_3` 给 0.6；超过 80 字给 0.6 |
 | 8 | `图N-N`、`表N-N` 开头，后面有空格，不超过 80 字且不以句号结尾；套用 Caption/题注/图题/表题 样式 | `figure_caption`、`table_caption`：**紧挨着它要说明的图（图题）或表（表题）才是 0.9**，旁边没有图、表的降到 0.7（「图1-2 给出了结果」是正文句子）；题注样式 0.95；没有空格的 0.7（不超过 40 字）或 0.5。「图1-1 表明方法有效。」这种句子不算 |
 | 9 | 在摘要、ABSTRACT 段落里 | `abstract`、`abstract_en`（0.9） |
@@ -114,11 +114,12 @@
 1. **只读源文件**：`refuse_overwrite` 先拒绝输出路径是源文件或 `structure.json`；`resolve_source` 核对 sha256；把源文件读进内存（`open_docx`：打不开或损坏就是中文报错，没有 traceback），得到副本。`preflight`：有修订（整个包里任何 XML 部件，页眉页脚也算）就停（`RevisionError`）；正文最外层有不能放回去的子节点（`w:altChunk` 等）或普通内容控件就停（`UnsupportedDocxError`）。再检查还有没有置信度低于 0.8 且没有确认的块（`BuildError`，列出来）。
 2. **核对结构**：块数、每块是段落还是表格都要和初稿对得上；表格只能是 `table`、`symbol_table`、`equation`、`discard`，段落不能是 `table`、`symbol_table`。
 3. **登记去向**：每个正文子节点都有去处。块之间的书签、批注范围标记跟着后面第一个保留的块走，文末的留在文末；`discard` 的块（旧封面、目录、声明页、标题「摘要」「ABSTRACT」、空段落）丢掉，里面有批注（开始、结束或引用）或脚注标记时给警告；跨块的域（目录、交叉引用）必须整段都保留或都丢弃，否则报错。标题（含附录标题）里有引用标注就报错，不写任何文件。三级标题前面没有二级标题（编号会是 1.0.1）报「缺少父级标题」。
-4. **拆开正文**：摘要和 ABSTRACT 各是一段**区间**（从第一个属于它的块到最后一个，区间里的图、表、图题按原顺序留在里面）；其余的块按标题分成各章、参考文献、附录、致谢、符号表几组，符号表组包括它后面的说明段和第二张表。
+4. **拆开正文**：摘要和 ABSTRACT 各是一段**区间**（从第一个属于它的块到最后一个，区间里的图、表、图题按原顺序留在里面）；其余的块按标题分成各章、参考文献、附录、致谢、符号表几组。一个一级标题只要在下一个标题之前有 `symbol_table`，就是符号表组的开头（说明段可以在表前，也可以在表后），组里的说明段、第二张表都按各自的角色输出。
 5. **换样式表**：`layout.styles.build_styles` 写配置生成的整张样式表；初稿里配置没有定义的其他样式保留（去掉主题字体，`basedOn`、`next`、`link` 指向已删除样式的去掉）。同名的样式按名字对应到新样式（所以中文 Word 的 `a`、`1`、`a3` 也能对上）。`numbering.xml` 里的主题字体也清掉。删掉旧的页眉、页脚部件和 `stylesWithEffects`。
 6. **逐块就地改**：见下表。
 7. **脚注和尾注**：套一种段落样式和一种引用样式，清直接格式，引用标注设上标；`settings.xml` 里的 `footnotePr`、`endnotePr` 在重写设置后放回去（它们声明分隔符脚注）。批注部件不动。
 8. **重建**：按配置的 `front_order`、`back_order` 放回各部分，插入生成的标题、目录域、可选的图表清单、声明页，每部分一节，用 `close_section` 写页眉、页脚、页码；`apply_settings` 重写设置。
+8a. **每个部分都有存在性检查**：摘要（正文、关键词）、ABSTRACT（正文、关键词）、正文章节（`heading_1`）、结论（`conclusion`）、参考文献（`references_heading`）、致谢（`acknowledgement`）。默认缺了任何一个就报错，一条错误列出全部缺的；`--partial` 时逐项给一条 `[part]` 警告，没有的那一部分不写（附录和符号表是可选的，不检查）。analyze 也会为每个没识别到的部分打印提示。
 9. **收尾**：每个保留的块必须恰好输出一次（否则报内部错误，不生成文件）；删掉不再被引用的图片、超链接、对象、模板关系；**先写到同目录下的临时文件，`selfcheck` 和 `verify_package` 都通过后才原子替换输出文件**，不通过时输出文件原样不动，也不留临时文件。
 
 逐块的修改：
@@ -157,7 +158,7 @@
 | 7 | 空段落（没有文字、图片、对象、公式）`discard`；只含书签、批注范围、域边界的段落是 `body`（0.7）要人确认，不丢；手动分页符去掉 | 排版靠段前段后距和分节，P2 也不插空段落；每一章另起一页由分节做；跨段域的结束符、被引用的书签在这样的段落里，丢了会破坏域或失去书签目标 | `docx_analyzer._paragraph`、`docx_clean.remove_page_breaks` |
 | 8 | `index` 是 1 始的位置，数正文最外层的段落、表格、内容控件；内容控件的 `kind` 写 `paragraph` | §6 说「正文里第几个段落或表格」，没说 1 始还是 0 始，没说内容控件；Markdown 路线的行号是 1 始，保持一致 | `docx_reader.body_blocks` |
 | 9 | 置信度低于 0.8 且没有 `confirmed` 的块，`build` 拒绝运行并把它们列出来（认可分析结果也要把 `confirmed` 设成 `true`） | §6「置信度低于 0.8 的段落要交给用户确认」，不拦住的话 agent 可以跳过确认 | `from_docx.build_from_docx` |
-| 10 | `build` 新增 `--partial`：初稿只有部分章节（开题报告、一章草稿）时，缺摘要、ABSTRACT、关键词只给警告；默认缺了就报错 | 路线图的人工检查点允许用开题报告或一章草稿；没有这个开关就走不通。默认报错是为了防止「识别漏了摘要」被悄悄放过 | `from_docx._plan_parts`、`cli.py` |
+| 10 | `build` 新增 `--partial`：初稿只有部分章节（开题报告、一章草稿）时，缺摘要、ABSTRACT、正文章节、结论、参考文献、致谢只给警告（逐项一条）；默认缺了任何一个就报错，一条错误列出全部缺的 | 路线图的人工检查点允许用开题报告或一章草稿；没有这个开关就走不通。默认报错是为了防止「识别漏了摘要」被悄悄放过 | `from_docx._plan_parts`、`cli.py` |
 | 11 | 样式按**名字**对应，不按 id；初稿里配置没有的样式保留（去掉主题字体） | §6.1「自定义的其他样式不删，但正文段落不再引用它们」；中文 Word 的样式 id 是 `a`、`1` | `docx_clean.replace_styles` |
 | 12 | run 上只保留 `b, bCs, i, iCs, vanish, u, vertAlign` 和 5 类字符样式。**换样式之前先解析原稿的有效值**：被丢掉的字符样式（含 `basedOn`）带来的加粗、斜体、下划线、上下标写成直接格式；直接写的值压过样式的；显式的「不加粗」`b=0` 保留（段落样式可能是粗的）；`u=none`、`vertAlign=baseline` 当作没有 | 设计 §6.1 列的是加粗、斜体、下划线、上下标；隐藏文字属于内容（TC 域靠它）；这些是语义不是装饰，清掉会改变内容的意思 | `docx_clean.clean_run`、`replace_styles` |
 | 13 | 脚注、尾注：套 `FootnoteText`，引用标记套 `FootnoteReference`，清直接格式，引用设上标；内容原位 | §3.2「脚注保留，统一格式」；§6.1「原样留在原位置」指内容和 rId | `docx_clean.clean_note_part` |
@@ -185,6 +186,11 @@
 | 35 | 改文字都在原范围里改：固定标题用 `replace_text`（第一段文字换成新词，其余清空，节点不动），标题编号只删手写编号再在最前面插一个 run，附录标题见 22；不再「删光段落内容再重写」 | 书签、批注范围、超链接、域结果跟着文字走 | `docx_text.replace_text`、`docx_blocks.retitle` |
 | 36 | 引用上标按**文本节点**拆 run：一个 run 里可以混着 `w:tab`、`w:br`、`w:fldChar`、`w:drawing`、脚注或批注引用，拆开后这些子节点的顺序和个数不变；匹配不跨换行、制表符、域边界、图片、注释标记，书签不算边界；已经是上标的不拆 | 只拆「恰好有一个 `w:t`」的 run 会漏掉混合 run | `docx_text.segments`、`docx_citations` |
 | 37 | 文字对账是一个有退出码的命令：`python -m thesis_format.build.docx_audit structure.json 副本.docx`，按输出顺序核对段落和表格单元格，有差异退出码 1 | 只数 `Counter` 看不出段落互换；人工清单里要用 | `build/docx_audit.py` |
+| 38 | 标题的新编号写在**原书签范围里面**：手写编号删掉以后，新编号 run 放在第一段文字的前面（书签起点、批注范围起点的后面），所以目录项、REF 域指向的书签仍然包住完整的标题（编号在内） | 否则书签只覆盖标题正文，更新域后显示内容变了 | `docx_text.insert_text_before_first_text`、`docx_blocks.renumber_heading` |
+| 39 | 表格式的公式要求**公式节点总数恰好一个**（不是「含公式的段落数」）；宽公式改三列表格时，编号的点号警告随结果一起返回 | 一个段落里两个公式不能被当成「公式加编号」重排 | `docx_blocks.restyle_equation_table`、`wide_equation_table` |
+| 40 | 符号表组的定义：一级标题之后、下一个标题之前出现 `symbol_table`，就是符号表组；说明段在表前、表后都归这一组；标题之后的第一张表是 `symbol_table`，之后的表是普通表 | 说明段在表前时不能让标题变成「第N章 主要符号说明」 | `docx_analyzer._table`、`from_docx._starts_symbols` |
+| 41 | 包检查里的批注和脚注、尾注引用在**所有 Word 部件**里查（正文、页眉、页脚、脚注、尾注、批注），批注范围成对也是逐部件查 | 引用可能出现在正文以外的部件 | `docx_package._check_anchors` |
+| 42 | 文字对账的输出写明覆盖范围：覆盖段落文字（正文、列表项、摘要、关键词、图题、表题）和表格单元格文字；不覆盖图片、公式、对象、书签、批注范围、超链接、脚注（包检查负责，人工核对） | 「一致」不能被读成「内容完全一致」 | `docx_audit.COVERAGE` |
 
 ## 设计文档里的矛盾和做不到的地方
 
@@ -396,10 +402,17 @@ def test_a_part_without_any_relationship_is_not_written_at_all(tmp_path):
     ("alt_chunk", "<w:altChunk"),
     ("symbols_with_note", "表中单位均为国际单位。"),
     ("figure_in_abstract", "图1-1 摘要里的图"),
+    ("symbols_note_first", "下表按英文字母排列。"),
+    ("heading_digit_title", "1.3 3D模型"),
 ])
 def test_each_problem_draft_carries_its_one_problem(make_draft, problem, marker):
     assert marker in part(make_draft(problem), "word/document.xml")
     assert marker not in part(make_draft(None, name="plain.docx"), "word/document.xml")
+
+
+def test_the_draft_without_references_has_no_references_title_or_entries(make_draft):
+    xml = part(make_draft("no_references"), "word/document.xml")
+    assert "参考文献" not in xml and "[1] 张三" not in xml and "致  谢" in xml
 
 
 def test_the_draft_without_an_abstract_has_no_abstract_titles(make_draft):
@@ -410,7 +423,8 @@ def test_the_draft_without_an_abstract_has_no_abstract_titles(make_draft):
 def test_every_listed_problem_has_a_test_above():
     assert set(PROBLEMS) == {"heading_citation", "revisions", "duplicate_figure", "unsupported_sdt", "no_abstract",
                              "heading_in_appendix", "textbox", "wide_picture", "reference_gap", "chapter_number_mismatch",
-                             "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract"}
+                             "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract",
+                             "no_references", "symbols_note_first", "heading_digit_title"}
 
 
 def test_an_unknown_problem_name_is_refused(tmp_path, png):
@@ -648,7 +662,8 @@ def _table_xml() -> str:
 #: table, a picture inside the abstract) or must be refused (a body-level ``w:altChunk``)
 PROBLEMS = ("heading_citation", "revisions", "duplicate_figure", "unsupported_sdt", "no_abstract", "heading_in_appendix",
             "textbox", "wide_picture", "reference_gap", "chapter_number_mismatch",
-            "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract")
+            "body_markers", "anchor_paragraph", "alt_chunk", "symbols_with_note", "figure_in_abstract", "no_references",
+            "symbols_note_first", "heading_digit_title")
 
 _REVISIONS = (
     '<w:p><w:r><w:t>原文</w:t></w:r><w:ins w:id="101" w:author="审阅者" w:date="2026-01-01T00:00:00Z">'
@@ -727,6 +742,8 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
     append_xml(doc, _toc_entry("第二章 方法设计", "5", "_Toc3", "TOC1", last=True))
     append_xml(doc, '<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
 
+    if problem == "symbols_note_first":
+        append_xml(doc, para("主要符号说明", ppr=centre) + para("下表按英文字母排列。") + _small_table(["符号", "含义", "单位"], ["N", "样本数", "个"]))
     if problem == "symbols_with_note":
         append_xml(doc, para("主要符号说明", ppr=centre) + _small_table(["符号", "含义", "单位"], ["N", "样本数", "个"])
                    + para("表中单位均为国际单位。") + _small_table(["符号", "含义"], ["R", "召回率"]))
@@ -767,6 +784,8 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
                    + '<w:bookmarkEnd w:id="20"/>')
     else:
         append_xml(doc, para("现有方法大致分为两类。"))
+    if problem == "heading_digit_title":  # a heading whose words begin with a digit, and a sentence that looks like one
+        append_xml(doc, para("1.3 3D模型", ppr=MESSY_PPR) + para("1.5 倍提升", ppr=MESSY_PPR))
     if problem == "anchor_paragraph":
         append_xml(doc, '<w:p><w:bookmarkStart w:id="21" w:name="anchor_only"/><w:bookmarkEnd w:id="21"/></w:p>')
     if problem == "alt_chunk":
@@ -803,12 +822,13 @@ def make_compliant_draft(path: Path, png: Path, *, problem: str | None = None) -
 
     # conclusion, references, appendix, acknowledgement
     append_xml(doc, para("结论", style="Heading1", messy=False) + para("本文完成了缺陷检测方法的研究。"))
-    append_xml(doc, para("参考文献", style="Heading1", messy=False))
-    numbers = (1, 2, 4) if problem == "reference_gap" else (1, 2, 3)
-    for n, text in zip(numbers, ("张三. 深度学习综述[J]. 计算机学报, 2020, 43(1): 1-20.",
-                                 "Li S. Surface defect detection[J]. IEEE TIP, 2021, 30: 100-110.",
-                                 "王五, 赵六. 注意力机制研究进展[J]. 自动化学报, 2022, 48(3): 300-315.")):
-        append_xml(doc, para(f"[{n}] {text}"))
+    if problem != "no_references":
+        append_xml(doc, para("参考文献", style="Heading1", messy=False))
+        numbers = (1, 2, 4) if problem == "reference_gap" else (1, 2, 3)
+        for n, text in zip(numbers, ("张三. 深度学习综述[J]. 计算机学报, 2020, 43(1): 1-20.",
+                                     "Li S. Surface defect detection[J]. IEEE TIP, 2021, 30: 100-110.",
+                                     "王五, 赵六. 注意力机制研究进展[J]. 自动化学报, 2022, 48(3): 300-315.")):
+            append_xml(doc, para(f"[{n}] {text}"))
     append_xml(doc, para("附录A 网络结构参数", ppr=centre) + para("表A-1 给出了各层的参数设置。"))
     if problem == "heading_in_appendix":
         append_xml(doc, para("A.1 参数说明", style="Heading2", messy=False))
@@ -961,10 +981,10 @@ def wml_schema():
 - [ ] **Step 5: 运行，确认通过**
 
 Run: `uv run pytest tests/word_draft/test_samples.py -q`
-Expected: `21 passed, 5 skipped`（跳过的是需要 `OOXML_XSD_DIR` 的样本 schema 校验）。
+Expected: `24 passed, 5 skipped`（跳过的是需要 `OOXML_XSD_DIR` 的样本 schema 校验）。
 
 Run: `OOXML_XSD_DIR=$(cat <临时目录>/p1_xsd_dir) uv run pytest tests/word_draft/test_samples.py -q`
-Expected: `26 passed`：样本的元素顺序都合法。`<临时目录>/p1_xsd_dir` 是 P1 记录的 XSD 目录，换了机器就改成实际路径。
+Expected: `29 passed`：样本的元素顺序都合法。`<临时目录>/p1_xsd_dir` 是 P1 记录的 XSD 目录，换了机器就改成实际路径。
 
 - [ ] **Step 6: 提交**
 
@@ -1809,7 +1829,7 @@ git commit -m "feat(analyze): stop on tracked changes, announce comments, list t
 
 注意 `analyze_docx` 先调 `preflight`，有修订、不能放回去的结构就在写任何文件之前停下来。
 
-几个容易写错的地方，每个都有反例测试：封面只在第一个可信的正文标题**之前**找（否则「第1章 …、目录、第2章」会把整章当封面）；旧目录、旧声明页的判断在块类型分派**之前**做（声明页上的签名表要跟着丢掉）；没有标题样式时，编号和图题的模式只是弱证据（「1.5 倍提升」「3.5 倍的提升」「图1-1 给出了结果」都要降到 0.8 以下交给人确认）；样式和编号冲突以样式为准；固定标题名（参考文献、结论…）覆盖样式，是设计上的例外，文件头注释和测试里都写明了。
+几个容易写错的地方，每个都有反例测试：标题的字以数字开头（「1.3 3D模型」）是标题，「1.5 倍提升」不是，区别在编号接不接得上；符号表标题和表之间可以有说明段；封面只在第一个可信的正文标题**之前**找（否则「第1章 …、目录、第2章」会把整章当封面）；旧目录、旧声明页的判断在块类型分派**之前**做（声明页上的签名表要跟着丢掉）；没有标题样式时，编号和图题的模式只是弱证据（「1.5 倍提升」「3.5 倍的提升」「图1-1 给出了结果」都要降到 0.8 以下交给人确认）；样式和编号冲突以样式为准；固定标题名（参考文献、结论…）覆盖样式，是设计上的例外，文件头注释和测试里都写明了。
 
 **Files:**
 - Create: `src/thesis_format/analyze/docx_analyzer.py`
@@ -2138,6 +2158,25 @@ def test_font_size_and_bold_only_ever_give_a_low_confidence_heading(tmp_path):
     assert [(b.role, b.confidence) for b in s.blocks[1:]] == [
         ("heading_1", 0.5), ("heading_2", 0.5), ("heading_3", 0.4), ("body", 0.9), ("body", 0.9)]
     assert [b.text for b in s.needs_review()] == ["引言部分", "研究思路", "需要注意"]
+
+
+def test_a_heading_whose_words_begin_with_a_digit_is_a_heading_but_a_sentence_like_it_is_not_trusted(tmp_path):
+    """"1.3 3D模型" continues the numbering; "1.5 倍提升" does not, although both have a digit-led title or number."""
+    s = tiny(tmp_path, plain("第1章 绪论", style="Heading1"), plain("1.1 研究背景"), plain("1.2 研究内容"), plain("1.3 3D模型"),
+             plain("1.5 倍提升"), plain("1.4 4G 网络"), plain("2.5 倍的速度"))
+    assert [(b.text, b.role, b.confidence) for b in s.blocks[1:]] == [
+        ("1.1 研究背景", "heading_2", 0.9), ("1.2 研究内容", "heading_2", 0.9), ("1.3 3D模型", "heading_2", 0.9),
+        ("1.5 倍提升", "heading_2", 0.6), ("1.4 4G 网络", "heading_2", 0.9), ("2.5 倍的速度", "heading_2", 0.6)]
+
+
+def test_the_symbol_table_may_come_after_a_note_and_a_second_table_is_an_ordinary_table(tmp_path):
+    table = '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>符号</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+    s = tiny(tmp_path, plain("摘要"), plain("摘要内容。"), plain("关键词：甲；乙"), plain("主要符号说明"), plain("下表按字母排列。"), table, table,
+             plain("第1章 绪论", style="Heading1"), table)
+    assert [(b.kind, b.role) for b in s.blocks[3:]] == [
+        ("paragraph", "heading_1"), ("paragraph", "body"), ("table", "symbol_table"), ("table", "table"),
+        ("paragraph", "heading_1"), ("table", "table")]
+    assert s.options.lists == ["symbols"]
 ```
 
 - [ ] **Step 2: 运行，确认失败**
@@ -2306,6 +2345,7 @@ class _Classifier:
         self.mode: Optional[str] = None  # "toc" | "decl": a region that is being discarded
         self.previous_role = ""
         self.expect_appendix_title = False  # "附录A" stood alone: the next short line is the appendix title
+        self.symbols_table_seen = False  # the first table after the symbol list title is the symbol table
         self.numbers = [0, 0, 0]  # chapter, section, subsection counted so far (hand-typed numbers win)
 
     # -- titles that stand alone
@@ -2427,8 +2467,8 @@ class _Classifier:
         )
 
     def _table(self, tbl: etree._Element) -> Classified:
-        if self.previous_role == "heading_1" and self.section == "symbols":
-            self.section = None
+        if self.section == "symbols" and not self.symbols_table_seen:
+            self.symbols_table_seen = True  # a note may stand between the title and the table
             return Classified("symbol_table", 0.9)
         rows = tbl.findall(W + "tr")
         cells = [c for r in rows for c in r.findall(W + "tc")]
@@ -2493,6 +2533,8 @@ class _Classifier:
                   "acknowledgement": "acknowledgement", "appendix": "appendix_heading", "symbols": "heading_1"}
         if key in simple:
             self.section = {"references": "references", "appendix": "appendix", "symbols": "symbols"}.get(key)
+            if key == "symbols":
+                self.symbols_table_seen = False
             if key == "conclusion":
                 self._count(1, pat.chapter_number(text))
             self.expect_appendix_title = key == "appendix" and not pat.APPENDIX_RE.match(text).group(2).strip()
@@ -2530,7 +2572,7 @@ class _Classifier:
                 numbered = 1
             elif sub and sub.group(4):
                 numbered = 3
-            elif sec and sec.group(3) and not sec.group(3)[:1].isdigit():
+            elif sec and sec.group(3):  # "1.3 3D模型" is a heading; whether "1.5 倍提升" is one is decided by the numbering
                 numbered = 2
         if style_level:  # the style wins over a numbering pattern that says something else (spec 6.1)
             level = min(style_level, 3)
@@ -2624,7 +2666,8 @@ def _collect_notices(doc, notices: list[str], blocks: list[etree._Element], stru
         notices.append(f"第 {index} 个块里有文本框或形状，里面的文字不会套用格式，请在 WPS 里手动检查。")
     roles = {b.role for b in structure_blocks}
     for role, label in (("abstract", "摘要"), ("keywords", "关键词"), ("abstract_en", "ABSTRACT"),
-                        ("keywords_en", "KEYWORDS")):
+                        ("keywords_en", "KEYWORDS"), ("heading_1", "正文章节"), ("conclusion", "结论"),
+                        ("references_heading", "参考文献"), ("acknowledgement", "致谢")):
         if role not in roles:
             notices.append(f"没有识别到{label}。")
     for index in headings_without_parent([(b.index, b.role) for b in structure_blocks]):
@@ -2673,7 +2716,7 @@ def analyze_docx(source: Path, output: Path) -> DocxAnalysis:
 - [ ] **Step 4: 运行，确认通过**
 
 Run: `uv run pytest tests/word_draft/test_analyzer.py -q`
-Expected: `37 passed`。
+Expected: `39 passed`。
 
 - [ ] **Step 5: 提交**
 
@@ -2967,6 +3010,23 @@ def insert_text_at_start(p: etree._Element, text: str) -> etree._Element:
     return run
 
 
+def insert_text_before_first_text(p: etree._Element, text: str) -> etree._Element:
+    """A new plain run right in front of the first piece of text (behind any bookmark start, comment-range start
+    or other marker that stands before it), so a range that began in front of the text now includes the new words.
+    A paragraph without text gets the run at its start."""
+    first = next((node for node, _ in text_items(p) if node.tag == W + "t"), None)
+    run = text_run(text)
+    if first is None:
+        ppr = p.find(W + "pPr")
+        p.insert(0 if ppr is None else 1, run)
+        return run
+    top = first
+    while top.getparent() is not p:
+        top = top.getparent()
+    top.addprevious(run)
+    return run
+
+
 def replace_text(p: etree._Element, new_text: str) -> None:
     """Make the paragraph read ``new_text`` *in place*.
 
@@ -3235,7 +3295,7 @@ git commit -m "feat(build): edit paragraph text in place and set citation marks 
 - `docx_clean.replace_styles(doc, profile)`：保存初稿样式，**先解析原稿的有效值**，再调 P2 的 `build_styles` 写配置的整张样式表，再把初稿里配置没有定义的样式放回去（去主题字体，`basedOn`、`next`、`link` 改指向新样式表里的 id，指向已删除样式的去掉）。返回 `StyleMap`：原来的样式 id 对应新样式表里的哪个 id；每个字符样式（沿 `basedOn` 链）说了加粗、斜体、下划线、上下标里的哪几样；每个段落样式带的 `numPr`；run 上能保留哪些字符样式。
 - `clean_run`：保留加粗、斜体、下划线、上下标、隐藏文字和 5 类有语义的字符样式；被丢掉的字符样式说过的话写成直接格式，直接写的值压过样式的，显式的「不加粗」`b=0` 保留。`clean_paragraph`：只留样式引用，和（要求时）列表引用——段落自己的，或原来的段落样式带来的（`numId=0` 不算）；文本框里的 run 不碰。`remove_page_breaks`、`clean_note_part`：见「在副本上做的修改」。
 - `fix_numbering`：列表定义里的主题字体清掉；列表级别到样式的链接按「原样式 id → 新样式 id」的对应改写，链接到已删除的样式、或到配置生成的样式（它们不编号，留着可能让 Word 给新标题编号）的去掉。
-- `docx_package`：`drop_old_parts`（旧页眉页脚和 `stylesWithEffects`）、`drop_unreferenced_relationships`、`verify_package`（所有 `.rels`、各部件自己的关系、内容类型、书签、批注、脚注的一致性）。
+- `docx_package`：`drop_old_parts`（旧页眉页脚和 `stylesWithEffects`）、`drop_unreferenced_relationships`、`verify_package`（所有 `.rels`、各部件自己的关系、内容类型、书签；批注、脚注、尾注的引用在**所有 Word 部件**里查：正文、页眉、页脚、脚注、尾注、批注）。
 
 **Files:**
 - Create: `src/thesis_format/build/docx_clean.py`
@@ -3578,6 +3638,20 @@ def test_bookmarks_in_pairs_hyperlink_targets_and_comment_and_note_ids(make_draf
     assert any("批注 0 的范围只有开始或只有结束" in p for p in verify_package(path))
     path = rewrite(draft, tmp_path / "fn.docx", {"word/footnotes.xml": lambda x: x.replace('w:id="1"', 'w:id="8"')})
     assert any("footnoteReference 1 在 word/footnotes.xml 里没有对应的注释" in p for p in verify_package(path))
+
+
+def test_comment_and_note_references_are_checked_in_every_part_not_only_the_body(make_draft, tmp_path):
+    draft = make_draft()
+    run_with = '<w:r><w:commentReference w:id="7"/></w:r>'
+    for part in ("word/header1.xml", "word/footer1.xml", "word/footnotes.xml"):
+        path = rewrite(draft, tmp_path / "c.docx", {part: lambda x: x.replace("<w:p>", f"<w:p>{run_with}", 1)})
+        assert any(f"{part} 里的 commentReference 7 在 comments.xml 里没有对应的批注" in p for p in verify_package(path)), part
+    path = rewrite(draft, tmp_path / "range.docx", {"word/footnotes.xml": lambda x: x.replace("<w:p>", '<w:p><w:commentRangeStart w:id="0"/>', 1)})
+    assert any("word/footnotes.xml 里批注 0 的范围只有开始或只有结束" in p for p in verify_package(path))
+    path = rewrite(draft, tmp_path / "note.docx", {"word/footnotes.xml": lambda x: x.replace("<w:p>", '<w:p><w:r><w:footnoteReference w:id="9"/></w:r>', 1)})
+    assert any("word/footnotes.xml 里的 footnoteReference 9 在 word/footnotes.xml 里没有对应的注释" in p for p in verify_package(path))
+    path = rewrite(draft, tmp_path / "end.docx", {"word/header2.xml": lambda x: x.replace("<w:p>", '<w:p><w:r><w:endnoteReference w:id="1"/></w:r>', 1)})
+    assert any("word/header2.xml 里的 endnoteReference 1 在 word/endnotes.xml 里没有对应的注释" in p for p in verify_package(path))
 ```
 
 - [ ] **Step 2: 运行，确认失败**
@@ -3958,18 +4032,23 @@ def _check_anchors(roots: dict[str, etree._Element], problems: list[str]) -> Non
             problems.append(f"超链接指向的书签 {anchor} 不存在")
     comments = roots.get("word/comments.xml")
     comment_ids = {c.get(W + "id") for c in comments.iter(W + "comment")} if comments is not None else set()
-    used = {tag: {n.get(W + "id") for n in document.iter(W + tag)} for tag in ("commentRangeStart", "commentRangeEnd", "commentReference")}
-    for tag, ids in used.items():
-        for missing in sorted(ids - comment_ids):
-            problems.append(f"正文里的 {tag} {missing} 在 comments.xml 里没有对应的批注")
-    for start_only in sorted(used["commentRangeStart"] ^ used["commentRangeEnd"]):
-        problems.append(f"批注 {start_only} 的范围只有开始或只有结束")
-    for tag, part in (("footnoteReference", "word/footnotes.xml"), ("endnoteReference", "word/endnotes.xml")):
-        refs = {n.get(W + "id") for n in document.iter(W + tag)}
+    note_ids = {}
+    for part, kind in (("word/footnotes.xml", "footnote"), ("word/endnotes.xml", "endnote")):
         notes = roots.get(part)
-        present = {n.get(W + "id") for n in notes} if notes is not None else set()
-        for missing in sorted(refs - present):
-            problems.append(f"正文里的 {tag} {missing} 在 {part} 里没有对应的注释")
+        note_ids[kind] = {n.get(W + "id") for n in notes} if notes is not None else set()
+    # the references are looked for in every Word part: the body, the notes, the headers and the footers
+    for name, root in roots.items():
+        used = {tag: {n.get(W + "id") for n in root.iter(W + tag)} for tag in ("commentRangeStart", "commentRangeEnd", "commentReference")}
+        for tag, ids in used.items():
+            for missing in sorted(ids - comment_ids):
+                problems.append(f"{name} 里的 {tag} {missing} 在 comments.xml 里没有对应的批注")
+        if name != "word/comments.xml":
+            for start_only in sorted(used["commentRangeStart"] ^ used["commentRangeEnd"]):
+                problems.append(f"{name} 里批注 {start_only} 的范围只有开始或只有结束")
+        for kind in ("footnote", "endnote"):
+            refs = {n.get(W + "id") for n in root.iter(W + kind + "Reference")}
+            for missing in sorted(refs - note_ids[kind]):
+                problems.append(f"{name} 里的 {kind}Reference {missing} 在 word/{kind}s.xml 里没有对应的注释")
 
 
 def verify_package(path: Path) -> list[str]:
@@ -4022,7 +4101,7 @@ def verify_package(path: Path) -> list[str]:
 - [ ] **Step 4: 运行，确认通过**
 
 Run: `uv run pytest tests/word_draft/test_clean.py tests/word_draft/test_package.py -q`
-Expected: `22 passed`。
+Expected: `23 passed`。
 
 - [ ] **Step 5: 提交**
 
@@ -4038,12 +4117,12 @@ git commit -m "feat(build): replace the style sheet and clear direct formatting 
 
 `docx_blocks.py` 里每个函数处理一种角色，直接改传进来的元素。文字一律在原来的范围里改（`docx_text`），不删光重写，所以书签、批注范围、超链接、域结果留在原处。
 
-- `renumber_heading`：去掉手写编号，写上生成的编号；`retitle`：固定标题的文字（在原范围里替换）；`split_appendix_title`：把「附录A 标题」这个段落变成「标题」段落（切掉前面的「附录A」），标题里的超链接、书签、批注跟着它。
+- `renumber_heading`：去掉手写编号，写上生成的编号，**新编号放在原书签范围里面**（`_Toc` 书签仍然包住完整的标题）；`retitle`：固定标题的文字（在原范围里替换）；`split_appendix_title`：把「附录A 标题」这个段落变成「标题」段落（切掉前面的「附录A」），标题里的超链接、书签、批注跟着它。
 - `format_reference`：按 `[n]` 的位数选 `ThesisReference1/2/3`，写 `[n]`、制表符、正文。
 - `bold_keywords_label`：只有「关键词：」「Keywords:」加粗；在第一段有文字的文本里找标签，前面有书签、域、图片都不影响；标签原来是 `b=0` 的会真的变粗。
 - **一行公式加编号怎么识别、怎么套 equation 版式**：识别在 analyze 里做（段落只有公式节点加一个 `(n)` 样的编号），这里再确认一次结构（`equation_parts`）：**恰好一个公式节点**，其余只有空格、制表符的纯文字 run、公式**后面**的一个编号（`(2-1)`、`（2-1）`、`(3)`、`(A-1)`、`(2.1)`），和书签、批注范围。结构确认后 `layout_equation` 才重排：套 `ThesisEquation` 样式（它在 P2 的样式表里带居中制表位 75 mm、右对齐制表位 150 mm，单倍行距），删掉空白 run，在公式前放一个制表符，公式和编号之间放一个制表符，半角编号改成全角括号；节点都不搬家，书签、批注范围留在原处。点号写法 `(2.1)` 不改写（正文里的「式(2.1)」不会跟着变），给警告「编号格式与学校要求的（2-1）不同，请统一」。结构不符（有域、脚注标记、第二个公式、公式前有文字、编号在公式前）只套样式、给警告、段落原样保留。段落只有 `m:oMathPara` 时只套样式。
-- `wide_equation_table`：能估出宽度的 OMML 公式（`omml_width_mm`，按符号数估）超过 `equation.wide_threshold` 时，按设计 §7 改成 P2 的无边框三列表格（空、公式、编号）；公式和书签、批注范围进中间格。公式对象（MathType）没有文字可数，`omml_width_mm` 返回 None，build 汇总成一条「需人工核对」的警告。
-- `restyle_equation_table`：公式本来就排在单行表格里（公式格、编号格）时，**先校验结构**（一行、两三格、恰好一个公式且不在最后一格、编号格里只有纯文字的编号），通过才去边框、套 `ThesisEquationCell`、`ThesisEquationNumber`、编号改全角；不通过就不动并警告。`has_formula`：`equation` 角色的块里必须有公式。
+- `wide_equation_table`：能估出宽度的 OMML 公式（`omml_width_mm`，按符号数估）超过 `equation.wide_threshold` 时，按设计 §7 改成 P2 的无边框三列表格（空、公式、编号）；公式和书签、批注范围进中间格；返回 `(表格, 警告)`，点号编号的警告随结果传回。公式对象（MathType）没有文字可数，`omml_width_mm` 返回 None，build 汇总成一条「需人工核对」的警告。
+- `restyle_equation_table`：公式本来就排在单行表格里（公式格、编号格）时，**先校验结构**（一行、两三格、公式节点总数恰好一个且不在最后一格、编号格里只有纯文字的编号；同一段里两个公式也不行），通过才去边框、套 `ThesisEquationCell`、`ThesisEquationNumber`、编号改全角；不通过就不动并警告。`has_formula`：`equation` 角色的块里必须有公式。
 - `header_row_count`、`restyle_table`：三线表，见上面的表。边框线宽直接用 P2 `layout/tables.py` 里的 `_boundaries`、`_edge`，所以和 Markdown 路线是同一套线宽。只改设计 §6.1 列的东西，其余（浮动定位、缩进、底纹、行上原有的 `cantSplit`）保留。
 - `wide_pictures`、`floating_pictures`：只量 `wp:inline` 的宽度，文本框不算图片；浮动图片单独计数。
 
@@ -4096,6 +4175,19 @@ def test_renumber_heading_replaces_the_hand_typed_number_and_returns_it():
     assert para_text(p) == "第2章  方法 设计"
     p = p_of(run("研究内容"))
     assert blocks.renumber_heading(p, 2, "1.2", "  ") == ("", "研究内容") and para_text(p) == "1.2  研究内容"
+
+
+def test_the_new_number_goes_inside_the_bookmark_that_surrounds_the_title():
+    """A contents entry or a REF field points at the bookmark: it has to cover the whole heading, number included."""
+    p = p_of('<w:bookmarkStart w:id="1" w:name="_Toc1"/>', run("第二章  "), run("方法设计"), '<w:bookmarkEnd w:id="1"/>')
+    blocks.renumber_heading(p, 1, "第2章", "  ")
+    kids = [c for c in p if c.tag != W + "pPr"]
+    inside = "".join(para_text(c) for c in kids[1:-1])
+    assert kids[0].tag == W + "bookmarkStart" and kids[-1].tag == W + "bookmarkEnd" and inside == "第2章  方法设计"
+    q = p_of('<w:bookmarkStart w:id="2" w:name="b"/>', '<w:commentRangeStart w:id="0"/>', run("研究背景"), '<w:commentRangeEnd w:id="0"/>', '<w:bookmarkEnd w:id="2"/>')
+    blocks.renumber_heading(q, 2, "1.1", "  ")
+    assert [c.tag.split("}")[1] for c in q] == ["bookmarkStart", "commentRangeStart", "r", "r", "commentRangeEnd", "bookmarkEnd"]
+    assert para_text(q) == "1.1  研究背景"
 
 
 def test_retitle_makes_the_text_exact_and_keeps_every_anchor_where_it_was():
@@ -4228,13 +4320,20 @@ def test_omml_width_is_estimated_but_an_equation_object_has_no_width():
 def test_a_wide_formula_goes_into_the_borderless_three_column_table_with_its_anchors():
     p = p_of('<w:bookmarkStart w:id="1" w:name="b"/>', TAB, omath("<m:r><m:t>" + "x" * 40 + "</m:t></m:r>"), TAB, run("(2-1)"),
              '<w:bookmarkEnd w:id="1"/>', ppr='<w:pPr><w:pStyle w:val="ThesisEquation"/></w:pPr>')
-    table = blocks.wide_equation_table(p, PROFILE, STYLES)
+    table, warnings = blocks.wide_equation_table(p, PROFILE, STYLES)
+    assert warnings == []
     cells = table.findall(f"{W}tr/{W}tc")
     assert len(cells) == 3 and [len(c.findall(f"{W}p")) for c in cells] == [1, 1, 1]
     middle = cells[1].find(W + "p")
     assert tags(middle) == ["pPr", "bookmarkStart", "oMath", "bookmarkEnd"]
     assert para_text(cells[2]) == "（2-1）" and para_text(cells[0]) == ""
     assert [b.get(W + "val") for b in table.find(f"{W}tblPr/{W}tblBorders")] == ["nil"] * 6
+
+
+def test_a_wide_formula_with_a_dotted_number_keeps_the_number_and_hands_the_warning_back():
+    p = p_of(TAB, omath("<m:r><m:t>" + "x" * 40 + "</m:t></m:r>"), TAB, run("(2.1)"), ppr='<w:pPr><w:pStyle w:val="ThesisEquation"/></w:pPr>')
+    table, warnings = blocks.wide_equation_table(p, PROFILE, STYLES)
+    assert para_text(table.findall(f"{W}tr/{W}tc")[2]) == "(2.1)" and len(warnings) == 1 and "点号" in warnings[0]
 
 
 def test_a_wide_formula_that_is_not_a_plain_formula_and_number_is_not_turned_into_a_table():
@@ -4266,6 +4365,7 @@ def test_a_table_that_only_looks_like_an_equation_table_is_left_alone():
         "formula in the last cell": eq_table("", run("(2-1)"), omath()),
         "four cells": eq_table("", "", omath(), run("(1)")),
         "two formulas": eq_table(omath(), omath(), run("(1)")),
+        "two formulas in one paragraph": eq_table("", omath() + omath(), run("(1)")),
     }.items():
         before = tbl.find(f"{W}tblPr/{W}tblStyle")
         warnings = blocks.restyle_equation_table(tbl, PROFILE, STYLES)
@@ -4381,7 +4481,7 @@ from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_reader import M, W, WP, formula_children, in_textbox, is_text_box, norm, para_text
 from thesis_format.build.docx_clean import StyleMap, clean_paragraph
 from thesis_format.build.docx_text import (
-    delete_range, insert_text_at_start, replace_text, segment_text, segments, set_bold, style_range,
+    delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, style_range,
 )
 from thesis_format.layout.equations import _cell, _no_border_table
 from thesis_format.layout.styles import reference_style_id, style_id
@@ -4403,7 +4503,7 @@ def renumber_heading(p: etree._Element, level: int, label: str, separator: str) 
     text = para_text(p)
     number, rest = pat.strip_heading_number(text, level)
     delete_range(p, 0, len(text) - len(rest))
-    insert_text_at_start(p, f"{label}{separator}")
+    insert_text_before_first_text(p, f"{label}{separator}")  # inside the bookmark that surrounds the title
     return number, rest.strip()
 
 
@@ -4584,10 +4684,10 @@ def omml_width_mm(p: etree._Element, profile: Profile) -> Optional[float]:
     return symbols * profile.equation.est_char_width.mm()
 
 
-def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap) -> Optional[etree._Element]:
+def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap) -> Optional[tuple[etree._Element, list[str]]]:
     """A formula too wide for the tab layout, in the borderless three-column table (empty | formula | number).
 
-    Returns the table that replaces the paragraph, or None when the paragraph is not a plain
+    Returns ``(the table that replaces the paragraph, warnings)`` (a number written with a dot is kept and reported), or None when the paragraph is not a plain
     "formula + number" paragraph with an ``m:oMath`` (nothing is changed then). The formula and any
     bookmark or comment range go to the middle cell; the number is written like :func:`layout_equation` does.
     """
@@ -4602,7 +4702,7 @@ def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap) -
     row = el("tr", el("trPr", el("cantSplit")), _cell(widths[0], "equation_cell", []),
              _cell(widths[1], "equation_cell", middle), _cell(widths[2], "equation_number", number_nodes))
     table.append(row)
-    return table
+    return table, [warning] if warning else []
 
 
 def restyle_equation_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> list[str]:
@@ -4615,10 +4715,11 @@ def restyle_equation_table(tbl: etree._Element, profile: Profile, styles: StyleM
     cells = [c for row in rows for c in row.findall(W + "tc")]
     paragraphs = [[p for p in c.findall(W + "p")] for c in cells]
     holding = [i for i, ps in enumerate(paragraphs) if any(formula_children(p) for p in ps)]
+    formulas = sum(len(formula_children(p)) for ps in paragraphs for p in ps)  # nodes, not paragraphs: two in one paragraph are two
     number_cell = cells[-1] if cells else None
     number_paragraphs = paragraphs[-1] if cells else []
     number = norm("".join(para_text(p) for p in number_paragraphs))
-    valid = (len(rows) == 1 and 2 <= len(cells) <= 3 and len(holding) == 1 and holding[0] != len(cells) - 1
+    valid = (len(rows) == 1 and 2 <= len(cells) <= 3 and formulas == 1 and len(holding) == 1 and holding[0] != len(cells) - 1
              and all(len(ps) == 1 for ps in paragraphs) and (not number or pat.EQUATION_NUMBER_RE.match(number))
              and all(_plain_text_run(c) or etree.QName(c).localname in _ANCHORS or c.tag == W + "pPr"
                      for c in number_paragraphs[0]))
@@ -4783,7 +4884,7 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> in
 - [ ] **Step 4: 运行，确认通过**
 
 Run: `uv run pytest tests/word_draft/test_blocks.py -q`
-Expected: `35 passed`。
+Expected: `37 passed`。
 
 - [ ] **Step 5: 提交**
 
@@ -4800,13 +4901,14 @@ git commit -m "feat(build): format headings, references, equations and tables of
 - **每个正文子节点都有去处**（`_collect_items`）：块是 `Item`；块之间的书签、批注范围标记放进后面第一个保留的块的 `markers`，输出时先于它写入；被丢弃的块的标记转给下一个保留的块；文末的标记留在文末。正文最外层的未知容器在 `preflight` 里就拒绝了。
 - 正文拆开以后，每个块的元素（`Item.element`）是**原来那个 lxml 元素**，格式化是在它身上做的，然后用 `append_to_body` 放回新的位置。所以里面的 `r:embed`、`r:id`、`w:footnoteReference`、`w:commentReference` 都不会变，关系表也不用动。
 - **每个保留的块必须恰好输出一次**：`_Builder.put` 记次数，所有部分写完后核对；不是 1 就报内部错误、不生成文件（只有「没选 symbols 而整组省略」的块例外，它们有警告）。
-- 摘要、ABSTRACT 按**区间**取（`_split_front`）；符号表组包括标题后面的说明段和第二张表（`_group` 不再特殊处理符号表，`blocks` 认 `symbol_table` 角色）。
+- 摘要、ABSTRACT 按**区间**取（`_split_front`）；符号表组（`_starts_symbols`：一级标题之后、下一个标题之前有 `symbol_table`）包括表前、表后的说明段和第二张表，`blocks` 认 `symbol_table` 角色。
+- **每个部分的存在性检查**（`missing_parts`）：摘要、ABSTRACT、正文章节、结论、参考文献、致谢。默认缺任何一个都报错（一条错误列出全部），`--partial` 时逐项一条 `[part]` 警告，没有的部分不写。
 - 分节、页眉、页脚、目录、声明页、设置都是 P2 的 `layout/` 函数：`close_section`、`add_toc`、`add_list`、`add_declaration`、`apply_settings`。`_plan_parts` 和 P2 的 `from_markdown._plan_parts` 做同一件事（按配置的 `front_order`、`back_order` 排各部分、给每部分算页眉右侧的文字），只是内容来自初稿的块。
 - 旧页眉页脚的关系要在 `close_section` 之前删（`drop_old_parts`），所有 `sectPr`（包括正文末尾的）里的 `headerReference`、`footerReference` 先清掉（`_drop_section_references`），否则 python-docx 给新页眉页脚起名时会和旧部件重名。
 - 两张表挨在一起 Word 会合并，`put` 在两个 `w:tbl` 之间插入 P2 的 1 磅间隔段落（公式表格后面接表格时用得到）。
 - 结果是 `DocxBuildResult`（P2 `BuildResult` 加一个 `written`）；`problems` 里是 P2 的 `selfcheck`（样式、节数、页码格式、页眉文字、PAGE 域、目录域、`updateFields`）加上 `verify_package`。输出文件先写到同目录的临时文件，两项检查通过后才用 `os.replace` 换上；不通过时 `written` 是 `False`，原来的输出文件字节不变，也不留临时文件。
 
-`docx_audit.py` 是 build 之后的**文字对账**：按 build 写出的顺序（摘要、ABSTRACT、符号表、各章、再按配置的顺序放参考文献、附录、致谢）列出初稿里应该原样留下的段落和表格单元格，和副本里对应样式的段落、`TableText` 表格逐个比较；段落互换、少一段、多一段、单元格变了、表格数不同都会报出来，**有差异退出码为 1**。命令是 `python -m thesis_format.build.docx_audit structure.json 副本.docx [--lists …]`。标题、参考文献条目、公式和生成的页面不比较，build 有意改它们。
+`docx_audit.py` 是 build 之后的**文字对账**（输出里写明它只覆盖段落文字和单元格文字，图片、公式、对象、书签、批注范围、超链接、脚注由包检查和人工核对负责）：按 build 写出的顺序（摘要、ABSTRACT、符号表、各章、再按配置的顺序放参考文献、附录、致谢）列出初稿里应该原样留下的段落和表格单元格，和副本里对应样式的段落、`TableText` 表格逐个比较；段落互换、少一段、多一段、单元格变了、表格数不同都会报出来，**有差异退出码为 1**。命令是 `python -m thesis_format.build.docx_audit structure.json 副本.docx [--lists …]`。标题、参考文献条目、公式和生成的页面不比较，build 有意改它们。
 
 **测试**分三个文件。`test_build_docx.py` 用会话级的 `built_draft`（合规样本，带图清单和表清单）验证结果：
 
@@ -4820,9 +4922,10 @@ git commit -m "feat(build): format headings, references, equations and tables of
 - 段落上只剩样式引用，run 上只剩允许的属性，文档里没有 `rFonts`、`color`、`sz`；样式表没有主题字体；
 - 再处理一遍输出得到同样的标题，且不需要人工确认；
 - 结构文件的四种坏法（块数不对、段落给了表格角色、表格给了段落角色、类型不符）**各自从原始数据构造**，各断言自己的报错；
-- 变体：块之间的书签标记、只含书签的段落、`w:altChunk`、符号表加说明段加第二张表（以及不选 symbols 时整组省略）、摘要里的图和图题、附录标题的两种写法（超链接、书签留在标题里）、标题里的引用、缺父级的三级标题、没有公式的 `equation` 块；
+- 变体：块之间的书签标记、只含书签的段落、`w:altChunk`、符号表加说明段加第二张表、说明段在表前的符号表（以及不选 symbols 时整组省略）、标题字以数字开头的标题和句子、缺参考文献的草稿（默认报错，`--partial` 给警告）、摘要里的图和图题、附录标题的两种写法（超链接、书签留在标题里）、标题里的引用、缺父级的三级标题、没有公式的 `equation` 块；
 - 每个保留的块恰好输出一次（注入一个丢块的故障，build 要停下来）；
 - 注入自检失败（`selfcheck`、`verify_package` 各一次），已有的输出文件字节不变、没有临时文件、新输出不会被创建；
+- 标题的 `_Toc` 书签在输出里仍然包住完整的新标题（编号在内）；
 - 有 XSD 时每个 `word/*.xml` 通过 schema 校验，几个变体也是。
 
 `test_problem_drafts.py` 逐个验证问题样本：`diagnostics(result)` 是**完整的**警告列表（类别、位置、消息、次数、顺序），每个测试都和写死的完整列表比较，所以多一条、少一条、重复一条、挪了位置都会失败。`test_audit.py` 验证对账本身：改一个字、少一段、两段互换、改一个单元格、少一张表都要报出来，命令的退出码对。
@@ -5473,6 +5576,49 @@ def test_markers_before_a_dropped_block_travel_to_the_next_kept_block_and_the_la
     assert names(kept[0].markers) == [("commentRangeStart", "1"), ("bookmarkStart", "1"), ("commentRangeStart", "2"), ("bookmarkStart", "2")]
     assert kept[1].markers == [] and dropped[0].markers == []
     assert names(trailing) == [("commentRangeEnd", "1"), ("bookmarkEnd", "1")]
+
+
+def test_the_bookmark_of_a_heading_covers_the_whole_new_title_number_included(built_draft):
+    paragraphs = {name: next(p for p in output_paragraphs(built_draft.output)
+                             if any(b.get(W + "name") == name for b in p.iter(W + "bookmarkStart")))
+                  for name in ("_Toc1", "_Toc2", "_Toc3")}
+    expected = {"_Toc1": "第1章  绪论", "_Toc2": "1.1  研究背景", "_Toc3": "第2章  方法设计"}
+    for name, p in paragraphs.items():
+        kids = list(p)
+        start = next(i for i, c in enumerate(kids) if c.tag == W + "bookmarkStart" and c.get(W + "name") == name)
+        end = next(i for i, c in enumerate(kids) if c.tag == W + "bookmarkEnd" and c.get(W + "id") == kids[start].get(W + "id"))
+        assert "".join(para_text(c) for c in kids[start + 1:end]) == expected[name], name
+
+
+def test_the_dotted_number_warning_of_a_wide_formula_reaches_the_result(make_draft, run_source, tmp_path):
+    from docx_samples import edit_part
+
+    wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml",
+                     lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 60 + "</m:t>").replace("(1-1)", "(1.1)"))
+    run = run_source(wide)
+    messages = [w.message for w in run.result.warnings if w.kind == "equation" and w.location]
+    assert len(messages) == 1 and "(1.1) 用的是点号" in messages[0]
+    cells = [para_text(p) for t in xml_of(run.output, "word/document.xml").iter(W + "tbl") for p in t.iter(W + "p")]
+    assert "(1.1)" in cells
+
+
+def test_a_note_in_front_of_the_symbol_table_belongs_to_the_symbol_list(run_draft):
+    run = run_draft("symbols_note_first")
+    assert run.analysis.structure.options.lists == ["symbols"] and run.result.problems == []
+    body = xml_of(run.output, "word/document.xml").find(W + "body")
+    flow = [(c.tag.split("}")[1], para_text(c) if c.tag == W + "p" else "") for c in body if c.tag in (W + "p", W + "tbl")]
+    at = flow.index(("p", "主要符号说明"))
+    assert flow[at + 1] == ("p", "下表按英文字母排列。") and flow[at + 2][0] == "tbl"  # title, note, symbol table
+    assert sum(1 for kind, text in flow if text == "下表按英文字母排列。") == 1
+    assert len(Document(str(run.output)).tables) == 2  # the symbol table and the table of chapter 1
+
+
+def test_a_heading_with_a_digit_in_its_words_is_numbered_but_a_sentence_with_a_number_stays_body_text(run_draft):
+    run = run_draft("heading_digit_title", edits={"实验设置": "heading_3", "1.5 倍提升": "body"})
+    headings = [para_text(p) for p in output_paragraphs(run.output) if style_of(p) in ("Heading1", "Heading2", "Heading3")]
+    assert "1.3  3D模型" in headings and "1.5 倍提升" not in headings
+    assert "1.5 倍提升" in [para_text(p) for p in output_paragraphs(run.output) if style_of(p) == "ThesisBody"]
+    assert run.result.problems == []
 ```
 
 ```python path=tests/word_draft/test_problem_drafts.py
@@ -5556,7 +5702,7 @@ def test_a_content_control_is_refused_in_preflight_with_its_position(run_draft):
 
 
 def test_a_missing_abstract_is_an_error_unless_the_draft_is_partial(run_draft):
-    with pytest.raises(BuildError, match="缺少摘要的正文、关键词（角色 abstract、keywords）。.*--partial"):
+    with pytest.raises(BuildError, match="缺少摘要的正文、关键词（角色 abstract、keywords）.*--partial"):
         run_draft("no_abstract")
     run = run_draft("no_abstract", partial=True)
     assert diagnostics(run.result) == [
@@ -5648,6 +5794,34 @@ def test_partial_keeps_an_abstract_whose_keywords_were_thrown_away(make_draft, t
     assert diagnostics(result) == [
         COMMENT, ("part", "", "初稿里缺少摘要的关键词（角色 keywords）"), table_header(32), formula_object(36)]
     assert any("本文提出一种" in t for t in [para_text(p) for p in Document(str(tmp_path / "o.docx")).element.body.iter(W + "p")])
+
+
+def test_a_draft_without_references_is_an_error_by_default_and_a_warning_with_partial(run_draft):
+    with pytest.raises(BuildError) as exc:
+        run_draft("no_references")
+    assert str(exc.value).startswith("初稿里缺少参考文献（角色 references_heading）。只处理部分章节的草稿，请加 --partial")
+    run = run_draft("no_references", partial=True)
+    assert diagnostics(run.result) == [
+        COMMENT, ("part", "", "初稿里缺少参考文献（角色 references_heading），已跳过"), table_header(32), formula_object(36)]
+    assert run.result.problems == [] and len(run.result.plans) == 9  # the references section is not written
+    assert "参考文献" not in [para_text(p) for p in Document(str(run.output)).element.body.iter(W + "p")]
+
+
+def test_every_part_of_a_thesis_has_an_existence_check(tmp_path):
+    """Each missing part is named; the default mode lists all of them in one error, partial gives one warning each."""
+    from docx_samples import append_xml, para
+
+    from thesis_format.analyze.docx_analyzer import analyze_docx
+
+    doc = Document()
+    append_xml(doc, para("正文，没有标题。", messy=False))
+    doc.save(str(tmp_path / "t.docx"))
+    analysis = analyze_docx(tmp_path / "t.docx", tmp_path / "s.json")
+    assert [n for n in analysis.notices if n.startswith("没有识别到")] == [
+        f"没有识别到{x}。" for x in ("摘要", "关键词", "ABSTRACT", "KEYWORDS", "正文章节", "结论", "参考文献", "致谢")]
+    # nothing in the draft is a heading, so the body is "in front of any heading": the draft cannot be built at all
+    with pytest.raises(BuildError, match="前面没有标题"):
+        build_from_docx(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o.docx", partial=True)
 ```
 
 ```python path=tests/word_draft/test_audit.py
@@ -5699,7 +5873,10 @@ def test_a_missing_table_is_reported(built_draft, tmp_path):
 
 def test_the_command_exits_with_one_on_a_difference_and_zero_when_the_text_is_the_same(built_draft, tmp_path, capsys):
     args = [str(built_draft.structure), str(built_draft.output), "--lists", "figures,tables"]
-    assert main(args) == 0 and "文字对账：20 段、1 张表格，一致" in capsys.readouterr().out
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "文字对账：20 段、1 张表格，一致" in out
+    assert "覆盖：段落文字" in out and "不覆盖：图片、公式、嵌入对象、书签、批注范围、超链接、脚注" in out and "包检查" in out
     bad = edit_part(built_draft.output, tmp_path / "b.docx", "word/document.xml", lambda x: x.replace("实验在单张显卡上完成。", "别的"))
     assert main([str(built_draft.structure), str(bad)]) == 1
     assert "有 " in capsys.readouterr().out
@@ -5713,6 +5890,12 @@ def test_the_symbol_list_is_expected_only_when_it_is_built(run_draft):
     off = run_draft("symbols_with_note", lists=["figures"])
     assert audit(off.structure, off.output, PROFILE, ["figures"]) == []
     assert "表中单位均为国际单位。" not in expected_in_output_order(off.structure, PROFILE, ["figures"])[0]
+
+
+def test_a_note_before_the_symbol_table_is_audited_in_its_place(run_draft):
+    run = run_draft("symbols_note_first")
+    assert audit(run.structure, run.output, PROFILE) == []
+    assert "下表按英文字母排列。" in expected_in_output_order(run.structure, PROFILE)[0]
 ```
 
 - [ ] **Step 2: 运行，确认失败**
@@ -5758,7 +5941,6 @@ from thesis_format.build.docx_citations import has_citation, superscript_citatio
 from thesis_format.build.docx_clean import StyleMap, clean_note_part, clean_paragraph, fix_numbering, replace_styles
 from thesis_format.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from thesis_format.build.from_markdown import BuildResult
-from thesis_format.build.numbering import is_symbol_heading
 from thesis_format.build.selfcheck import selfcheck
 from thesis_format.errors import BuildError, refuse_overwrite
 from thesis_format.layout.declaration import add_declaration
@@ -5886,10 +6068,26 @@ def _split_front(items: list[Item]) -> tuple[dict[str, list[Item]], list[Item]]:
     return front, [i for i in items if id(i) not in inside]
 
 
+_LEAD_ROLES = ("heading_1", "heading_2", "heading_3", "conclusion", "references_heading", "appendix_heading", "acknowledgement")
+
+
+def _starts_symbols(items: list[Item], i: int) -> bool:
+    """A level-1 heading starts the symbol list when a symbol table follows it before the next heading
+    (a note may stand between the title and the table)."""
+    if items[i].role != "heading_1":
+        return False
+    for later in items[i + 1:]:
+        if later.role == "symbol_table":
+            return True
+        if later.role in _LEAD_ROLES:
+            return False
+    return False
+
+
 def _group(items: list[Item]) -> list[_Unit]:
     units: list[_Unit] = []
     for i, item in enumerate(items):
-        key = "symbols" if is_symbol_heading(items, i) else {
+        key = "symbols" if _starts_symbols(items, i) else {
             "heading_1": "chapter", "conclusion": "chapter", "references_heading": "references",
             "appendix_heading": "appendix", "acknowledgement": "acknowledgement"}.get(item.role)
         if key:
@@ -6127,9 +6325,11 @@ class _Builder:
         if width is None:
             self.unknown_width.append(item.index)
         elif width > self.profile.equation.wide_threshold.mm():
-            table = blocks_.wide_equation_table(p, self.profile, self.styles)
-            if table is not None:
-                return table
+            wide = blocks_.wide_equation_table(p, self.profile, self.styles)
+            if wide is not None:
+                for message in wide[1]:
+                    self.warn("equation", item, message)
+                return wide[0]
             self.warn("equation", item, "公式可能比半个版心还宽，但它的结构没法换成三列表格，请在 WPS 里处理")
         for message in blocks_.layout_equation(p, self.profile, self.styles):
             self.warn("equation", item, message)
@@ -6142,8 +6342,33 @@ def _same_number(hand: str, label: str) -> bool:
     return typed == wanted or (len(typed) == 1 and bool(wanted) and typed[-1] == wanted[-1])
 
 
+def missing_parts(profile: Profile, front: dict[str, list[Item]], units: list[_Unit]) -> list[tuple[str, bool]]:
+    """What a complete thesis has and this draft lacks: ``(message, nothing of it will be written)`` in the order of the thesis.
+
+    Checked: the abstract (text and keywords), the English abstract, the chapters, the conclusion, the
+    references and the acknowledgement. The appendices and the symbol list are optional.
+    """
+    out: list[tuple[str, bool]] = []
+    for key, kw_role in (("abstract", "keywords"), ("abstract_en", "keywords_en")):
+        have = {item.role for item in front.get(key, [])}
+        names = {key: "正文", kw_role: "关键词"}
+        absent = [role for role in (key, kw_role) if role not in have]
+        if absent:
+            out.append((f"{profile.parts[key].title}的{'、'.join(names[r] for r in absent)}（角色 {'、'.join(absent)}）", len(absent) == 2))
+    chapters = [u for u in units if u.key == "chapter"]
+    for label, role, present in (
+        ("正文章节", "heading_1", any(u.lead.role == "heading_1" for u in chapters)),
+        ("结论", "conclusion", any(u.lead.role == "conclusion" for u in chapters)),
+        (profile.parts["references"].title, "references_heading", any(u.key == "references" for u in units)),
+        (profile.parts["acknowledgement"].title, "acknowledgement", any(u.key == "acknowledgement" for u in units)),
+    ):
+        if not present:
+            out.append((f"{label}（角色 {role}）", True))
+    return out
+
+
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]], units: list[_Unit],
-                lists: list[str], partial: bool) -> list[_Part]:
+                lists: list[str]) -> list[_Part]:
     parts: list[_Part] = []
     by_key: dict[str, list[_Unit]] = {}
     for unit in units:
@@ -6152,17 +6377,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
     for key in profile.front_order:
         header = profile.part_header(key)
         if key in ("abstract", "abstract_en"):
-            kw_role = "keywords" if key == "abstract" else "keywords_en"
-            names = {key: "正文", kw_role: "关键词"}
-            have = {item.role for item in front.get(key, [])}
-            missing = [role for role in (key, kw_role) if role not in have]
-            if missing:
-                message = f"初稿里缺少{profile.parts[key].title}的{'、'.join(names[r] for r in missing)}（角色 {'、'.join(missing)}）"
-                if not partial:
-                    raise BuildError(message + "。只处理部分章节的草稿，请加 --partial")
-                builder.warnings.append(BuildWarning("part", message + ("，已跳过" if len(missing) == 2 else "")))
-                if len(missing) == 2:
-                    continue
+            if not front.get(key):
+                continue  # nothing of it in the draft (the missing part was reported before)
             parts.append(_Part("front", header, lambda k=key: builder.abstract(k, front[k])))
         elif key == "toc":
             parts.append(_Part("front", header, lambda: add_toc(builder.doc, profile)))
@@ -6318,6 +6534,11 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
             omitted |= {unit.lead.index} | {i.index for i in unit.items}
             warnings.append(BuildWarning("lists", f"初稿里有主要符号说明（第 {unit.lead.index} 个块起），但没有选择 symbols，已省略"))
     labels = _heading_labels(profile, units)
+    missing = missing_parts(profile, front, units)
+    if missing and not partial:
+        raise BuildError("初稿里缺少" + "；".join(message for message, _ in missing)
+                         + "。只处理部分章节的草稿，请加 --partial；否则请检查有没有识别漏，或者补上")
+    warnings += [BuildWarning("part", "初稿里缺少" + message + ("，已跳过" if skipped else "")) for message, skipped in missing]
 
     # take the body apart: the blocks are put back, formatted, in the order of the profile
     body = doc.element.body
@@ -6333,7 +6554,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     builder = _Builder(doc, profile, styles, labels)
     builder.warnings = warnings
-    parts = _plan_parts(profile, builder, front, units, lists, partial)
+    parts = _plan_parts(profile, builder, front, units, lists)
 
     plans: list[SectionPlan] = []
     previous_group = None
@@ -6374,6 +6595,11 @@ and exits with 1 when there is any (0 when the text is the same). The expected o
 abstract and the English abstract, the symbol list, the chapters, then the references, appendices and acknowledgement
 as the profile orders them. Headings, reference entries, equations and the generated pages are not compared:
 the build changes them on purpose.
+
+What the audit covers, and what it does not (it prints this too, so "一致" is not read as "everything is the same"):
+it compares the *text* of paragraphs and of table cells. Pictures, formulas, embedded objects and the anchors
+(bookmarks, comment ranges, hyperlinks, notes) are not text: ``build`` checks those with ``verify_package`` and the
+relationship checks, and a person looks at them in WPS.
 """
 from __future__ import annotations
 
@@ -6460,6 +6686,10 @@ def audit(structure_path: Path, output: Path, profile: Profile, lists: list[str]
     return problems
 
 
+COVERAGE = ("覆盖：段落文字（正文、列表项、摘要、关键词、图题、表题）和表格单元格文字，按输出顺序逐个比较。"
+            "不覆盖：图片、公式、嵌入对象、书签、批注范围、超链接、脚注，它们由 build 的包检查负责，也要在 WPS 里人工核对。")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m thesis_format.build.docx_audit",
                                      description="核对排版副本里的文字和初稿一致（顺序、单元格都核对），有差异时退出码是 1")
@@ -6473,6 +6703,7 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(problem)
     texts, tables = expected_in_output_order(Path(args.structure), load_profile(args.school), lists)
+    print(COVERAGE)
     print(f"文字对账：{len(texts)} 段、{len(tables)} 张表格，{'有 ' + str(len(problems)) + ' 处差异' if problems else '一致'}")
     return 1 if problems else 0
 
@@ -6484,15 +6715,15 @@ if __name__ == "__main__":
 - [ ] **Step 4: 运行，确认通过**
 
 Run: `uv run pytest tests/word_draft/test_build_docx.py tests/word_draft/test_problem_drafts.py tests/word_draft/test_audit.py -q`
-Expected: `66 passed, 4 skipped`（跳过的是需要 XSD 的 schema 校验）。
+Expected: `73 passed, 4 skipped`（跳过的是需要 XSD 的 schema 校验）。
 
 Run: `OOXML_XSD_DIR=$(cat <临时目录>/p1_xsd_dir) uv run pytest tests/word_draft/test_build_docx.py -q`
-Expected: `51 passed`，含 schema 校验。
+Expected: `55 passed`，含 schema 校验。
 
 - [ ] **Step 5: 跑 word_draft 的全部测试，确认前面几个任务没被破坏**
 
 Run: `uv run pytest tests/word_draft -q`
-Expected: `268 passed, 10 skipped`（P3 前面八个任务的全部测试，`test_cli_docx.py` 在下一个任务里才有）。
+Expected: `283 passed, 10 skipped`（P3 前面八个任务的全部测试，`test_cli_docx.py` 在下一个任务里才有）。
 
 - [ ] **Step 6: 提交**
 
@@ -6866,10 +7097,10 @@ git commit -m "feat(cli): analyze and build accept Word drafts" -m "Co-Authored-
 - [ ] **Step 1: 跑全量测试**
 
 Run: `uv run pytest -q`
-Expected: `747 passed, 11 skipped`（跳过的 11 个是需要 XSD 的 schema 测试：P2 的 1 个、P3 的 10 个）。
+Expected: `762 passed, 11 skipped`（跳过的 11 个是需要 XSD 的 schema 测试：P2 的 1 个、P3 的 10 个）。
 
 Run: `OOXML_XSD_DIR=$(cat <临时目录>/p1_xsd_dir) uv run pytest -q`
-Expected: `758 passed`。
+Expected: `773 passed`。
 
 - [ ] **Step 2: 用命令行走一遍样本草稿**
 
@@ -6927,7 +7158,7 @@ echo "--- 包的一致性"
 uv run python -c "import sys; from pathlib import Path; from thesis_format.build.docx_package import verify_package; problems = verify_package(Path(sys.argv[1])); print(problems or '关系、内容类型和锚点一致'); sys.exit(1 if problems else 0)" "$WORK/初稿_排版.docx"
 ```
 
-Expected: 依次看到：`lists=figures,tables`；analyze 打印 `已写入 …：56 个块，清单：无`、`提示：初稿里有 1 条批注，批注会保留在副本里。`、`有 1 个块置信度低于 0.8` 和 `第 40 个块 heading_2（0.5）：实验设置`；build 打印三条警告（`[comment]`、`[table] 第 32 个块: 表头按 2 行处理`、`[equation]` 一条：第 36 个块的公式是公式对象，宽度未知）、`已生成 …：12 节` 和 `自检通过`；被丢弃的块列出 14 行文字：封面三行、`摘 要`、`ABSTRACT`、`目 录`、三条旧目录条目、`独创性声明` 到 `本人完全了解…` 五行；`文字对账：20 段、1 张表格，一致`；最后一行 `关系、内容类型和锚点一致`。整段退出码是 0。
+Expected: 依次看到：`lists=figures,tables`；analyze 打印 `已写入 …：56 个块，清单：无`、`提示：初稿里有 1 条批注，批注会保留在副本里。`、`有 1 个块置信度低于 0.8` 和 `第 40 个块 heading_2（0.5）：实验设置`；build 打印三条警告（`[comment]`、`[table] 第 32 个块: 表头按 2 行处理`、`[equation]` 一条：第 36 个块的公式是公式对象，宽度未知）、`已生成 …：12 节` 和 `自检通过`；被丢弃的块列出 14 行文字：封面三行、`摘 要`、`ABSTRACT`、`目 录`、三条旧目录条目、`独创性声明` 到 `本人完全了解…` 五行；`覆盖：段落文字（…）和表格单元格文字…不覆盖：图片、公式、嵌入对象、书签、批注范围、超链接、脚注…`，随后 `文字对账：20 段、1 张表格，一致`；最后一行 `关系、内容类型和锚点一致`。整段退出码是 0。
 
 - [ ] **Step 3: 确认工作区干净**
 
@@ -7021,7 +7252,9 @@ Expected: `已生成 …`，警告逐条看（图片太宽、浮动图片、文�
 | A4 | 字数 | WPS「审阅 → 字数统计」两边各看一次 | 副本字数 = 原稿字数 − 被丢弃块的字数 + 程序生成的标题、目录占位文字、声明页（差几百字以内是正常的；差几千字要查） |
 | A5 | 手写编号 | 看图题、表题、公式编号、正文里的「如图2-3所示」 | **和原稿一致，没有被改**（程序只重编标题，并把半角公式编号 `(2-1)` 改成全角）；原稿里的编号本来就跳号、重复的，副本里也一样（P4 的 check 才会报）；写成 `(2.1)` 的公式编号没被改，build 给过警告 |
 | A6 | 标题编号 | 看每一章、每一节标题 | 「第1章  绪论」「1.1  研究背景」「1.1.1  …」两个空格；章节顺序和原稿一致；build 警告过的编号差异（比如原稿写「第三章」但它是第 2 章）和正文里的引用对得上吗 |
-| A7 | 锚点 | 点目录以外的交叉引用、书签、批注 | 书签和交叉引用的跳转还有效（REF 域更新后不出「错误！未找到引用源」）；标题上原来的书签还在 |
+| A7 | 交叉引用和书签跳转 | 点目录以外的交叉引用、书签 | 跳转还有效（REF 域更新后不出「错误！未找到引用源」） |
+| A8 | **标题书签范围** | 对标题（比如原稿目录指向的那几个）插入或更新「REF 标题书签」交叉引用；或在导航里选中标题 | 引用显示的、书签选中的是**完整的新标题，编号在内**（「第1章  绪论」），不是只有「绪论」；原稿里被目录引用的标题书签都还在 |
+| A9 | **跨部件批注** | 脚注、尾注里（原稿有的话）和正文里的批注，一条一条对 | 批注窗格里数量、内容和原稿一样；脚注里的批注仍然指在脚注里原来的那句话上；批注、脚注、尾注的编号没有错位，没有「批注丢失锚点」 |
 
 **B. 图片和 MathType**
 
@@ -7030,7 +7263,7 @@ Expected: `已生成 …`，警告逐条看（图片太宽、浮动图片、文�
 | B1 | 图片 | 每张图 | 都在，大小和原稿一样（程序不缩放）；居中；图题在图下方 |
 | B2 | 图片太宽 | build 打印过「图片宽 … mm，超过版心」的那几张 | 在 WPS 里手动缩到版心以内；其余的没被切边 |
 | B3 | MathType 公式显示 | 每个 MathType 公式 | 都显示，和原稿一样；没有变成空白框或红叉 |
-| B4 | **真实 MathType 能否编辑** | 双击一个 MathType 公式 | 能打开 MathType 编辑（本机装了 MathType 的话）；打开后公式内容和原稿一样；没装 MathType 就记「未验证」 |
+| B4 | **真实 MathType 能否编辑**（单独一项，不和 B3 的「显示」合并） | 双击一个 MathType 公式，改一个字符，确定，再 Ctrl+Z | 能打开 MathType 编辑；打开后公式内容和原稿一样；改完保存重新打开仍然能编辑；本机没装 MathType 就记「未验证」，**不能记成通过** |
 | B5 | Word 公式（OMML） | 每个 Word 公式 | 都在，字体 Cambria Math 的显示和原稿一样 |
 | B6 | 公式版式 | 单行公式 | 公式居中、编号靠右、**编号是全角括号**「（2-1）」、公式和编号之间没有点线；公式没被截断；行内公式的段落行距不忽大忽小 |
 | B7 | 超宽公式 | build 警告过的：OMML 超宽的已改成三列表格；MathType 等公式对象宽度未知 | 表格式的公式居中、编号在右列一行放得下；公式对象有没有超出版心、编号有没有被挤到下一行，逐个看，必要时手动处理 |
@@ -7193,15 +7426,15 @@ git commit -m "docs: record P3 manual check result" -m "Co-Authored-By: Claude O
 
 | 任务 | 「确认失败」一步 | 「确认通过」一步 |
 |---|---|---|
-| 1 样本和 fixture | 收集阶段 1 个错误（找不到 `docx_samples`） | `21 passed, 5 skipped`；带 XSD `26 passed` |
+| 1 样本和 fixture | 收集阶段 1 个错误（找不到 `docx_samples`） | `24 passed, 5 skipped`；带 XSD `29 passed` |
 | 2 读取工具和文字模式 | 1 个错误（`docx_patterns` 导入不了） | `23 passed` |
 | 3 开始前的检查 | 1 个错误 | `36 passed, 1 skipped`；带 XSD `37 passed` |
-| 4 analyze | 1 个错误 | `37 passed` |
+| 4 analyze | 1 个错误 | `39 passed` |
 | 5 改文字和引用上标 | 1 个错误 | `28 passed` |
-| 6 样式表、清格式、包 | 2 个错误 | `22 passed` |
-| 7 块的排版 | 1 个错误（`docx_blocks` 导入不了） | `35 passed` |
-| 8 build 和对账 | 3 个错误 | `66 passed, 4 skipped`；带 XSD `51 passed`；`tests/word_draft` 全部 `268 passed, 10 skipped` |
+| 6 样式表、清格式、包 | 2 个错误 | `23 passed` |
+| 7 块的排版 | 1 个错误（`docx_blocks` 导入不了） | `37 passed` |
+| 8 build 和对账 | 3 个错误 | `73 passed, 4 skipped`；带 XSD `55 passed`；`tests/word_draft` 全部 `283 passed, 10 skipped` |
 | 9 命令行 | `9 failed, 8 passed` | `22 passed` |
-| 10 收尾验证 | | 全量 `747 passed, 11 skipped`；带 XSD `758 passed`；命令行走一遍（含对账命令退出码 0）的输出和「预期」一致；`git status --short` 为空 |
+| 10 收尾验证 | | 全量 `762 passed, 11 skipped`；带 XSD `773 passed`；命令行走一遍（含对账命令退出码 0）的输出和「预期」一致；`git status --short` 为空 |
 
 重放结束后，克隆里的 `src/`、`tests/` 和写计划时跑通的那份逐文件比对，没有任何差异。Task 11 是人工检查点，没有重放。
