@@ -275,11 +275,70 @@ class _Converter:
     _INTEGRALS = {"∫", "∬", "∭", "∮", "∯", "∰"}
     _OPENERS = {"(", "[", "{", "⟨"}
     _CLOSERS = {")", "]", "}", "⟩"}
-    # An operand ends at these (outside brackets): + - = <= >= < > ~= +- -> , ;
-    _BREAKS = {
-        "+", "-", "−", "=", "≠", "≤", "≥", "<", ">", "≈",
-        "≡", "±", "∓", "→", "⇒", "⇔", "∈", ",", ";",
+    _BARS = {"|", "\u2016"}  # |x| and ‖x‖ open and close with the same character
+    # Where the operand of a big operator ends (outside brackets). A character is
+    # a break when it is one of:
+    #   * ASCII + - = < > ~ , ;  (latex2mathml writes \\sim as ~)
+    #   * the binary operators U+2212 U+00B1 U+2213 and the set operators U+222A U+2229
+    #   * an arrow (Unicode blocks Arrows, Supplemental Arrows-A and -B)
+    #   * a relation: a math symbol (category Sm) in Mathematical Operators,
+    #     Miscellaneous Mathematical Symbols-A or Supplemental Mathematical Operators
+    #     (from U+2A66, where the relations start), except the characters in
+    #     _NOT_BREAKS.
+    # Everything else stays in the operand: products (· × ÷ ∘ ∗ ⊕ ⊗), logic
+    # (∧ ∨), dots (⋯ …), atoms (∞ ∅), prefix operators (∇ ∂) and big operators.
+    _BREAK_CHARS = {"+", "-", "=", "<", ">", "~", ",", ";", "\u2212", "\u00b1", "\u2213", "\u222a", "\u2229"}
+    _BREAK_RANGES = (
+        (0x2190, 0x21FF), (0x27F0, 0x27FF), (0x2900, 0x297F),  # arrows
+        (0x2200, 0x22FF), (0x27C0, 0x27EF), (0x2A66, 0x2AFF),  # relations (Sm only)
+    )
+    _ARROW_RANGES = _BREAK_RANGES[:3]
+    _NOT_BREAKS = {
+        # quantifiers and prefix operators
+        "\u2200", "\u2201", "\u2202", "\u2203", "\u2204", "\u2207",
+        # big operators and integrals
+        "\u220f", "\u2210", "\u2211", *map(chr, range(0x222B, 0x2234)),
+        *map(chr, range(0x22C0, 0x22C4)),
+        # products and other binary operators that are not + - ∪ ∩
+        *map(chr, range(0x2214, 0x221D)), "\u2227", "\u2228",
+        *map(chr, range(0x2295, 0x22A2)), *map(chr, range(0x22C4, 0x22C8)),
+        # atoms, angles and dots
+        *map(chr, range(0x221E, 0x2223)), "\u2205", *map(chr, range(0x22EE, 0x22F2)),
     }
+    # Symbols after which a + or - is a sign, not a subtraction.
+    _OPERAND_SYMBOLS = {"\u221e", "\u2205"}
+    _INFIX_EXTRA = {"*", "/", "\u00b7"}
+
+    @staticmethod
+    def _symbol(node):
+        """The character of an operator-like node, else "". latex2mathml wraps
+        some symbols (\\sim, \\pm, \\implies) in <mi> instead of <mo>."""
+        if _local(node) in ("mo", "mi") and len(_text(node)) == 1 and not _text(node).isalnum():
+            return _text(node)
+        return ""
+
+    def _is_break(self, text):
+        if text in self._BREAK_CHARS:
+            return True
+        if len(text) != 1 or text in self._NOT_BREAKS:
+            return False
+        code = ord(text)
+        if any(lo <= code <= hi for lo, hi in self._ARROW_RANGES):
+            return True
+        return unicodedata.category(text) == "Sm" and any(
+            lo <= code <= hi for lo, hi in self._BREAK_RANGES[3:]
+        )
+
+    def _is_infix(self, text):
+        """Binary operator or relation: a following + or - is a sign."""
+        if self._is_break(text) or text in self._INFIX_EXTRA:
+            return True
+        return (
+            len(text) == 1
+            and unicodedata.category(text) == "Sm"
+            and text not in self._OPERAND_SYMBOLS
+            and text not in self._BARS
+        )
     _FUNCTIONS = {
         "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
         "sinh", "cosh", "tanh", "coth", "exp", "ln", "log", "lg", "det", "dim",
@@ -308,28 +367,58 @@ class _Converter:
                 return -1
         return 0
 
-    def _is_unary_sign(self, nodes, j, start):
-        """A + or - at the start of an operand, or right after an operator."""
-        if _local(nodes[j]) != "mo" or _text(nodes[j]) not in {"+", "-", "\u2212"}:
-            return False
-        if j == start:
-            return True
-        before = nodes[j - 1]
-        return _local(before) == "mo" and self._paren_delta(before) >= 0
+    def _bracket(self, node):
+        """Classify a node as ("open"|"close"|"bar", char), or None."""
+        if _local(node) in self._SCRIPTS and len(node):
+            node = node[0]  # a closing bracket that carries a script: (x)^2
+        if _local(node) != "mo" or node.get("fence") == "true":
+            return None
+        text = _text(node)
+        if text in self._OPENERS:
+            return "open", text
+        if text in self._CLOSERS:
+            return "close", text
+        if text in self._BARS:
+            return "bar", text
+        return None
 
     def _body_end(self, nodes, start):
-        """Index after the operand of a big operator."""
-        depth = 0
+        """Index after the operand of a big operator.
+
+        Brackets nest. | and ‖ pair up: one that meets an open | closes it, any
+        other opens a new one. A + or - is a sign (not a break) at the start of
+        the operand, and after an opening bracket, a binary operator or a relation.
+        """
+        stack: list[str] = []
+        sign_allowed = True
         j = start
         while j < len(nodes):
-            delta = self._paren_delta(nodes[j])
-            is_break = _local(nodes[j]) == "mo" and _text(nodes[j]) in self._BREAKS
-            if is_break and self._is_unary_sign(nodes, j, start):
-                is_break = False
-            if depth == 0 and (delta < 0 or is_break):
-                break
-            depth += delta
+            node = nodes[j]
+            bracket = self._bracket(node)
+            kind = bracket[0] if bracket else None
+            if kind == "bar" and stack and stack[-1] == bracket[1]:
+                kind = "close"
+            elif kind == "bar":
+                kind = "open"
+            text = self._symbol(node)
+            if not stack:
+                if kind == "close":
+                    break
+                if text and self._is_break(text):
+                    if not (text in {"+", "-", "\u2212"} and sign_allowed):
+                        break
+            if kind == "open":
+                stack.append(bracket[1])
+            elif kind == "close":
+                if stack and stack[-1] in self._BARS and bracket[0] != "bar":
+                    self.fail(f"mo({stack[-1]})", "unpaired vertical bar")
+                if stack:
+                    stack.pop()
+            sign_allowed = kind == "open" or (bool(text) and kind is None and self._is_infix(text))
             j += 1
+        if any(item in self._BARS for item in stack):
+            bar = next(item for item in stack if item in self._BARS)
+            self.fail(f"mo({bar})", "unpaired vertical bar")
         return j
 
     def _nary_parts(self, node):

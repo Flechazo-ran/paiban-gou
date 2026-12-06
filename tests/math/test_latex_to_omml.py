@@ -70,3 +70,31 @@ def test_inline_style_keeps_limit_function_below_the_name():
     root = latex_to_omml(r"\lim_{x\to 0} f", display=False)
     check = "boolean(/m:oMath/m:func/m:fName/m:limLow[string(m:e)='lim' and string(m:lim)='x→0'])"
     assert root.xpath(check, namespaces=NS)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\subset", r"\subseteq", r"\supset", r"\cup", r"\cap", r"\sim", r"\simeq",
+        r"\implies", r"\Rightarrow", r"\Leftrightarrow", r"\iff", r"\leftarrow",
+        r"\rightarrow", r"\mapsto", r"\to", r"\in", r"\notin", r"\ni", r"\neq",
+        r"\leq", r"\geq", r"\ll", r"\gg", r"\approx", r"\equiv", r"\propto",
+        r"\perp", r"\mid", r"\parallel", r"\pm", r"\mp", r"\vdash", r"\models",
+        "<", ">", "=",
+    ],
+)
+def test_nary_body_stops_at_relations_arrows_and_set_operators(command):
+    root = latex_to_omml(rf"\sum_i a_i {command} b")
+    assert root.xpath("string(/m:oMath/m:nary/m:e)", namespaces=NS) == "ai"
+    assert root.xpath("string(/m:oMath/m:nary/following-sibling::*[last()])", namespaces=NS) == "b"
+    assert root.xpath("count(/m:oMath/*)", namespaces=NS) == 3
+
+
+@pytest.mark.parametrize(
+    "command",
+    [r"\cdot", r"\times", r"\div", r"\circ", r"\ast", r"\oplus", r"\otimes", r"\wedge",
+     r"\vee", r"\cdots", r"\ldots", r"\setminus", r"\infty", r"\nabla"],
+)
+def test_nary_body_keeps_products_and_dots(command):
+    root = latex_to_omml(rf"\sum_i a_i {command} b")
+    assert root.xpath("count(/m:oMath/*)", namespaces=NS) == 1

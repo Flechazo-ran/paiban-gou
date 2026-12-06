@@ -314,3 +314,121 @@
   latex: '\begin{aligned}[t] a &= b \\ c &= d \end{aligned}'
   expect: unsupported
   node: aligned
+
+# ---- 第二组（代码审核后追加，编号接在 34 之后）：大算符操作数的边界 ----
+- id: nary_abs_body
+  note: 求和体是整个绝对值 |a_i+b_i|，加号在竖线里面，不能把求和体截断
+  latex: '\sum_i |a_i+b_i|'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='|ai+bi|'"
+    - "count(/m:oMath/*)=1"
+
+- id: nary_abs_then_sibling
+  note: 求和体只到绝对值右竖线为止，后面的 +c 在求和外面
+  latex: '\sum_i |a_i|+c'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='|ai|'"
+    - "count(/m:oMath/*)=3"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='c'"
+
+- id: nary_norm_body
+  note: 双竖线范数也成对处理，求和体是 ‖a_i‖，后面的 +c 在外面
+  latex: '\sum_i \|a_i\|+c'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='‖ai‖'"
+    - "count(/m:oMath/*)=3"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='+'"
+
+- id: nary_abs_unclosed
+  note: 竖线配不成对，要报不支持，不能猜
+  latex: '\sum_i |a_i+b'
+  expect: unsupported
+  node: '|'
+
+- id: nary_factorial_minus
+  note: 阶乘 ! 后面的减号是二元减号，求和体只有 k!，- 1 在求和外面
+  latex: '\sum_k k! - 1'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='k!'"
+    - "count(/m:oMath/*)=3"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='−'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='1'"
+
+- id: nary_unary_minus_at_start
+  note: 求和体开头的负号是一元号，属于求和体
+  latex: '\sum_i -a_i'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='−ai'"
+    - "count(/m:oMath/*)=1"
+
+- id: nary_unary_minus_after_operator
+  note: 乘号后面的负号是一元号，求和体是 a_i·−b_i
+  latex: '\sum_i a_i \cdot -b_i'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai·−bi'"
+    - "count(/m:oMath/*)=1"
+
+- id: nary_minus_after_paren
+  note: 右括号后面的减号是二元减号，求和体是 (a_i+b_i)，- c 在外面
+  latex: '\sum_i (a_i+b_i) - c'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='(ai+bi)'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='−'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='c'"
+
+- id: nary_stops_at_subset
+  note: 子集符号是关系符，求和体到它之前结束
+  latex: '\sum_i a_i \subset B'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='⊂'"
+    - "string(/m:oMath/m:nary/following-sibling::*[2])='B'"
+
+- id: nary_stops_at_cup
+  note: 并集 ∪ 是二元运算，和加号一样结束求和体
+  latex: '\sum_i A_i \cup B'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='Ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='∪'"
+
+- id: nary_stops_at_implies
+  note: 推出符号 ⟹ 是箭头，求和体到它之前结束
+  latex: '\sum_i a_i \implies b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='⟹'"
+
+- id: nary_stops_at_sim
+  note: 相似符号 \sim 是关系符，求和体到它之前结束
+  latex: '\sum_i a_i \sim b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='~'"
+
+- id: nary_stops_at_leftarrow
+  note: 向左箭头是箭头，求和体到它之前结束
+  latex: '\sum_i a_i \leftarrow b'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai'"
+    - "string(/m:oMath/m:nary/following-sibling::*[1])='←'"
+
+- id: nary_keeps_products
+  note: 点乘、叉乘、省略号不是断点，都留在求和体里
+  latex: '\sum_i a_i \cdot b_i \times c \cdots d'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='ai·bi×c⋯d'"
+    - "count(/m:oMath/*)=1"
