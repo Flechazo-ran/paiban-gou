@@ -165,7 +165,7 @@ class _Builder:
             add_reference(self.doc, self.profile, self.ref_count, self._scratch(b.tokens, b.index, citations=False))
 
     def appendix(self, unit: _Unit) -> None:
-        _, title = split_appendix(unit.lead.text)
+        _, title = split_appendix(plain_text(unit.lead.tokens))
         self._title(self.numbered.labels[unit.lead.index])
         if title:
             self._title(title, "appendix_title")

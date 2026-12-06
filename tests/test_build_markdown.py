@@ -477,3 +477,10 @@ def test_unused_footnote_definition_warns(md_file, build_md):
 def test_used_footnotes_do_not_warn(md_file, build_md):
     _, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 用到的。\n"))
     assert result.warnings == []
+
+
+def test_appendix_title_in_the_body_is_rendered_text(md_file, build_md):
+    docx, _ = build_md(md_file("# 引言\n\n正文。\n\n# 附录A **网络**结构\n\n内容。\n"))
+    texts = [p.text for p in Document(str(docx)).paragraphs]
+    assert "网络结构" in texts and "附录A" in texts
+    assert not [t for t in texts if "**" in t]
