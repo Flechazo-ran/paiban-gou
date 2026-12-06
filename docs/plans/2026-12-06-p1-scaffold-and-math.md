@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 建好 thesis-format 的 Python 项目骨架，写出 `latex_to_omml()`，用 30 个机械、控制类论文常见的公式验证「LaTeX 转 Word 公式」能不能自研，并产出一份验证报告，由它决定要不要启用 `--math-fallback image`。
+**Goal:** 建好 thesis-format 的 Python 项目骨架，写出 `latex_to_omml()`，用 34 个机械、控制类论文常见的公式（原定 30 个，评审后补了 4 个）验证「LaTeX 转 Word 公式」能不能自研，并产出一份验证报告，由它决定要不要启用 `--math-fallback image`。
 
 **Architecture:** 两步转换。`latex2mathml` 先把 LaTeX 转成 MathML，再由本仓库的映射把 MathML 转成 OMML 元素 `m:oMath`（lxml 元素）。映射按「兄弟节点序列」处理，用一串规则函数（合并正体字母、大算符、函数名、矩阵括号）认领相邻节点，其余节点按标签一对一转换。遇到无法忠实转换的节点就抛 `UnsupportedMath`，由调用方（P2）保留原文并标红，P1 不做标红。
 
@@ -12,7 +12,7 @@
 
 ## 范围和硬约束
 
-P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`tests/math/cases.yaml` 里的 30 个样例；`scripts/math_preview.py`；`docs/reports/p1-math-feasibility.md` 模板。P2 会假设骨架已经按下面的样子存在，所以文件名、包名、入口名一字不能改。
+P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`tests/math/cases.yaml` 里的 34 个样例；`scripts/math_preview.py`；`docs/reports/p1-math-feasibility.md` 模板。P2 会假设骨架已经按下面的样子存在，所以文件名、包名、入口名一字不能改。
 
 - 仓库根目录：`./`，git 已初始化。下面所有命令都在这个目录里执行。
 - 不能使用微软的 `MML2OMML.XSL`（设计文档 §6.3）。
@@ -23,7 +23,7 @@ P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`te
 
 ## 计划里的代码已经验证过
 
-计划作者在临时目录里按本计划的每一步原样执行过一遍，各步骤给出的测试输出都是实际输出。同时用 ECMA-376 第 5 版 Transitional 的 `shared-math.xsd` 对 27 个转换结果做过 schema 校验，全部通过（XSD 只在临时目录里用，不进仓库）。校验只证明元素的结构和顺序合法，不证明 WPS 里渲染得对，渲染要靠 Task 6 的人工检查。
+计划作者在临时目录里按本计划的每一步原样执行过一遍，各步骤给出的测试输出都是实际输出。同时用 ECMA-376 第 5 版 Transitional 的 `shared-math.xsd` 对 29 个转换结果做过 schema 校验，全部通过（XSD 只在临时目录里用，不进仓库）。校验只证明元素的结构和顺序合法，不证明 WPS 里渲染得对，渲染要靠 Task 6 的人工检查。
 
 ## latex2mathml 的实际行为
 
@@ -43,6 +43,9 @@ P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`te
 | `\sin` 等输出 `<mi>sin</mi>`；`\lim`、`\max`、`\min`、`\det` 输出 `<mo>`，而且 `\lim_{x\to0}` 用的是 `msub`，不是 `munder` | 函数名规则同时认这两种；`lim`、`max`、`min` 等带下标时转成 `m:limLow` |
 | `\hat` 等重音符号输出 `mover`，第二个子节点是 `mo`；`\overline` 和 `\underline` 的 `mo` 是 U+2015 | 前者转 `m:acc`，后者转 `m:bar` |
 | `\binom` 输出两个带 `minsize` 的括号加 `mfrac linethickness="0"` | 拒绝（P1 不做二项式系数） |
+| `\max_a^b` 输出 `msubsup`，`\max\limits_a^b` 输出 `munderover`（三个子节点） | 前者转成 `m:sSubSup`；后者抛 `UnsupportedMath`，报错信息写明「函数名上方的上下限不支持」 |
+| `\begin{aligned}[t]`、`\begin{array}[t]{cc}` 里的可选参数 `[t]` 会让 latex2mathml 抛 `InvalidAlignmentError`，不会留在正文里 | 预处理提前检查，抛 `UnsupportedMath`，节点名写成 `\begin{aligned}[` |
+| `\sum_{i=1}^n -x_i` 里，负号在 MathML 中是求和后面的一个并列 `mo`，和二元减号写法一样 | `_body_end` 区分：操作数开头、或紧跟在另一个运算符后面的 `+`、`-` 是一元符号，留在操作数里 |
 | `\begin{bmatrix}…\end{bmatrix}^{-1}` 输出的 `msup` 有 4 个子节点 | 子节点个数不对一律拒绝 |
 
 ## 文件结构
@@ -57,7 +60,7 @@ P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`te
 | `src/thesis_format/math/__init__.py` | 空文件，让 `math` 成为子包 | Task 2 |
 | `src/thesis_format/math/omml.py` | 构造 OMML 元素的小函数（命名空间、`el`、`run`、`mark_alignment`、`omath`） | Task 2 |
 | `src/thesis_format/math/latex_to_omml.py` | `UnsupportedMath`、预处理、`_Converter`、`latex_to_omml()` | Task 2 起，Task 3、4 追加 |
-| `tests/math/cases.yaml` | 30 个样例和结构断言 | Task 2 起，Task 3、4 追加 |
+| `tests/math/cases.yaml` | 34 个样例和结构断言 | Task 2 起，Task 3、4 追加 |
 | `tests/math/test_latex_to_omml.py` | 读 `cases.yaml` 逐条测试，另有几条独立测试 | Task 2，Task 3 追加一条 |
 | `scripts/math_preview.py` | 生成 `math_preview.docx` | Task 5 |
 | `tests/math/test_math_preview.py` | 预览文件能被 python-docx 重新打开，公式数量对 | Task 5 |
@@ -77,18 +80,16 @@ P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`te
 - Modify: `.gitignore`（只追加）
 - 自动生成：`uv.lock`、`.venv/`
 
-- [ ] **Step 1: 提交路线图和本计划**
+- [ ] **Step 1: 确认工作区干净**
 
-这两份文件现在是未跟踪状态，先提交，免得后面的提交混进去。
+路线图和计划文件都已经提交进版本库。开始之前先确认工作区没有未提交的改动，免得后面的提交混进无关内容。
 
 ```bash
 cd .
 git status --short
-git add docs/plans
-git commit -m "docs: add implementation roadmap and P1 plan" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
-Expected: `git status --short` 只列出 `?? docs/plans/`（有别的未跟踪文件也不要加进来）。提交成功。
+Expected: 没有任何输出。有输出的话先停下来，问清楚这些改动是哪来的，再继续。
 
 - [ ] **Step 2: 写失败的冒烟测试**
 
@@ -289,7 +290,9 @@ def run(
     """Build an `m:r` run.
 
     sty: `p` (upright), `b`, `i`, `bi`; None keeps Word's default (italic letters).
-    nor: normal text (used for `\\text`); takes precedence over sty.
+    nor: normal text (used for `\\text`); takes precedence over sty. Normal text
+        carries no font of its own, so it follows the body font of the document.
+        Every other run is set in Cambria Math.
     aln: alignment point of an equation array row.
     """
     r = el("r")
@@ -302,10 +305,11 @@ def run(
         if aln:
             pr.append(el("aln"))
         r.append(pr)
-    wpr = etree.SubElement(r, f"{{{W_NS}}}rPr")
-    fonts = etree.SubElement(wpr, f"{{{W_NS}}}rFonts")
-    fonts.set(f"{{{W_NS}}}ascii", MATH_FONT)
-    fonts.set(f"{{{W_NS}}}hAnsi", MATH_FONT)
+    if not nor:
+        wpr = etree.SubElement(r, f"{{{W_NS}}}rPr")
+        fonts = etree.SubElement(wpr, f"{{{W_NS}}}rFonts")
+        fonts.set(f"{{{W_NS}}}ascii", MATH_FONT)
+        fonts.set(f"{{{W_NS}}}hAnsi", MATH_FONT)
     t = etree.SubElement(r, qn("t"))
     t.text = text
     t.set(f"{{{XML_NS}}}space", "preserve")
@@ -353,10 +357,10 @@ import yaml
 from lxml import etree
 
 from thesis_format.math.latex_to_omml import UnsupportedMath, latex_to_omml
-from thesis_format.math.omml import M_NS
+from thesis_format.math.omml import M_NS, W_NS
 
 CASES = yaml.safe_load((Path(__file__).parent / "cases.yaml").read_text(encoding="utf-8"))
-NS = {"m": M_NS}
+NS = {"m": M_NS, "w": W_NS}
 OK_CASES = [c for c in CASES if c["expect"] == "ok"]
 UNSUPPORTED_CASES = [c for c in CASES if c["expect"] == "unsupported"]
 
@@ -396,13 +400,21 @@ def test_unknown_environment_is_refused():
 def test_bare_ampersand_is_refused():
     with pytest.raises(UnsupportedMath):
         latex_to_omml(r"a & b")
+
+
+def test_math_runs_use_cambria_math_and_text_runs_follow_body_font():
+    root = latex_to_omml(r"x\text{abc}")
+    fonts = root.xpath("/m:oMath/m:r[not(m:rPr/m:nor)]/w:rPr/w:rFonts/@w:ascii", namespaces=NS)
+    assert fonts == ["Cambria Math"]
+    assert root.xpath("/m:oMath/m:r[m:rPr/m:nor]", namespaces=NS)
+    assert not root.xpath("/m:oMath/m:r[m:rPr/m:nor]/w:rPr", namespaces=NS)
 ```
 
 创建 `tests/math/cases.yaml`，先放第一组样例：
 
 ```yaml
 # 样例公式。每条：id、note（人工看渲染时要留意什么）、latex、expect（ok 或 unsupported）。
-# expect 为 ok 的写 checks：XPath 表达式，在 m:oMath 根上求值，结果必须为真。前缀 m: 是 OMML 命名空间。
+# expect 为 ok 的写 checks：XPath 表达式，在 m:oMath 根上求值，结果必须为真。前缀 m: 是 OMML 命名空间，w: 是 WordprocessingML 命名空间。
 # expect 为 unsupported 的写 node：异常的 node 字段里必须包含这段文字。
 
 # ---- 第一组：分数、根号、上下标、文本、正斜体 ----
@@ -462,6 +474,7 @@ def test_bare_ampersand_is_refused():
   expect: ok
   checks:
     - "boolean(/m:oMath/m:r[m:rPr/m:nor][string(m:t)='m/s'])"
+    - "not(/m:oMath/m:r[m:rPr/m:nor]/w:rPr)"
 
 - id: bold_symbols
   note: 粗体矩阵、向量符号，三个字母都应是粗体
@@ -551,6 +564,8 @@ _ENVIRONMENTS = {
     "cases", "aligned", "split", "array",
 }
 _ENV_RE = re.compile(r"\\begin\{([A-Za-z*]+)\}")
+# \begin{aligned}[t]: latex2mathml cannot parse the optional alignment argument.
+_ENV_OPTION = re.compile(r"\\begin\{(aligned|array)\}\[")
 # latex2mathml turns these into plain text or garbage without any error.
 _UNSUPPORTED_SOURCE = re.compile(r"\\tag\b|\\operatorname\*")
 # latex2mathml loses the upright style of a single-letter \mathrm{d}.
@@ -575,6 +590,11 @@ def _preprocess(latex: str) -> str:
     match = _UNSUPPORTED_SOURCE.search(latex)
     if match:
         raise UnsupportedMath(match.group(0), latex, "not supported")
+    option = _ENV_OPTION.search(latex)
+    if option:
+        raise UnsupportedMath(
+            f"\\begin{{{option.group(1)}}}[", latex, "optional alignment argument"
+        )
     for name in _ENV_RE.findall(latex):
         if name not in _ENVIRONMENTS:
             raise UnsupportedMath(f"\\begin{{{name}}}", latex, "unknown environment")
@@ -796,7 +816,7 @@ def latex_to_omml(latex: str, display: bool = True) -> etree._Element:
 
 Run: `uv run pytest -q`
 
-Expected: `18 passed`（冒烟测试 3 条，样例 12 条，另有 3 条独立测试）。
+Expected: `19 passed`（冒烟测试 3 条，样例 12 条，另有 4 条独立测试）。
 
 - [ ] **Step 6: 提交**
 
@@ -809,7 +829,7 @@ git commit -m "feat(math): convert fractions, radicals, scripts and text to OMML
 
 ### Task 3: 大算符、函数名、重音符号
 
-这一任务加第二组 13 个样例（12 个预期成功，1 个预期不支持）：求和、积分、连乘、极限、三角函数、重音符号、上划线。
+这一任务加第二组 16 个样例（14 个预期成功，2 个预期不支持）：求和（含求和后面的一元负号和二元减号）、积分、连乘、极限、三角函数、重音符号、上划线，以及 `\max\limits_a^b` 这种转不了的写法。
 
 **Files:**
 - Modify: `src/thesis_format/math/latex_to_omml.py`
@@ -833,6 +853,27 @@ git commit -m "feat(math): convert fractions, radicals, scripts and text to OMML
     - "string(/m:oMath/m:nary/m:sub)='i=1'"
     - "string(/m:oMath/m:nary/m:sup)='n'"
     - "boolean(/m:oMath/m:nary/m:e/m:sSubSup)"
+
+- id: sum_unary_minus
+  note: 求和后面的负号是操作数的一部分，负号和 x_i 都在求和里面
+  latex: '\sum_{i=1}^{n} -x_i'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='−xi'"
+    - "string(/m:oMath/m:nary/m:e/m:r[1])='−'"
+    - "boolean(/m:oMath/m:nary/m:e/m:sSub[string(m:e)='x' and string(m:sub)='i'])"
+    - "count(/m:oMath/m:r)=0"
+
+- id: sum_binary_minus
+  note: x_i 后面的减号是二元运算，减号和 y 在求和外面
+  latex: '\sum_{i=1}^{n} x_i-y'
+  expect: ok
+  checks:
+    - "string(/m:oMath/m:nary/m:e)='xi'"
+    - "count(/m:oMath/m:nary/m:e/m:r)=0"
+    - "count(/m:oMath/m:r)=2"
+    - "string(/m:oMath/m:r[1])='−'"
+    - "string(/m:oMath/m:r[2])='y'"
 
 - id: integral_rms
   note: 积分上下限在符号右侧，dt 的 d 用正体
@@ -942,6 +983,12 @@ git commit -m "feat(math): convert fractions, radicals, scripts and text to OMML
     - "boolean(/m:oMath/m:bar[m:barPr/m:pos/@m:val='top'][string(m:e)='AB'])"
     - "boolean(/m:oMath/m:bar[m:barPr/m:pos/@m:val='bot'][string(m:e)='x'])"
 
+- id: unsupported_function_limits_above
+  note: \limits 写法的 max 上下都有限，转不了，要报不支持，并且报错信息要看得懂
+  latex: '\max\limits_{a}^{b} f(x)'
+  expect: unsupported
+  node: munderover(max)
+
 - id: unsupported_overbrace
   note: 上大括号转不了，要报不支持
   latex: '\overbrace{a+b}^{c}'
@@ -949,7 +996,7 @@ git commit -m "feat(math): convert fractions, radicals, scripts and text to OMML
   node: mover
 ```
 
-把下面这段追加到 `tests/math/test_latex_to_omml.py` 的末尾（它验证 `display=False` 时求和上下限在符号右侧）：
+把下面这段追加到 `tests/math/test_latex_to_omml.py` 的末尾（两条测试：`display=False` 时求和上下限在符号右侧，`lim` 的下标仍然在正下方）：
 
 ```python
 
@@ -958,13 +1005,19 @@ def test_inline_style_puts_limits_at_the_side():
     root = latex_to_omml(r"\sum_{i=1}^{n} x_i", display=False)
     limits = root.xpath("/m:oMath/m:nary/m:naryPr/m:limLoc/@m:val", namespaces=NS)
     assert limits == ["subSup"]
+
+
+def test_inline_style_keeps_limit_function_below_the_name():
+    root = latex_to_omml(r"\lim_{x\to 0} f", display=False)
+    check = "boolean(/m:oMath/m:func/m:fName/m:limLow[string(m:e)='lim' and string(m:lim)='x→0'])"
+    assert root.xpath(check, namespaces=NS)
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
 
 Run: `uv run pytest -q`
 
-Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的样例，加上新加的 `test_inline_style_puts_limits_at_the_side`。`unsupported_overbrace` 此时已经通过（节点本来就不认识，抛的异常正好符合预期），这是正常的。
+Expected: `17 failed, 20 passed`。失败的是第二组 14 个预期成功的样例、`unsupported_function_limits_above`（现在报的节点名还不是 `munderover(max)`），以及新加的两条 `inline` 测试。`unsupported_overbrace` 此时已经通过（节点本来就不认识，抛的异常正好符合预期），这是正常的。
 
 - [ ] **Step 3: 在 `latex_to_omml.py` 里改规则列表**
 
@@ -1031,6 +1084,15 @@ Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的�
                 return -1
         return 0
 
+    def _is_unary_sign(self, nodes, j, start):
+        """A + or - at the start of an operand, or right after an operator."""
+        if _local(nodes[j]) != "mo" or _text(nodes[j]) not in {"+", "-", "\u2212"}:
+            return False
+        if j == start:
+            return True
+        before = nodes[j - 1]
+        return _local(before) == "mo" and self._paren_delta(before) >= 0
+
     def _body_end(self, nodes, start):
         """Index after the operand of a big operator."""
         depth = 0
@@ -1038,6 +1100,8 @@ Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的�
         while j < len(nodes):
             delta = self._paren_delta(nodes[j])
             is_break = _local(nodes[j]) == "mo" and _text(nodes[j]) in self._BREAKS
+            if is_break and self._is_unary_sign(nodes, j, start):
+                is_break = False
             if depth == 0 and (delta < 0 or is_break):
                 break
             depth += delta
@@ -1099,6 +1163,8 @@ Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的�
         if node is base:
             return [name_run]
         tag = _local(node)
+        if tag in ("munderover", "mover"):  # \max\limits_a^b, \lim\limits^a
+            self.fail(f"{tag}({name})", "limits above a function name are not supported")
         kids = self.need(node, 3 if tag == "msubsup" else 2)
         if tag in ("msub", "munder") and name in self._LIMIT_FUNCTIONS:
             return [el("limLow", el("e", name_run), self.container("lim", [kids[1]]))]
@@ -1115,7 +1181,7 @@ Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的�
                     self.container("sup", [kids[2]]),
                 )
             ]
-        self.fail(f"{tag}({name})")
+        self.fail(f"{tag}({name})", "limits below this function name are not supported")
 
     def _func_arg(self, nodes, start):
         """The argument of a function: one atom, or a whole bracketed group."""
@@ -1170,7 +1236,7 @@ Expected: `13 failed, 19 passed`。失败的是第二组 12 个预期成功的�
 
 Run: `uv run pytest -q`
 
-Expected: `32 passed`。
+Expected: `37 passed`。
 
 - [ ] **Step 6: 提交**
 
@@ -1183,7 +1249,7 @@ git commit -m "feat(math): convert big operators, function names and accents" -m
 
 ### Task 4: 括号、矩阵、cases、aligned
 
-这一任务加第三组 5 个样例：自动伸缩的括号、矩阵、分段函数、等号对齐的方程组、带大括号的联立方程组。做完 30 个样例齐了（27 个预期成功，3 个预期不支持）。
+这一任务加第三组 6 个样例：自动伸缩的括号、矩阵、分段函数、等号对齐的方程组、带大括号的联立方程组，外加 1 个预期不支持的（`aligned` 带 `[t]` 参数）。做完 34 个样例齐了（29 个预期成功，5 个预期不支持）。
 
 **Files:**
 - Modify: `src/thesis_format/math/latex_to_omml.py`
@@ -1253,13 +1319,19 @@ git commit -m "feat(math): convert big operators, function names and accents" -m
     - "count(/m:oMath/m:d/m:e/m:eqArr/m:e)=2"
     - "boolean(/m:oMath/m:d/m:e/m:eqArr/m:e[2]/m:r/m:rPr/m:aln)"
     - "string(/m:oMath/m:d/m:e/m:eqArr/m:e[1]/m:sSub[1]/m:sub)='1'"
+
+- id: unsupported_aligned_option
+  note: aligned 的可选对齐参数 [t] 转不了，要报不支持，并写明是哪个环境
+  latex: '\begin{aligned}[t] a &= b \\ c &= d \end{aligned}'
+  expect: unsupported
+  node: aligned
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
 
 Run: `uv run pytest -q`
 
-Expected: `5 failed, 32 passed`，失败的是新加的 5 个样例。
+Expected: `5 failed, 38 passed`，失败的是新加的 5 个预期成功的样例。`unsupported_aligned_option` 此时已经通过，因为 Task 2 的预处理就会拒绝 `[t]` 参数。
 
 - [ ] **Step 3: 删掉旧的 `_t_mrow`，改规则列表**
 
@@ -1372,7 +1444,7 @@ Expected: `5 failed, 32 passed`，失败的是新加的 5 个样例。
 
 Run: `uv run pytest -q`
 
-Expected: `37 passed`。
+Expected: `43 passed`。
 
 - [ ] **Step 6: 提交**
 
@@ -1385,14 +1457,14 @@ git commit -m "feat(math): convert delimiters, matrices, cases and aligned" -m "
 
 ### Task 5: 公式预览脚本
 
-把 30 个样例各放一段写进 `math_preview.docx`，供用户在 WPS 里人工看渲染。生成的文件不提交。
+把全部 34 个样例各放一段写进 `math_preview.docx`，供用户在 WPS 里人工看渲染。生成的文件不提交。
 
 **Files:**
 - Create: `scripts/math_preview.py`
 - Create: `tests/math/test_math_preview.py`
 - Modify: `.gitignore`（追加一行）
 
-每组三段：编号和说明、LaTeX 原文（灰色等宽小字）、渲染出来的公式（`w:p` 下面放 `m:oMathPara`，里面是 `m:oMath`）。预期不支持的样例只显示红字，没有公式。
+每组三段：编号和说明、LaTeX 原文（灰色等宽小字）、渲染出来的公式（`w:p` 下面放 `m:oMathPara`，里面是 `m:oMath`）。预期不支持的样例只显示红字，没有公式。测试除了数公式个数，还检查红字段落的个数正好等于预期不支持的样例数，并且用一份故意写错的样例验证「预期成功却失败」「预期不支持却成功」都会生成红字。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -1401,6 +1473,7 @@ git commit -m "feat(math): convert delimiters, matrices, cases and aligned" -m "
 ```python
 """The preview script must produce a docx that python-docx can reopen."""
 
+import importlib.util
 import subprocess
 import sys
 import zipfile
@@ -1413,32 +1486,72 @@ from lxml import etree
 from thesis_format.math.omml import M_NS, W_NS
 
 ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "math_preview.py"
+NS = {"m": M_NS, "w": W_NS}
+RED_RUNS = "//w:r[w:rPr/w:color/@w:val='C00000']"
+
+
+def _load_cases():
+    return yaml.safe_load((ROOT / "tests" / "math" / "cases.yaml").read_text(encoding="utf-8"))
+
+
+def _body(path):
+    with zipfile.ZipFile(path) as archive:
+        return etree.fromstring(archive.read("word/document.xml"))
+
+
+def _text(body):
+    return "".join(body.xpath("//w:t/text()", namespaces=NS))
 
 
 def test_preview_docx_reopens_and_holds_every_formula(tmp_path):
     out = tmp_path / "math_preview.docx"
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "math_preview.py"), "-o", str(out)],
-        capture_output=True,
-        text=True,
+        [sys.executable, str(SCRIPT), "-o", str(out)], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "0 unexpected" in result.stdout
 
     Document(str(out))  # must not raise
 
-    cases = yaml.safe_load((ROOT / "tests" / "math" / "cases.yaml").read_text(encoding="utf-8"))
-    expected = sum(1 for c in cases if c["expect"] == "ok")
-    with zipfile.ZipFile(out) as archive:
-        body = etree.fromstring(archive.read("word/document.xml"))
-    ns = {"m": M_NS, "w": W_NS}
-    assert len(body.xpath("//w:p/m:oMathPara/m:oMath", namespaces=ns)) == expected
+    cases = _load_cases()
+    ok_count = sum(1 for c in cases if c["expect"] == "ok")
+    unsupported_count = sum(1 for c in cases if c["expect"] == "unsupported")
+    body = _body(out)
+    assert len(body.xpath("//w:p/m:oMathPara/m:oMath", namespaces=NS)) == ok_count
+    # Every expected-unsupported case shows exactly one red paragraph, and nothing
+    # reports an unexpected result.
+    assert len(body.xpath(RED_RUNS, namespaces=NS)) == unsupported_count
+    text = _text(body)
+    assert "转换失败" not in text
+    assert "转换成功了" not in text
+
+
+def test_unexpected_results_are_reported_in_red(tmp_path):
+    spec = importlib.util.spec_from_file_location("math_preview", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cases = [
+        {"id": "ok_but_fails", "note": "n", "latex": r"\foo x", "expect": "ok"},
+        {"id": "unsupported_but_works", "note": "n", "latex": "x", "expect": "unsupported"},
+    ]
+    out = tmp_path / "unexpected.docx"
+    stats = module.build_preview(cases, out)
+    assert stats == {"ok": 0, "unsupported": 0, "unexpected": 2}
+
+    body = _body(out)
+    text = _text(body)
+    assert "转换失败" in text
+    assert "转换成功了" in text
+    assert len(body.xpath(RED_RUNS, namespaces=NS)) == 2
+    Document(str(out))
 ```
 
 - [ ] **Step 2: 运行测试，确认失败**
 
 Run: `uv run pytest tests/math/test_math_preview.py -q`
 
-Expected: `1 failed`，断言信息里能看到脚本不存在（返回码非 0）。
+Expected: `2 failed, 43 passed`。第一条是脚本不存在，返回码非 0；第二条是加载不到脚本文件。
 
 - [ ] **Step 3: 写预览脚本**
 
@@ -1559,7 +1672,7 @@ uv run python scripts/math_preview.py
 git status --short
 ```
 
-Expected: pytest 输出 `38 passed`。脚本输出 `wrote math_preview.docx: 27 formulas, 3 expected-unsupported, 0 unexpected`。`git status --short` 里能看到 `.gitignore`、`scripts/`、`tests/math/test_math_preview.py`，没有 `math_preview.docx`。
+Expected: pytest 输出 `45 passed`。脚本输出 `wrote math_preview.docx: 29 formulas, 5 expected-unsupported, 0 unexpected`。`git status --short` 里能看到 `.gitignore`、`scripts/`、`tests/math/test_math_preview.py`，没有 `math_preview.docx`。
 
 - [ ] **Step 6: 提交**
 
@@ -1617,10 +1730,10 @@ status: 待填写
 
 命令：`uv run pytest tests/math -v`
 
-- 样例总数：30
-- 预期转换成功的：27 个，实际通过：__ 个
-- 预期不支持的：3 个，实际报 `UnsupportedMath` 的：__ 个
-- 自动测试通过率 = 通过的样例数 / 30 = __ %
+- 样例总数：34
+- 预期转换成功的：29 个，实际通过：__ 个
+- 预期不支持的：5 个，实际报 `UnsupportedMath` 的：__ 个
+- 自动测试通过率 = 通过的样例数 / 34 = __ %
 
 ## 3 自动测试失败或意外的样例
 
@@ -1634,7 +1747,7 @@ status: 待填写
 
 做法：`uv run python scripts/math_preview.py`，用 WPS 打开生成的 `math_preview.docx`。每条公式上面一行是 LaTeX 原文，下面是渲染出来的公式。对照原文看：结构对不对，符号有没有变，该斜体的是不是斜体，该正体的是不是正体。
 
-「WPS 渲染」一列只填这几种：`对`、`错（意思变了）`、`差（意思没变，样子不好看）`、`不显示`。预期不支持的三条，WPS 里应该是红字提示，没有公式，填 `红字`。
+「WPS 渲染」一列只填这几种：`对`、`错（意思变了）`、`差（意思没变，样子不好看）`、`不显示`。预期不支持的5条，WPS 里应该是红字提示，没有公式，填 `红字`。
 
 | # | id | 预期 | 自动测试 | WPS 渲染 | 备注 |
 |---|---|---|---|---|---|
@@ -1651,25 +1764,29 @@ status: 待填写
 | 11 | unsupported_unknown_command | 预期不支持 |  |  |  |
 | 12 | unsupported_binom | 预期不支持 |  |  |  |
 | 13 | sum_squares | 转换成功 |  |  |  |
-| 14 | integral_rms | 转换成功 |  |  |  |
-| 15 | integral_fourier | 转换成功 |  |  |  |
-| 16 | product_gain | 转换成功 |  |  |  |
-| 17 | limit_sinc | 转换成功 |  |  |  |
-| 18 | function_trig | 转换成功 |  |  |  |
-| 19 | function_power | 转换成功 |  |  |  |
-| 20 | function_max_subscript | 转换成功 |  |  |  |
-| 21 | accent_hat | 转换成功 |  |  |  |
-| 22 | accent_dots | 转换成功 |  |  |  |
-| 23 | accent_vector | 转换成功 |  |  |  |
-| 24 | overline_underline | 转换成功 |  |  |  |
-| 25 | unsupported_overbrace | 预期不支持 |  |  |  |
-| 26 | delimiter_abs_power | 转换成功 |  |  |  |
-| 27 | matrix_rotation | 转换成功 |  |  |  |
-| 28 | cases_piecewise | 转换成功 |  |  |  |
-| 29 | aligned_state_space | 转换成功 |  |  |  |
-| 30 | aligned_in_brace | 转换成功 |  |  |  |
+| 14 | sum_unary_minus | 转换成功 |  |  |  |
+| 15 | sum_binary_minus | 转换成功 |  |  |  |
+| 16 | integral_rms | 转换成功 |  |  |  |
+| 17 | integral_fourier | 转换成功 |  |  |  |
+| 18 | product_gain | 转换成功 |  |  |  |
+| 19 | limit_sinc | 转换成功 |  |  |  |
+| 20 | function_trig | 转换成功 |  |  |  |
+| 21 | function_power | 转换成功 |  |  |  |
+| 22 | function_max_subscript | 转换成功 |  |  |  |
+| 23 | accent_hat | 转换成功 |  |  |  |
+| 24 | accent_dots | 转换成功 |  |  |  |
+| 25 | accent_vector | 转换成功 |  |  |  |
+| 26 | overline_underline | 转换成功 |  |  |  |
+| 27 | unsupported_function_limits_above | 预期不支持 |  |  |  |
+| 28 | unsupported_overbrace | 预期不支持 |  |  |  |
+| 29 | delimiter_abs_power | 转换成功 |  |  |  |
+| 30 | matrix_rotation | 转换成功 |  |  |  |
+| 31 | cases_piecewise | 转换成功 |  |  |  |
+| 32 | aligned_state_space | 转换成功 |  |  |  |
+| 33 | aligned_in_brace | 转换成功 |  |  |  |
+| 34 | unsupported_aligned_option | 预期不支持 |  |  |  |
 
-WPS 渲染通过率 = 填 `对` 的数 / 27 = __ %。其中「错（意思变了）」的个数：__（这一类最危险，见设计文档 6.3）。
+WPS 渲染通过率 = 填 `对` 的数 / 29 = __ %。其中「错（意思变了）」的个数：__（这一类最危险，见设计文档 6.3）。
 
 ## 5 重点核对项
 
@@ -1681,17 +1798,17 @@ WPS 渲染通过率 = 填 `对` 的数 / 27 = __ %。其中「错（意思变了
 | 重音符号 | accent_hat、accent_dots、accent_vector | 帽子、点、箭头是不是在字母正上方（用的是组合字符 U+0302、U+0307、U+0308、U+20D7） |  |  |
 | 正体文字 | frac_derivative、integral_rms、text_unit | `d`、`m/s` 是不是正体（用的是 `m:nor`） |  |  |
 | 无右括号 | cases_piecewise、aligned_in_brace | 左大括号是不是自动伸缩到整个矩阵或方程组的高度，右边有没有多出括号 |  |  |
-| 求和上下限 | sum_squares | 上下限是不是在 ∑ 的正上方、正下方 |  |  |
+| 求和上下限 | sum_squares、sum_unary_minus、sum_binary_minus | 上下限是不是在 ∑ 的正上方、正下方；负号在求和里面，`x_i-y` 的减号和 y 在求和外面 |  |  |
 | 积分上下限 | integral_rms、integral_fourier | 上下限是不是在 ∫ 的右上、右下 |  |  |
 | 函数名 | function_trig、function_power、limit_sinc | sin、cos、lim 是不是正体，lim 的下标是不是在正下方 |  |  |
 | 矩阵 | matrix_rotation、cases_piecewise | 列对齐，括号高度 |  |  |
-| 字体 | 任意一条 | 公式是不是 Cambria Math 的样子 |  |  |
+| 字体 | 任意一条，另看 text_unit | 数学文字是不是 Cambria Math 的样子；`\text` 里的文字（text_unit 的 m/s）是不是跟正文同一种字体，没有变成 Cambria Math |  |  |
 
 ## 6 结论
 
 判断标准（执行前定的，改标准要写明原因）：
 
-- 自动测试 27 个预期成功的样例全部通过，预期不支持的 3 个全部报 `UnsupportedMath`；并且
+- 自动测试 29 个预期成功的样例全部通过，预期不支持的 5 个全部报 `UnsupportedMath`；并且
 - WPS 渲染里「错（意思变了）」为 0，「不显示」为 0，「差」不超过 3 条，并且第 5 节没有「不对」的项，或者「不对」的项都能在 P2 之前用一两个小改动修好。
 
 满足以上全部条件，选第一项。否则选第二项。
@@ -1714,7 +1831,7 @@ WPS 渲染通过率 = 填 `对` 的数 / 27 = __ %。其中「错（意思变了
 
 Run: `uv run pytest tests/math -v`
 
-Expected: `35 passed`（`tests/math` 下的 35 条，加上 `tests/test_smoke.py` 的 3 条共 38 条）。其中 27 条 `test_converts_and_matches_structure[...]` 对应预期成功的样例，3 条 `test_unsupported_raises_with_node_and_latex[...]` 对应预期不支持的样例。
+Expected: `42 passed`（`tests/math` 下的 42 条，加上 `tests/test_smoke.py` 的 3 条共 45 条）。其中 29 条 `test_converts_and_matches_structure[...]` 对应预期成功的样例，5 条 `test_unsupported_raises_with_node_and_latex[...]` 对应预期不支持的样例。
 
 - [ ] **Step 3: 执行的人填报告第 1 到 3 节**
 
@@ -1726,7 +1843,7 @@ Expected: `35 passed`（`tests/math` 下的 35 条，加上 `tests/test_smoke.py
 uv run python scripts/math_preview.py
 ```
 
-Expected: 输出 `wrote math_preview.docx: 27 formulas, 3 expected-unsupported, 0 unexpected`。把文件路径 `仓库根目录下的 math_preview.docx` 告诉用户，请用户用 WPS 打开。如果用户也有 Word，请两个都打开看一遍，第 1 节记录各自的版本号。
+Expected: 输出 `wrote math_preview.docx: 29 formulas, 5 expected-unsupported, 0 unexpected`。把文件路径 `仓库根目录下的 math_preview.docx` 告诉用户，请用户用 WPS 打开。如果用户也有 Word，请两个都打开看一遍，第 1 节记录各自的版本号。
 
 - [ ] **Step 5: 用户在 WPS 里逐条核对，执行的人记录第 4、5 节**
 
@@ -1757,10 +1874,10 @@ Expected: `git status --short` 没有输出（工作区干净，`math_preview.do
 
 下面这些在计划里是有意不做的，都不是静默出错：要么抛 `UnsupportedMath`，要么在这里写明了行为。
 
-- **直接抛 `UnsupportedMath` 的 LaTeX**：`\binom`、`\overbrace`、`\underbrace`、`\stackrel`、`\overset`、`\xrightarrow`、`\substack`、`\boxed`、`\color`、`\mathscr` 等字体、`align`、`gathered`、有两个以上对齐点的 `aligned`、`\tag`、`\operatorname*`、矩阵后面直接跟上标（`\begin{bmatrix}…\end{bmatrix}^{-1}`）、未知命令、未知环境、行内的 `\\` 换行、`\!` 以外的未知间距。
+- **直接抛 `UnsupportedMath` 的 LaTeX**：`\binom`、`\overbrace`、`\underbrace`、`\stackrel`、`\overset`、`\xrightarrow`、`\substack`、`\boxed`、`\color`、`\mathscr` 等字体、`align`、`gathered`、有两个以上对齐点的 `aligned`、带 `[t]` 参数的 `aligned` 和 `array`、`\max\limits_a^b` 这种函数名上方有上下限的写法、`\tag`、`\operatorname*`、矩阵后面直接跟上标（`\begin{bmatrix}…\end{bmatrix}^{-1}`）、未知命令、未知环境、行内的 `\\` 换行、`\!` 以外的未知间距。
 - **函数名的参数**：只取后面紧跟的一个节点，或者一整组括号。`\lim_{x\to 0} f(x)` 里 `m:func` 的参数是 `f`，`(x)` 留在函数外面。排版上看不出差别，但在 Word 里选中函数时范围会比预期小。
-- **大算符的操作数**：从大算符后面开始，到第一个括号外的 `+`、`-`、`=`、`≤`、逗号等为止。`\sum_i x_i + y` 里 `y` 在求和外面，这和 LaTeX 的约定一致。
-- **`\text` 和单个字母的 `\mathrm{d}`**：都转成 `m:nor` 的普通文本 run，字体取 Word 的正文字体，不是 Cambria Math 的正体。多字母的 `\mathrm{max}` 才是 `m:sty val="p"` 的数学正体。
+- **大算符的操作数**：从大算符后面开始，到第一个括号外的二元 `+`、`-`、`=`、`≤`、逗号等为止。`\sum_i x_i + y` 里 `y` 在求和外面，这和 LaTeX 的约定一致。操作数开头、或紧跟在另一个运算符后面的 `+`、`-` 当作一元符号，留在操作数里：`\sum_i -x_i` 的负号在求和里面。
+- **`\text` 和单个字母的 `\mathrm{d}`**：都转成 `m:nor` 的普通文本 run，不写字体，跟随文档正文字体（论文样式里设的是中文宋体、西文 Times New Roman，由 P2 的样式决定），不是 Cambria Math。其余数学文字（变量、数字、运算符、多字母的 `\mathrm{max}` 这类 `m:sty val="p"` 的数学正体）都写 Cambria Math。这个口径有测试断言（`test_math_runs_use_cambria_math_and_text_runs_follow_body_font` 和样例 `text_unit`）。
 - **`\bigl(`、`\Big(` 这类固定尺寸括号**：转成普通字符，不会伸缩。`\left … \right` 会伸缩。
 - **整个 P1 没有验证 Word 或 WPS 的渲染**，只验证了 OMML 的结构（lxml 断言加 XSD 校验）。最容易出问题的几处写在报告第 5 节。
 - **`m:aln`、组合重音字符、`m:nor`、以 `m:m` 实现 `cases`**，都是照 ECMA-376 的元素定义和 Word 的惯例写的。ECMA-376 没有规定 WPS 怎么渲染，需要 Task 6 的人工检查来确认。
@@ -1780,8 +1897,8 @@ Expected: `git status --short` 没有输出（工作区干净，`math_preview.do
 | 括号、矩阵、`cases`、`aligned` | Task 4 |
 | 文本、正体和斜体（变量斜体，函数名、单位、`\text` 正体） | Task 2（`text_unit`、`frac_derivative`、`bold_symbols`、`mathrm_upright_subscript`），Task 3（`function_*`） |
 | 不支持的节点抛异常，带节点名和原文，标红留给 P2 | Task 2（`UnsupportedMath`） |
-| 公式字体 Cambria Math | Task 2（`omml.run` 写 `w:rFonts`） |
-| 30 个样例，每个有结构断言，至少 2 个预期不支持 | Task 2 到 4（27 个预期成功，3 个预期不支持） |
+| 公式字体 Cambria Math（`\text` 例外，跟随正文字体） | Task 2（`omml.run`，有断言） |
+| 30 个样例，每个有结构断言，至少 2 个预期不支持 | Task 2 到 4（评审后扩到 34 个：29 个预期成功，5 个预期不支持） |
 | 人工看渲染 | Task 5、Task 6 |
 | 通过率、失败原因、结论（自研还是 `--math-fallback image`） | Task 6 |
 | 骨架：pyproject、src 布局、入口、冒烟测试、`.gitignore` 只追加 | Task 1 |
@@ -1789,6 +1906,21 @@ Expected: `git status --short` 没有输出（工作区干净，`math_preview.do
 **2. 占位符扫描**：计划里没有「待定」「以后补」「类似 Task N」这类写法。每一步的代码都是完整内容，每个命令都给了期望输出。报告模板里的空格和 `__` 是留给执行的人填的，不是计划的占位符。
 
 **3. 名称一致性**：`latex_to_omml`、`UnsupportedMath`（属性 `node`、`latex`、`detail`）、`_Converter` 的方法 `seq`、`node`、`container`、`need`、`fail`，以及规则函数 `_rule_merge_runs`、`_rule_nary`、`_rule_function`、`_rule_matrix_fence`，在 Task 2 到 4 里的写法一致。`omml.py` 的 `el`、`run`、`mark_alignment`、`omath`、`qn`、`NSMAP`、`M_NS`、`W_NS` 在转换器、测试、预览脚本里的用法一致。Task 2 的 `latex_to_omml.py` 里导入了 `mark_alignment`，到 Task 4 才用到，这是有意的，免得 Task 4 还要改文件头。
+
+---
+
+## 评审后的修订
+
+计划初稿经过两位评审，每条意见都在临时目录里复现之后才改。
+
+1. **大算符操作数里的一元负号**：真问题。`\sum_{i=1}^n -x_i` 初稿会让 `m:nary/m:e` 为空，负号留在求和外面。已改 `_body_end`，新增样例 `sum_unary_minus`、`sum_binary_minus`。
+2. **函数名带上方限制的写法**：真问题，但现象和评审描述略有不同。`\max_a^b` 输出的是 `msubsup`，本来就能转成 `m:sSubSup`；`\max\limits_a^b` 输出 `munderover`，初稿报的错是 `munderover[3 children] (expected 2)`，看不懂。已改成抛 `UnsupportedMath`，节点名 `munderover(max)`，信息写明原因，新增样例 `unsupported_function_limits_above`。
+3. **`\text` 的字体**：真问题，和「已知局限」矛盾。已改 `omml.run()`：`nor=True` 的 run 不写 `w:rPr`，其余写 Cambria Math；新增测试，`text_unit` 样例加断言，同步改了「已知局限」和报告模板里的字体核对项。
+4. **`\begin{aligned}[t]`**：问题成立，但初稿的行为和评审描述不同。实测 `[t]` 不会留在正文里：latex2mathml 直接抛 `InvalidAlignmentError`，被包成 `UnsupportedMath("latex2mathml", …)`，节点名没有信息量。已在预处理里提前拒绝 `aligned` 和 `array` 的 `[`参数，节点名写成 `\begin{aligned}[`，新增样例 `unsupported_aligned_option`。
+5. **测试补强**：已加。`display=False` 下 `\lim_{x\to 0}` 的结构断言；预览测试现在检查红字段落的个数等于预期不支持的样例数，没有「转换失败」「转换成功了」字样，并用一份故意写错的样例验证两种意外都会生成红字。
+6. **提交署名**：不改，仍用路线图写的 `Claude Opus 5.5`。
+
+样例总数因此从 30 个变成 34 个（29 个预期成功，5 个预期不支持）。
 
 ---
 
