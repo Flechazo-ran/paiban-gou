@@ -22,6 +22,7 @@ from docx import Document
 
 from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_reader import BLOCK_TAGS, W, in_textbox, para_text
+from thesis_format.build.docx_renumber import renumber
 from thesis_format.build.from_docx import _collect_items, _group, _split_front
 from thesis_format.errors import BuildError
 from thesis_format.profile import Profile, load_profile
@@ -50,6 +51,7 @@ def _ordered_groups(structure_path: Path, profile: Profile, lists: list[str] | N
     lists = list(structure.options.lists if lists is None else lists)
     front, rest = _split_front(kept)
     units = _group(rest)
+    renumber(doc, units, profile)  # the output holds the new numbers: the expected text is the draft's, numbered the same way
     ordered = []  # lists of items, in output order
     for key in profile.front_order:
         if key in front:
@@ -165,7 +167,8 @@ def audit(structure_path: Path, output: Path, profile: Profile, lists: list[str]
     return problems
 
 
-COVERAGE = ("覆盖：段落文字（正文、列表项、摘要、关键词、图题、表题）、章节标题（去掉编号后）和表格单元格文字，按输出顺序逐个比较。"
+COVERAGE = ("覆盖：段落文字（正文、列表项、摘要、关键词、图题、表题）、章节标题（去掉编号后）和表格单元格文字，按输出顺序逐个比较；"
+            "图、表、公式重新编号后，初稿的文字先按同一套规则换成新编号再比较。"
             "不覆盖：图片、公式、嵌入对象、书签、批注范围、超链接、脚注，它们由 build 的包检查负责，也要在 WPS 里人工核对。")
 
 

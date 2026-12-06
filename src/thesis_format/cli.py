@@ -82,6 +82,13 @@ def _build(args) -> int:
     written = getattr(result, "written", True)  # a Word build writes nothing when its checks fail
     if written:
         print(f"已生成 {result.path}：{len(result.plans)} 节")
+    report = getattr(result, "renumber", None)
+    if written and report is not None and (report.events or report.refs_left):
+        print(report.summary())
+        if report.events:  # the list of every change goes next to the output, so the screen stays readable
+            listing = Path(args.output).with_suffix(".renumber.txt")
+            listing.write_text(report.summary() + "\n" + "\n".join(report.lines()) + "\n", encoding="utf-8")
+            print(f"逐条改动写在 {listing}")
     for warning in result.warnings:
         print(f"警告 {warning}", file=sys.stderr)
     if result.problems:
