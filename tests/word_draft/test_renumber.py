@@ -265,3 +265,24 @@ def test_words_that_only_look_like_a_reference_are_left_alone(run_source, tmp_pa
     text = "见附表1和附图1，采用模式1与方式1，另见A表1。"
     result = build(run_source, tmp_path, [*filler(4), *chapter(5, plain("表1 甲") + TABLE, plain("图1 乙"), plain(text))])
     assert text in body_texts(result)
+
+
+def test_the_text_nodes_of_a_field_result_are_found_again_after_their_proxies_were_freed():
+    """lxml frees a proxy as soon as nothing refers to it; ``id()`` of a freed proxy is reused by the next one."""
+    import gc
+
+    from lxml import etree
+
+    from thesis_format.build.docx_renumber import _field_names
+    from thesis_format.build.docx_text import segments
+
+    xml = para([run("如", messy=False), fld("REF _Ref1 \\h", "表1"), run("所示。", messy=False)], messy=False)
+    p = etree.fromstring(xml.replace("<w:p>", f'<w:p xmlns:w="{W[1:-1]}">', 1))
+    fields = _field_names(p)
+    gc.collect()
+    churn = [etree.SubElement(p, "junk") for _ in range(2000)]  # take over the addresses that were freed
+    nodes = [t for seg in segments(p) for t in seg]
+    in_ref = [t for t in nodes if t.text == "表1"]
+    assert in_ref and all(fields.get(t) == {"REF"} for t in in_ref)
+    assert all(fields.get(t) is None for t in nodes if t.text != "表1")
+    del churn

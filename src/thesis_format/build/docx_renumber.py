@@ -136,10 +136,15 @@ class _Head:
     event: Optional[Event]
 
 
-def _field_names(p: etree._Element) -> dict[int, set[str]]:
-    """``id(w:t) -> names of the fields whose result holds that text`` ("REF", "HYPERLINK"…)."""
+def _field_names(p: etree._Element) -> dict[etree._Element, set[str]]:
+    """``w:t -> names of the fields whose result holds that text`` ("REF", "HYPERLINK"…).
+
+    The keys are the elements themselves, not ``id()``: lxml frees a proxy nobody refers to and may give its
+    address to the next one, so an ``id()`` taken here would not match the proxies found later. A dict key is a
+    strong reference, so while the dict lives lxml hands out these same proxies again.
+    """
     stack: list[dict] = []
-    out: dict[int, set[str]] = {}
+    out: dict[etree._Element, set[str]] = {}
     for node in p.iter():
         if node.tag == W + "fldChar":
             kind = node.get(W + "fldCharType")
@@ -157,7 +162,7 @@ def _field_names(p: etree._Element) -> dict[int, set[str]]:
                 if ancestor.tag == W + "fldSimple" and ancestor.get(W + "instr", "").strip():
                     names.add(ancestor.get(W + "instr").split(None, 1)[0].upper())
             if names:
-                out[id(node)] = names
+                out[node] = names
     return out
 
 
@@ -338,7 +343,7 @@ class _Renumberer:
             events += [head.event] if head.event else []
         for si, seg in enumerate(segments(p)):
             text = segment_text(seg)
-            in_field = set().union(*(fields.get(id(t), set()) for t in seg)) if seg else set()
+            in_field = set().union(*(fields.get(t, set()) for t in seg)) if seg else set()
             for m in REF_RE.finditer(text):
                 if head is not None and si == head.segment and m.start() == head.kind_at:
                     continue
