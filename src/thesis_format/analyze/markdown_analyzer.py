@@ -24,9 +24,10 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 
 from thesis_format.errors import MarkdownError, refuse_overwrite
 from thesis_format.layout.citations import CITATION_RE
-from thesis_format.structure import Block, Options, Structure, save_structure, sha256_of
+from thesis_format.structure import Block, Options, Structure, StructureError, save_structure, sha256_of
 
 ID = r"[A-Za-z0-9_-]+"
+_ID_RULE = "id 只能用字母、数字、下划线、连字符"
 XREF_RE = re.compile(rf"\[@(fig|tbl|eq):({ID})\]")
 _CAPTION_RE = re.compile(rf"^Table:\s*(?P<cap>.*?)\s*(?:\{{#tbl:(?P<id>{ID})(?P<attrs>[^}}]*)\}})?\s*$")
 _EQ_TAIL_RE = re.compile(rf"^\s*(?:\{{#eq:(?P<id>{ID})\}})?\s*$")
@@ -75,6 +76,7 @@ class ParsedMarkdown:
     lists: list[str]
     blocks: list[MdBlock]
     footnotes: dict[str, list[Token]]  # label -> inline tokens
+    unreferenced_footnotes: list[str] = field(default_factory=list)  # defined, but no "[^label]" anywhere
 
 
 def make_parser() -> MarkdownIt:
@@ -125,7 +127,7 @@ def _extract_equations(lines: list[str]) -> tuple[list[str], list[tuple[int, str
             chunks.append(head)
         match = _EQ_TAIL_RE.match(tail)
         if not match:
-            raise MarkdownError(end + 1, "公式结束符 $$ 后面只能写 {#eq:标识}")
+            raise MarkdownError(end + 1, f"公式结束符 $$ 后面只能写 {{#eq:标识}}；{_ID_RULE}")
         found.append((i + 1, "\n".join(chunks).strip(), match.group("id")))
         out[i] = _PLACEHOLDER.format(len(found) - 1)
         for k in range(i + 1, end + 1):
@@ -265,8 +267,10 @@ class _Walker:
                 if leftover:
                     raise MarkdownError(child_line, f"交叉引用 {leftover.group(0)} 写法不对：要写成 [@fig:标识]、[@tbl:标识] 或 "
                                                     "[@eq:标识]，标识只能用字母、数字、下划线、连字符")
-            if child.type == "text" and _FOOTNOTE_LEFTOVER_RE.search(child.content):
-                raise MarkdownError(line, f"脚注标记 {child.content.strip()} 没有对应的脚注定义")
+            if child.type == "text":
+                note = _FOOTNOTE_LEFTOVER_RE.search(child.content)
+                if note:
+                    raise MarkdownError(child_line, f"脚注标记 {note.group(0)} 没有对应的脚注定义")
             if child.type == "image" and not allow_image:
                 raise MarkdownError(line, "图片必须单独成段，不能写在文字中间")
         return children
@@ -404,6 +408,10 @@ class _Walker:
             raise MarkdownError(line, "正文必须写在某个一级标题（#）下面")
 
     def _figure(self, children: list[Token], line: int) -> None:
+        if len(children) == 2 and children[1].type == "text" and re.fullmatch(r"\{[^{}]*\}", children[1].content.strip()):
+            parts = children[1].content.strip()[1:-1].split()
+            names = [x.split("=")[0] for x in parts if not x.startswith("#")] or parts
+            raise MarkdownError(line, f"图片不支持的属性 {'、'.join(names)}：花括号里目前只能写 {{#fig:标识}}")
         if len(children) != 1:
             raise MarkdownError(line, "图片必须单独成段：![图题](路径){#fig:标识}")
         img = children[0]
@@ -423,7 +431,7 @@ class _Walker:
         ident = img.attrGet("id")
         if ident is not None:
             if not re.fullmatch(rf"fig:{ID}", str(ident)):
-                raise MarkdownError(line, "图的标识要写成 {#fig:名称}")
+                raise MarkdownError(line, f"图的标识要写成 {{#fig:名称}}；{_ID_RULE}")
             ident = str(ident)[4:]
         self._add(MdBlock(line, "figure", "figure", alt, src=path, ident=ident, caption=alt, tokens=list(img.children or [])))
 
@@ -443,6 +451,8 @@ class _Walker:
         match = _CAPTION_RE.match(text)
         if not match or not match.group("cap"):
             raise MarkdownError(line, "表题要写成：Table: 表题 {#tbl:标识}")
+        if re.search(r"\{#tbl:", match.group("cap")):  # an id the pattern above could not take
+            raise MarkdownError(line, f"表的标识要写成 {{#tbl:名称}}；{_ID_RULE}")
         if following is None or following.type != "table_open":
             raise MarkdownError(line, "表题（Table: …）后面必须紧跟一张表格")
         attrs = match.group("attrs") or ""
@@ -612,7 +622,8 @@ def parse_markdown(path: Path) -> ParsedMarkdown:
         raise MarkdownError(None, f"文件不是 UTF-8 编码，请另存为 UTF-8（{path.name}）") from exc
     lines, equations = _extract_equations(text.split("\n"))
     parser = make_parser()
-    tokens = parser.parse("\n".join(lines))
+    env: dict = {}
+    tokens = parser.parse("\n".join(lines), env)
     if not tokens or tokens[0].type != "front_matter":
         raise MarkdownError(1, "文件开头缺少元数据区：用 --- 包起来的 YAML，写 abstract、keywords、abstract_en、keywords_en")
     front, lists = _front_matter_blocks(parser, tokens[0])
@@ -624,7 +635,9 @@ def parse_markdown(path: Path) -> ParsedMarkdown:
         raise MarkdownError(1, "lists 里写了 symbols，但正文里没有「# 主要符号说明」表格")
     if has_symbols and "symbols" not in lists:
         lists.append("symbols")
-    parsed = ParsedMarkdown(path, lists, blocks, walker.footnotes)
+    # markdown-it leaves a definition nobody references out of the token stream; its ref index stays -1
+    unreferenced = [key[1:] for key, n in env.get("footnotes", {}).get("refs", {}).items() if n == -1]
+    parsed = ParsedMarkdown(path, lists, blocks, walker.footnotes, unreferenced)
     validate(parsed)
     return parsed
 
@@ -686,8 +699,6 @@ _HEADING_ROLES = {"heading_1", "heading_2", "heading_3"}
 
 def apply_structure(parsed: ParsedMarkdown, structure: Structure) -> list[MdBlock]:
     """Apply the (possibly edited) roles of ``structure`` and drop discarded blocks."""
-    from thesis_format.structure import StructureError
-
     by_index = {b.index: b for b in structure.blocks}
     if len(by_index) != len(structure.blocks) or set(by_index) != {b.index for b in parsed.blocks}:
         raise StructureError("structure.json 的块和 Markdown 对不上，请重新运行 analyze")

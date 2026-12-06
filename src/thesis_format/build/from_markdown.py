@@ -311,12 +311,20 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         if b.role in _ABSTRACT_ROLES:
             front.setdefault(b.role, []).append(b)
     body_blocks = [b for b in blocks if b.role not in _ABSTRACT_ROLES]
+    # a list with nothing to list is skipped with a warning, not built as an empty page
+    present = {"figures": any(b.role == "figure" for b in body_blocks),
+               "tables": any(b.role == "table" for b in body_blocks)}
+    empty = [x for x in lists if present.get(x) is False]
+    lists = [x for x in lists if x not in empty]
     units = _group(body_blocks)
     numbered = number_blocks(body_blocks, profile)
 
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
     if "symbols" not in lists and any(u.key == "symbols" for u in units):
         builder.warnings.append(BuildWarning("lists", "文中有主要符号说明表，但没有选择 symbols，已省略"))
+    for key in empty:
+        what = "图" if key == "figures" else "表格"
+        builder.warnings.append(BuildWarning("lists", f"设置了{what[0]}清单，但全文没有{what}，已不生成{what[0]}清单页"))
     parts = _plan_parts(profile, builder, front, units, lists)
 
     plans: list[SectionPlan] = []
@@ -329,6 +337,9 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         plans.append(plan)
 
+    for label in dict.fromkeys([*parsed.unreferenced_footnotes, *parsed.footnotes]):
+        if label not in builder.ctx.used_footnotes:
+            builder.warnings.append(BuildWarning("footnote", f"脚注 [^{label}] 有定义但正文没有引用，已忽略", source.name))
     apply_settings(builder.doc, profile)
     attach_footnotes(builder.doc, builder.collector)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -6,7 +6,7 @@ font for inline code.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from lxml import etree
 from markdown_it.token import Token
@@ -29,6 +29,7 @@ class InlineContext:
     collector: FootnoteCollector
     warnings: list[BuildWarning]
     source_name: str = ""
+    used_footnotes: set[str] = field(default_factory=set)  # labels of the footnotes that were referenced
 
     def where(self, line: int) -> str:
         return f"{self.source_name}:{line}" if self.source_name else f"第 {line} 行"
@@ -96,6 +97,7 @@ def render_inline(p: etree._Element, tokens: list[Token], ctx: InlineContext, li
                 p.append(node)
         elif kind == "footnote_ref":
             label = tok.meta["label"]
+            ctx.used_footnotes.add(label)
             if label not in ctx.footnote_tokens:
                 raise MarkdownError(line, f"脚注 [^{label}] 没有定义")
             body = el("p")  # footnotes keep bold, italic, inline formulas and the same citation rule

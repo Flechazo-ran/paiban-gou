@@ -20,8 +20,9 @@ def test_long_toc_sample_builds_and_has_many_toc_entries(root, tmp_path, capsys)
     assert "自检通过" in capsys.readouterr().out
     doc = Document(str(tmp_path / "o.docx"))
     headings = [p for p in doc.paragraphs if p.style.style_id in ("Heading1", "Heading2", "Heading3")]
-    # 8 + 32 + 64 numbered headings, plus abstract, ABSTRACT, two lists, references, acknowledgement
-    assert len(headings) == 104 + 6
+    # 8 + 32 + 64 numbered headings, plus abstract, ABSTRACT, references, acknowledgement (the sample has
+    # no figures or tables, so its two lists are skipped with a warning)
+    assert len(headings) == 104 + 4
     # at 20 pt per entry about 34 fit on a page: the TOC runs over three pages
     assert len(headings) / 34 > 2
-    assert len(doc.sections) == 2 + 1 + 2 + 8 + 2 + 1  # abstracts, TOC, two lists, chapters, refs+ack, declaration
+    assert len(doc.sections) == 2 + 1 + 8 + 2 + 1  # abstracts, TOC, chapters, refs+ack, declaration

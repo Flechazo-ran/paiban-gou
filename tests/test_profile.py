@@ -140,3 +140,13 @@ def test_declaration_title_cannot_use_both_toc_entry_and_in_toc(tmp_path):
 
 def test_declaration_toc_entry_property():
     assert load_profile("bigc").declaration_toc_entry == "独创性声明和学位论文授权使用声明"
+
+
+def test_unknown_school_error_names_the_school_and_lists_the_available_ones():
+    import pytest
+
+    from thesis_format.profile import ProfileError, load_profile
+
+    with pytest.raises(ProfileError) as exc:
+        load_profile("bgic")
+    assert "bgic" in str(exc.value) and "可用的学校" in str(exc.value) and "bigc" in str(exc.value)

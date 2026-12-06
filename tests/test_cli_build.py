@@ -38,3 +38,10 @@ def test_build_refuses_to_overwrite_the_structure_file(md_file, tmp_path, capsys
     assert main(["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "s.json")]) == 1
     assert "覆盖原文件" in capsys.readouterr().err
     assert (tmp_path / "s.json").read_bytes() == before
+
+
+def test_cli_unknown_school_message(tmp_path, capsys):
+    (tmp_path / "s.json").write_text("{}", encoding="utf-8")
+    assert main(["build", str(tmp_path / "s.json"), "--school", "bgic", "-o", str(tmp_path / "o.docx")]) == 1
+    err = capsys.readouterr().err
+    assert "bgic" in err and "bigc" in err

@@ -526,7 +526,10 @@ def load_profile(school: str | Path) -> Profile:
     candidate = Path(school)
     path = candidate if candidate.suffix in (".yaml", ".yml") else schools_dir() / str(school) / "profile.yaml"
     if not path.is_file():
-        raise ProfileError(path, [ProfileIssue("", None, "找不到配置文件")])
+        if candidate.suffix in (".yaml", ".yml"):
+            raise ProfileError(path, [ProfileIssue("", None, "找不到配置文件")])
+        available = sorted(p.parent.name for p in schools_dir().glob("*/profile.yaml"))
+        raise ProfileError(path, [ProfileIssue("", None, f"找不到学校「{school}」，可用的学校：{'、'.join(available) or '（无）'}")])
     profile = _validate(Profile, path, path.read_text(encoding="utf-8"))
     decl_path = path.parent / profile.declaration_file
     if not decl_path.is_file():

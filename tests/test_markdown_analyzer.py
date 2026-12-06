@@ -522,3 +522,38 @@ def test_symbol_table_rows_are_checked_too(tmp_path):
     with pytest.raises(MarkdownError, match="有 4 个单元格") as exc:
         parse_markdown(write(tmp_path, body))
     assert exc.value.line == 12
+
+
+# ----- accurate error messages -------------------------------------------------------------------
+
+def test_non_ascii_figure_id_says_which_characters_are_allowed(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    with pytest.raises(MarkdownError, match="id 只能用字母、数字、下划线、连字符") as exc:
+        parse_markdown(write(tmp_path, "# 引言\n\n![图题](a.png){#fig:架构}\n"))
+    assert exc.value.line == 10
+
+
+def test_non_ascii_table_and_equation_ids_say_which_characters_are_allowed(tmp_path):
+    table = "# 引言\n\nTable: 表 {#tbl:架构}\n\n| a |\n|---|\n| 1 |\n"
+    with pytest.raises(MarkdownError, match="id 只能用字母、数字、下划线、连字符"):
+        parse_markdown(write(tmp_path, table))
+    with pytest.raises(MarkdownError, match="id 只能用字母、数字、下划线、连字符"):
+        parse_markdown(write(tmp_path, "# 引言\n\n$$ x $$ {#eq:架构}\n"))
+
+
+def test_missing_footnote_definition_names_only_the_label_and_line(tmp_path):
+    long = "这是一段很长很长的正文，" * 6
+    with pytest.raises(MarkdownError) as exc:
+        parse_markdown(write(tmp_path, f"# 引言\n\n{long}脚注[^abc]在这里。\n"))
+    assert exc.value.line == 10
+    assert exc.value.message == "脚注标记 [^abc] 没有对应的脚注定义"
+    assert long not in str(exc.value)
+
+
+def test_figure_attributes_other_than_the_id_are_reported_as_unsupported(tmp_path, write_png):
+    write_png(tmp_path / "a.png", 8, 8)
+    for attrs in ("{#fig:a width=50%}", "{width=50%}"):
+        with pytest.raises(MarkdownError, match="不支持的属性 width") as exc:
+            parse_markdown(write(tmp_path, f"# 引言\n\n![图题](a.png){attrs}\n"))
+        assert "单独成段" not in exc.value.message and exc.value.line == 10
+

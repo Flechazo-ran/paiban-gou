@@ -438,3 +438,42 @@ def test_header_length_warning_counts_rendered_text(md_file, build_md):
 def test_appendix_header_uses_rendered_title(md_file, build_md):
     _, result = build_md(md_file("# 引言\n\n正文。\n\n# 附录A **原始** 数据\n\n内容。\n"))
     assert "原始 数据" in [p.header_right for p in result.plans]
+
+
+# ----- lists without content, unused footnotes ------------------------------------------------------
+
+def test_figure_list_without_figures_warns_and_builds_no_empty_page(md_file, build_md):
+    front = "---\nabstract: 摘要内容。\nkeywords: 甲；乙\nabstract_en: Abstract text.\nkeywords_en: a; b\nlists: [figures, tables]\n---\n"
+    docx, result = build_md(md_file("# 引言\n\n正文。\n", front=front))
+    kinds = [w.kind for w in result.warnings]
+    assert kinds.count("lists") == 2
+    texts = " ".join(w.message for w in result.warnings)
+    assert "图清单" in texts and "表清单" in texts
+    assert result.lists == [] and result.problems == []
+    titles = [p.text for p in Document(str(docx)).paragraphs]
+    assert "图清单" not in titles and "表清单" not in titles
+
+
+def test_list_with_content_is_still_built_without_warning(built_sample):
+    work, profile, result = built_sample
+    assert result.lists == ["figures", "tables", "symbols"]
+    assert not [w for w in result.warnings if w.kind == "lists"]
+
+
+def test_only_the_empty_list_is_dropped(md_file, build_md, write_png, tmp_path):
+    write_png(tmp_path / "a.png", 8, 8)
+    front = "---\nabstract: 摘要内容。\nkeywords: 甲；乙\nabstract_en: Abstract text.\nkeywords_en: a; b\nlists: [figures, tables]\n---\n"
+    _, result = build_md(md_file("# 引言\n\n![图题](a.png){#fig:a}\n", front=front))
+    assert result.lists == ["figures"]
+    assert [w.message for w in result.warnings if w.kind == "lists"] == ["设置了表清单，但全文没有表格，已不生成表清单页"]
+
+
+def test_unused_footnote_definition_warns(md_file, build_md):
+    _, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 用到的。\n[^b]: 没用到的。\n"))
+    unused = [w for w in result.warnings if w.kind == "footnote"]
+    assert len(unused) == 1 and "[^b]" in unused[0].message and "[^a]" not in unused[0].message
+
+
+def test_used_footnotes_do_not_warn(md_file, build_md):
+    _, result = build_md(md_file("# 引言\n\n正文[^a]。\n\n[^a]: 用到的。\n"))
+    assert result.warnings == []
