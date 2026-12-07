@@ -8,17 +8,22 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_has_the_sections_and_the_english_summary():
-    for heading in ("## 功能", "## 安装", "## 快速上手", "## 命令", "## 贡献新学校", "## 已知限制", "## English"):
+    for heading in ("## 你只需要做三件事", "## 安装口令", "## 你遇到的问题 → 排版狗怎么帮", "## 试一试", "## 两种输入",
+                    "## 命令", "## 支持的学校", "## 支持哪些 AI 助手", "## 它不会做的事", "### 已知限制",
+                    "## 声明页原文", "## 项目结构", "## 版本记录", "## 参与建设", "## 开源协议"):
         assert heading in README, heading
+    for needle in ("还在为学位论文排版熬夜？", "做论文狗可以，做排版狗不行。", "Star", "assets/logo.png", "README_EN.md"):
+        assert needle in README, needle
     assert "不能代替 Word 和 WPS 的人工验收" in README
     assert "没有在 Word 里验证过" in README
     assert "未实测" in README  # the Codex part
+    assert README.count("待实测") == 4  # Claude Code, Codex, WorkBuddy, Doubao: not tested yet
 
 
 def test_readme_links_point_at_files_that_exist():
     prose = re.sub(r"`[^`]*`", "", re.sub(r"```.*?```", "", README, flags=re.S))  # code samples are no links
     links = [m for m in re.findall(r"\]\(([^)]+)\)", prose) if not m.startswith(("http", "#"))]
-    assert {"SKILL.md", "CONTRIBUTING.md", "LICENSE"} <= set(links)
+    assert {"SKILL.md", "CONTRIBUTING.md", "LICENSE", "CHANGELOG.md", "examples/demo/示例初稿.docx"} <= set(links)
     for link in links:
         assert (ROOT / link).exists(), link
 
@@ -40,3 +45,25 @@ def test_contributing_says_how_to_add_a_school_and_what_not_to_commit():
 def test_license_and_metadata_agree():
     license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert license_text.startswith("MIT License") and "Copyright (c) 2026 Flechazo-ran" in license_text
+
+
+def test_the_install_prompt_is_the_same_everywhere():
+    prompt = "请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。"
+    assert prompt in README
+    assert prompt in (ROOT / "README_EN.md").read_text(encoding="utf-8")
+
+
+def test_the_english_readme_and_changelog():
+    english = (ROOT / "README_EN.md").read_text(encoding="utf-8")
+    for needle in ("--school bigc", "CONTRIBUTING.md", "CHANGELOG.md", "assets/logo.png", "not tested yet"):
+        assert needle in english, needle
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## v0.1.0（2026-12-07）" in changelog and ("原名 " + "thesis" + "-format") in changelog
+
+
+def test_the_markdown_links_of_every_readme_point_at_files_that_exist():
+    for name in ("README_EN.md", "CHANGELOG.md", "CONTRIBUTING.md"):
+        text = re.sub(r"`[^`]*`", "", re.sub(r"```.*?```", "", (ROOT / name).read_text(encoding="utf-8"), flags=re.S))
+        for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
+            if not link.startswith("http"):
+                assert (ROOT / link).exists(), (name, link)

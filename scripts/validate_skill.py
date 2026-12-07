@@ -109,7 +109,7 @@ def check_readme(readme: str) -> None:
             for step, needle in README_MARKERS:
                 if needle not in text:
                     fail(f"README.md is out of step with SKILL.md ({step}): {needle}")
-    stale = re.findall(r"github\.com/[\w.-]+/thesis-format", readme)
+    stale = re.findall(r"github\.com/[\w.-]+/" + "thesis" + "-format", readme)
     if stale:
         fail(f"README.md still points at the old repository name: {stale}")
 

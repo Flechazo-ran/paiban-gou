@@ -1,0 +1,34 @@
+# 版本记录
+
+排版狗（paiban-gou）的主要变化。版本号遵循语义化版本。
+
+## v0.1.0（2026-12-07）
+
+首个公开版本。原名 thesis-format，这个版本起更名为排版狗（paiban-gou），命令行从 `thesis-format` 改为 `paiban-gou`，Python 包从 `thesis_format` 改为 `paiban_gou`，旧命令不保留。
+
+### 排版
+
+- 输入可以是 Markdown 或格式很乱的 Word 初稿（`.docx`），输出是新的 `.docx`，原文件不改。同一份输入，每次输出一样。
+- 目前支持北京印刷学院（bigc）硕士学位论文（专业学位）。其他学校只要在现有功能范围内，贡献一份配置即可加入。
+- 覆盖摘要和 ABSTRACT、目录和图表清单、一到三级标题、正文、三线表、图题表题、公式和编号、脚注、结论、参考文献（悬挂缩进、上标引用）、附录、致谢、声明页；页面设置、分节、页眉、页码。
+- Word 初稿在原文件的副本上改，保留图片、表格、公式、超链接、脚注、批注；图、表、公式按章重新编号，正文引用同步改，改动逐条列出。
+
+### 检查
+
+- `check` 可检查任何 `.docx`：格式、引用顺序和上标、图表公式编号、残留占位、声明页原文、本机字体；报告分「错误」「警告」「需人工核对」三级。
+- 命令 `analyze`、`build`、`check`、`format` 及退出码，见 README。
+
+### 作为 Skill 安装
+
+- `SKILL.md` 和 `agents/openai.yaml` 在仓库根目录，对 AI 助手说「请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill」即可安装。
+- `SKILL.md` 开头有首次使用的自举步骤：确认能执行命令、找到 skill 目录、用 `uv run --project` 运行（或安装 uv，或用 `pip install`）、先运行 `paiban-gou --version`。
+- `scripts/validate_skill.py`（只用标准库）和 CI 的 skill 任务检查上述结构。
+- Claude Code、Codex、WorkBuddy、豆包的实测状态都是「待实测」，Codex 部分照官方文档写成，未实测。
+
+### 示例
+
+- `examples/demo/示例初稿.docx`：一份故意排得很乱的虚构初稿，由 `examples/demo/make_demo.py` 生成，可以直接拿来试。
+
+### 已知限制
+
+- LibreOffice 渲染只是回归基线，不能代替 Word 和 WPS 的人工验收；人工验收只在 WPS（macOS）里做过，没有在 Word 里验证过。完整列表见 README「已知限制」。
