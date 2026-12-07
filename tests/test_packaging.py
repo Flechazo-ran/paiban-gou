@@ -34,6 +34,7 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
     assert "thesis_format/schools/bigc/profile.yaml" in names
     assert "thesis_format/schools/bigc/declaration.yaml" in names
     assert "thesis_format/check/runner.py" in names
+    assert "thesis_format/build/from_docx.py" in names  # a .gitignore line such as "build/" would silently drop this package
     assert not any(n.startswith(("trial", "北京印刷学院")) or n.endswith((".docx", ".pdf")) for n in names)
     assert "License-Expression: MIT" in meta
     assert "Flechazo-ran" in meta
