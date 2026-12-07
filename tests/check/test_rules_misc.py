@@ -1,7 +1,11 @@
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from check_helpers import append_run, replace_text
+from thesis_format.check import rules_misc
 from thesis_format.check.report import ERROR, MANUAL, WARNING
 from thesis_format.check.rules_format import check_format
 from thesis_format.check.rules_misc import (add_manual_items, check_declaration, check_environment, check_placeholders,
@@ -58,16 +62,26 @@ def test_fonts_of_this_machine(docx_path, apply_rule):
     assert unknown.codes(WARNING) == ["env.unknown"]
 
 
-def test_installed_fonts_asks_system_profiler_first_on_a_mac():
+@pytest.mark.parametrize("listing, missing", [
+    ("SimSun\nSimHei", []),
+    ("宋体\n黑体", []),
+    ("Arial,SimSun\nSimHei,黑体", []),  # fc-list writes the names of one family on one line
+    ("宋体-简\n华文黑体", ["宋体", "黑体"]),  # a name that only contains the font name is another font
+    ("Songti SC\nSimSun Extended\nNSimSun", ["宋体", "黑体"]),
+    ("SIMSUN\nsimhei", []),  # the case of a family name does not matter
+])
+def test_fonts_are_matched_by_the_whole_family_name(docx_path, apply_rule, listing, missing):
+    report = apply_rule(docx_path, lambda ctx: check_environment(ctx, lambda: listing))
+    assert [f.message.split("：")[0] for f in report.of(WARNING)] == [f"本机没有{name}" for name in missing]
+
+
+def test_installed_fonts_uses_fc_list_off_a_mac():
     calls = []
 
     def fake(command, **kwargs):
         calls.append(command[0])
-        return SimpleNamespace(returncode=0 if command[0] == "fc-list" else 1, stdout="Noto Serif CJK SC\n")
+        return SimpleNamespace(returncode=0, stdout="Noto Serif CJK SC\n")
 
-    assert installed_fonts(run=fake, platform="darwin") == "Noto Serif CJK SC\n"
-    assert calls == ["system_profiler", "fc-list"]
-    calls.clear()
     assert installed_fonts(run=fake, platform="linux") == "Noto Serif CJK SC\n" and calls == ["fc-list"]
 
     def missing(command, **kwargs):
@@ -75,6 +89,23 @@ def test_installed_fonts_asks_system_profiler_first_on_a_mac():
 
     assert installed_fonts(run=missing, platform="linux") is None
     assert installed_fonts(run=lambda c, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired(c, 1)), platform="linux") is None
+
+
+def test_installed_fonts_on_a_mac_reads_the_font_folders_and_starts_no_process(monkeypatch):
+    scanned = []
+    monkeypatch.setattr(rules_misc, "scan_font_families", lambda folders: scanned.append(list(folders)) or {"SimSun", "宋体", "Arial"})
+
+    def no_process(command, **kwargs):
+        raise AssertionError("no process on a mac")
+
+    listing = installed_fonts(run=no_process, platform="darwin")
+    assert sorted(listing.split("\n")) == ["Arial", "SimSun", "宋体"]
+    assert [str(f) for f in scanned[0]] == ["/System/Library/Fonts", "/Library/Fonts", str(Path.home() / "Library/Fonts")]
+
+
+def test_a_mac_without_readable_font_folders_is_unknown(monkeypatch):
+    monkeypatch.setattr(rules_misc, "scan_font_families", lambda folders: set())
+    assert installed_fonts(run=None, platform="darwin") is None
 
 
 def test_manual_items_of_the_sample(docx_path, apply_rule):

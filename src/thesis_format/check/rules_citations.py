@@ -38,12 +38,50 @@ def _marks(p: etree._Element) -> Iterator[tuple[str, list[etree._Element]]]:
         yield match.group(0), list(dict.fromkeys(owners[match.start():match.end()]))
 
 
+class _Order:
+    """The numbers have to be cited for the first time as 1, 2, 3 ... One mistake (a number cited too early) would make
+    every later first citation of a smaller number wrong too, so only the first deviation is reported, and the numbers
+    that trail behind it are merged into one finding."""
+
+    def __init__(self) -> None:
+        self.seen: set[int] = set()
+        self.biggest = 0
+        self.jump: int | None = None  # the number that was cited too early
+        self.late: list[int] = []  # smaller numbers whose first citation came after it
+        self.late_where = ""
+
+    def first_cited(self, n: int, where: str, report) -> None:
+        expected = next(i for i in range(1, n + 2) if i not in self.seen)  # the smallest number not cited yet
+        self.seen.add(n)
+        if self.jump is None:
+            if n > expected:
+                self.jump = n
+                before = f"前面引用到的最大编号是 [{self.biggest}]" if self.biggest else "前面还没有引用"
+                report.add(ERROR, "citation.order", f"引用 [{n}] 跳号：{before}，应先引用 [{expected}]", where)
+        elif n < self.jump:
+            self.late_where = self.late_where or where
+            self.late.append(n)
+        self.biggest = max(self.biggest, n)
+
+    def finish(self, report) -> None:
+        if not self.late:
+            return
+        parts = []
+        for n in sorted(self.late):
+            if parts and n == parts[-1][1] + 1:
+                parts[-1][1] = n
+            else:
+                parts.append([n, n])
+        shown = "、".join(f"[{a}]" if a == b else f"[{a}]～[{b}]" for a, b in parts)
+        report.add(ERROR, "citation.order", f"{shown} 的首次引用都在 [{self.jump}] 之后，编号要按第一次出现的顺序递增", self.late_where)
+
+
 def check_citations(ctx: Context) -> None:
     if not ctx.has_roles:
         return
     report = ctx.report
     cited: dict[int, str] = {}  # reference number -> where it is first cited
-    biggest = 0
+    order = _Order()
     scanned: set = set()  # ids of the footnotes already scanned
     for block in ctx.blocks:
         if block.role in _HEADINGS:
@@ -61,16 +99,10 @@ def check_citations(ctx: Context) -> None:
                 if not all(ctx.resolver.run_format(r, p).superscript for r in runs):
                     report.add(ERROR, "citation.not_superscript", f"引用 {mark} 没有设成上标", block.where)
                 for n in citation_numbers(mark):
-                    if n in cited:
-                        continue
-                    cited[n] = block.where
-                    if n > biggest + 1:
-                        report.add(ERROR, "citation.order",
-                                   f"引用 [{n}] 跳号：前面引用到的最大编号是 [{biggest}]，应先引用 [{biggest + 1}]", block.where)
-                    elif n < biggest:
-                        report.add(ERROR, "citation.order",
-                                   f"文献 [{n}] 第一次被引用的位置晚于 [{biggest}]，编号要按第一次出现的顺序递增", block.where)
-                    biggest = max(biggest, n)
+                    if n not in cited:
+                        cited[n] = block.where
+                        order.first_cited(n, block.where, report)
+    order.finish(report)
     _check_list(ctx, cited)
 
 

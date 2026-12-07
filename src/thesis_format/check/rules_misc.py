@@ -4,11 +4,13 @@ from __future__ import annotations
 import difflib
 import subprocess
 import sys
+from pathlib import Path
 from typing import Callable, Optional
 
 from thesis_format.analyze.docx_preflight import find_textboxes
 from thesis_format.analyze.docx_reader import W, is_formula_object, norm
 from thesis_format.check.context import Context
+from thesis_format.check.fontnames import scan_font_families
 from thesis_format.check.report import ERROR, MANUAL, WARNING
 from thesis_format.placeholders import PLACEHOLDERS
 
@@ -58,19 +60,21 @@ def check_declaration(ctx: Context) -> None:
                            f"声明页第 {k} 段和学校原文不一致：{_first_difference(got, text)}", block.where)
 
 
+#: where macOS keeps fonts: the system, all users, this user (the system fonts are in /System/Library/Fonts/Supplemental too)
+MAC_FONT_FOLDERS = (Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library" / "Fonts")
+
+
 def installed_fonts(run: Callable = subprocess.run, platform: str = sys.platform) -> Optional[str]:
-    """Text that lists the installed fonts, or None when this machine cannot be asked."""
-    commands = [["fc-list", ":", "family"]]
+    """Text that lists the installed font families, one family (or comma separated names) per line; None when this
+    machine cannot be asked. macOS: read the font folders (fast, no process); elsewhere ``fc-list``."""
     if platform == "darwin":
-        commands.insert(0, ["system_profiler", "SPFontsDataType"])
-    for command in commands:
-        try:
-            done = run(command, capture_output=True, text=True, timeout=120)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if done.returncode == 0 and done.stdout.strip():
-            return done.stdout
-    return None
+        families = scan_font_families(MAC_FONT_FOLDERS)
+        return "\n".join(sorted(families)) if families else None
+    try:
+        done = run(["fc-list", ":", "family"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 and done.stdout.strip() else None
 
 
 def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
@@ -78,11 +82,11 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
     if listing is None:
         ctx.report.add(WARNING, "env.unknown", "读不出本机装了哪些字体，没有核对宋体、黑体")
         return
-    lowered = listing.lower()
+    # whole family names only: "宋体-简" and "华文黑体" are other fonts
+    families = {name.strip().lower() for line in listing.splitlines() for name in line.split(",") if name.strip()}
     fonts = ctx.profile.fonts
     for name in dict.fromkeys((fonts.cjk_body, fonts.cjk_heading)):
-        names = [name.lower(), _ENGLISH_NAME.get(name, name).lower()]
-        if not any(n in lowered for n in names):
+        if not {name.lower(), _ENGLISH_NAME.get(name, name).lower()} & families:
             ctx.report.add(WARNING, "env.font_missing", f"本机没有{name}：在本机导出的 PDF 会用替代字体，docx 本身不受影响")
 
 

@@ -71,3 +71,34 @@ def test_a_footnote_that_is_cited_twice_is_scanned_once(edited, apply_rule):
 def test_reference_list_numbering_and_entries(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "[5]", "[6]")), check_citations)
     assert sorted(report.codes()) == ["citation.missing_entry", "reference.numbering"]
+
+
+def test_one_early_citation_is_reported_once_with_the_numbers_it_pushes_back(edited, apply_rule):
+    # the draft cites [12] before [1]: the later first citations of [1] ... [11] are one finding, not eleven
+    report = apply_rule(edited(lambda d: replace_text(d, "[1]", "[12][1]")), check_citations)
+    messages = [(f.code, f.message) for f in report.of(ERROR) if f.code == "citation.order"]
+    assert messages == [
+        ("citation.order", "引用 [12] 跳号：前面还没有引用，应先引用 [1]"),
+        ("citation.order", "[1]～[11] 的首次引用都在 [12] 之后，编号要按第一次出现的顺序递增"),
+    ]
+
+
+def test_a_jump_after_some_citations_says_the_biggest_number_so_far(edited, apply_rule):
+    report = apply_rule(edited(lambda d: replace_text(d, "[2,3]", "[3]")), check_citations)
+    assert [f.message for f in report.of(ERROR) if f.code == "citation.order"] == [
+        "引用 [3] 跳号：前面引用到的最大编号是 [1]，应先引用 [2]"]
+
+
+def test_late_numbers_are_grouped_into_ranges():
+    from thesis_format.check.report import Report
+    from thesis_format.check.rules_citations import _Order
+
+    report = Report(source="x.docx", school="bigc")
+    order = _Order()
+    for n in (1, 7, 2, 3, 5, 4, 6, 8, 9):  # 7 comes too early; 2-6 trail behind it
+        order.first_cited(n, f"第 {n} 块", report)
+    order.finish(report)
+    assert [(f.message, f.where) for f in report.of(ERROR)] == [
+        ("引用 [7] 跳号：前面引用到的最大编号是 [1]，应先引用 [2]", "第 7 块"),
+        ("[2]～[6] 的首次引用都在 [7] 之后，编号要按第一次出现的顺序递增", "第 2 块"),
+    ]

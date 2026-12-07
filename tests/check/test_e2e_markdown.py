@@ -60,6 +60,6 @@ def signature(report) -> list[tuple[str, str, str, str]]:
 @pytest.mark.parametrize("name", PROBLEMS)
 def test_each_problem_is_reported_exactly_and_nothing_else(name, edited, built_sample):
     change, expected = PROBLEMS[name]
-    report = run_check(edited(change), built_sample[1])
+    report = run_check(edited(change), built_sample[1], fonts_probe=lambda: "SimSun\nSimHei")  # the fonts of this machine are not under test
     assert signature(report) == expected, report.markdown()
     assert len(report.of(MANUAL)) == 5  # the five standing items, nothing added
