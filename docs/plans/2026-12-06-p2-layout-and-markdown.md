@@ -15,7 +15,7 @@
 - 对应设计文档 `docs/specs/2026-12-05-thesis-format-design.md` 的 §3、§4、§5、§6 开头的 structure.json、§6.2、§7，以及路线图里的 P2。
 - **不做**：`check`、`format` 子命令（P4）；Word 初稿的识别和副本修改（P3）；LaTeX 转 OMML 本身（P1，这里只调用）；SKILL.md、CI、LibreOffice 渲染测试（P4）。
 - 开始前 P1 已经完成：`pyproject.toml`、`src/thesis_format/__init__.py`、带 `--version` 的 `cli.py`、`math/latex_to_omml.py`（`latex_to_omml(latex, display=True) -> <m:oMath>`，不支持的写法抛 `UnsupportedMath`，异常带 `node`、`latex`、`detail` 属性；P1 的 `cli.py` 里有 `build_parser()`，`--version` 打印 `thesis-format 0.1.0`）。
-- 所有命令在仓库根目录 `./` 执行，用 `uv run …`。
+- 所有命令在仓库根目录执行，用 `uv run …`。
 - 每个任务结束提交一次。提交信息用英文、Conventional Commits 格式，结尾的 `Co-Authored-By` 行按路线图的共用约定写。
 - 代码注释用英文，面向用户的提示和报错用中文。
 
@@ -188,7 +188,7 @@ P2 的测试要用到三样公用的东西：示例图片、`tests/conftest.py` 
 先确认 P1 的成果可用。下面三条命令都不应该报错：
 
 ```bash
-cd .
+# 在仓库根目录执行
 git status --short
 uv sync
 uv run pytest -q

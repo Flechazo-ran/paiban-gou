@@ -14,7 +14,7 @@
 
 - 对应设计文档 `docs/specs/2026-12-05-thesis-format-design.md` 的 §6 开头的 structure.json、§6.1 全部、§7 里 Word 初稿那一路，以及 §3.3 第 17、22～28 条，还有路线图里的 P3。
 - **不做**：`check` 和 `format` 子命令、§8 的完整检查（P4）；SKILL.md、CI、渲染测试（P4）；Markdown 路线（P2 已完成，这份计划只在 CLI 里按文件类型分派）；续表（用户手动）；真实 MathType 对象的生成（代码造不出来，放在最后的人工检查点）；宽度未知的公式对象（MathType）改三列表格（见「设计文档里的矛盾和做不到的地方」第 5 条）。
-- **前提**：P2 已经完成。计划不要求仓库停在某个固定提交，Task 1 第 1 步检查的是**接口和基线**：P3 用到的 P2 接口都能导入（列表见该步骤），P2 的全部测试通过（写计划时是 `471 passed, 1 skipped`，数字不同没关系，只要没有失败）。所有命令在仓库根目录 `./` 执行，用 `uv run …`。
+- **前提**：P2 已经完成。计划不要求仓库停在某个固定提交，Task 1 第 1 步检查的是**接口和基线**：P3 用到的 P2 接口都能导入（列表见该步骤），P2 的全部测试通过（写计划时是 `471 passed, 1 skipped`，数字不同没关系，只要没有失败）。所有命令在仓库根目录执行，用 `uv run …`。
 - 这份计划**复用** P2 的共用排版层，不另起一套：`layout/styles.py`（整张样式表）、`layout/sections.py`（分节、页眉页脚）、`layout/toc.py`（目录域、图表清单）、`layout/declaration.py`（声明页）、`layout/settings.py`、`layout/tables.py` 里的边框线宽函数、`layout/equations.py` 里的无边框三列表格、`layout/citations.py` 里的 `split_citations`、`layout/footnotes.py` 里的设置位置常量、`layout/package.py` 的确定性保存，以及 `build/selfcheck.py`。`BuildResult`、`BuildWarning`、`refuse_overwrite`、`is_symbol_heading` 也直接用。P2 的任何源文件都**不改**，只改两处：`cli.py`（加 `.docx` 分派和 `--partial`）和 `tests/test_cli_analyze.py`（那里有一个测试断言「Word 还不支持」，现在不成立了）。
 - 新增的测试放在 `tests/word_draft/` 里，和 P2 的测试分开。这个目录有自己的 `conftest.py` 和样本生成模块 `docx_samples.py`（pytest 会把测试文件所在的目录放进 `sys.path`，所以测试里可以直接 `from docx_samples import …`）。
 - 每个任务结束提交一次。提交信息用英文、Conventional Commits 格式，结尾的 `Co-Authored-By` 行写 `Claude Opus 5.5 <noreply@anthropic.com>`；执行时由执行者换成自己的署名。代码注释用英文，面向用户的提示和报错用中文。

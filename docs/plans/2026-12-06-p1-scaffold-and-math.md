@@ -14,7 +14,7 @@
 
 P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`tests/math/cases.yaml` 里的 34 个样例；`scripts/math_preview.py`；`docs/reports/p1-math-feasibility.md` 模板。P2 会假设骨架已经按下面的样子存在，所以文件名、包名、入口名一字不能改。
 
-- 仓库根目录：`./`，git 已初始化。下面所有命令都在这个目录里执行。
+- 仓库根目录是克隆下来的目录，git 已初始化。下面所有命令都在这个目录里执行。
 - 不能使用微软的 `MML2OMML.XSL`（设计文档 §6.3）。
 - `.gitignore` 里已经有 `.DS_Store` 和参考资料目录的排除规则，只能追加，不能覆盖。
 - 访问 PyPI 不通时，先 `export https_proxy=http://127.0.0.1:7897 http_proxy=http://127.0.0.1:7897`。
@@ -85,7 +85,7 @@ P1 只做这些：项目骨架；`src/thesis_format/math/latex_to_omml.py`；`te
 路线图和计划文件都已经提交进版本库。开始之前先确认工作区没有未提交的改动，免得后面的提交混进无关内容。
 
 ```bash
-cd .
+# 在仓库根目录执行
 git status --short
 ```
 
@@ -1843,7 +1843,7 @@ Expected: `42 passed`（`tests/math` 下的 42 条，加上 `tests/test_smoke.py
 uv run python scripts/math_preview.py
 ```
 
-Expected: 输出 `wrote math_preview.docx: 29 formulas, 5 expected-unsupported, 0 unexpected`。把文件路径 `仓库根目录下的 math_preview.docx` 告诉用户，请用户用 WPS 打开。如果用户也有 Word，请两个都打开看一遍，第 1 节记录各自的版本号。
+Expected: 输出 `wrote math_preview.docx: 29 formulas, 5 expected-unsupported, 0 unexpected`。把文件路径 仓库根目录下的 `math_preview.docx` 告诉用户，请用户用 WPS 打开。如果用户也有 Word，请两个都打开看一遍，第 1 节记录各自的版本号。
 
 - [ ] **Step 5: 用户在 WPS 里逐条核对，执行的人记录第 4、5 节**
 
