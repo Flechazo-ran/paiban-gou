@@ -120,3 +120,14 @@ def wml_schema():
     if not (folder and (Path(folder) / "wml.xsd").is_file()):
         pytest.skip("set OOXML_XSD_DIR to a folder with the ECMA-376 Transitional wml.xsd")
     return etree.XMLSchema(etree.parse(str(Path(folder) / "wml.xsd")))
+
+
+@pytest.fixture()
+def clean(tmp_path, make_draft):
+    """``clean(problem=None)``: the compliant draft (or a problem variant) with its content put right; returns the path."""
+    from clean_draft import fix_content
+
+    def make(problem: str | None = None) -> Path:
+        return fix_content(make_draft(problem), tmp_path)
+
+    return make
