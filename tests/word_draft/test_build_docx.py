@@ -455,7 +455,7 @@ def test_a_symbol_list_with_a_note_and_a_second_table_keeps_every_block_once(run
     cells = [para_text(p) for t in xml_of(run.output, "word/document.xml").iter(W + "tbl") for p in t.iter(W + "p")]
     assert cells[:5] == ["符号", "含义", "单位", "N", "样本数"] and "召回率" in cells and cells.count("个") == 1
     assert len(Document(str(run.output)).tables) == 3 and len(run.result.plans) == 11
-    assert [w.kind for w in run.result.warnings] == ["comment", "table", "table", "equation"]  # the two-row header and the symbol reminder
+    assert [w.kind for w in run.result.warnings] == ["comment", "cover", "table", "table", "equation"]  # the two-row header and the symbol reminder
 
 
 def test_a_symbol_list_that_is_switched_off_is_left_out_whole_and_says_so(run_draft):
@@ -589,7 +589,7 @@ def test_a_wide_omml_formula_goes_into_the_three_column_table_and_the_tab_layout
 
     wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml", lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 40 + "</m:t>"))
     run = run_source(wide)
-    assert run.result.problems == [] and [w.kind for w in run.result.warnings] == ["comment", "table", "equation"]
+    assert run.result.problems == [] and [w.kind for w in run.result.warnings] == ["comment", "cover", "table", "equation"]
     body = xml_of(run.output, "word/document.xml").find(W + "body")
     tables = [t for t in body.iter(W + "tbl") if t.find(f".//{W}pStyle") is not None and
               t.find(f".//{W}pStyle").get(W + "val") == "ThesisEquationCell"]

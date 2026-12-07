@@ -205,7 +205,8 @@ def _build(args) -> int:
         if not written:
             print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
-    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。")
+    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。"
+          "排版副本不含封面和题名页，请用学校的封面模板另做。")
     return 0
 
 

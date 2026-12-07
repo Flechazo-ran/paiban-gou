@@ -86,7 +86,13 @@ def test_structure_file_records_source_hash_relative_path_and_one_based_position
 
 
 def test_notices_announce_comments(analyzed_draft):
-    assert analyzed_draft.analysis.notices == ["初稿里有 1 条批注，批注会保留在副本里。"]
+    assert analyzed_draft.analysis.notices[0] == "初稿里有 1 条批注，批注会保留在副本里。"
+
+
+def test_notices_announce_the_dropped_cover(analyzed_draft):
+    assert analyzed_draft.analysis.notices[1:] == [
+        "初稿开头第 1～5 个块（从「北京印刷学院」开始）当作封面、题名页去掉了。排版狗不生成封面和题名页，"
+        "排版副本里没有这部分，请用学校的封面模板另做，交稿时放在最前面。"]
 
 
 # ----- rules, one at a time ----------------------------------------------------------------------
