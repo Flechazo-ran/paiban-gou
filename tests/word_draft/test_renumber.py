@@ -286,3 +286,19 @@ def test_the_text_nodes_of_a_field_result_are_found_again_after_their_proxies_we
     assert in_ref and all(fields.get(t) == {"REF"} for t in in_ref)
     assert all(fields.get(t) is None for t in nodes if t.text != "表1")
     del churn
+
+
+def test_a_placeholder_note_is_not_taken_for_a_reference(run_source, tmp_path, png):
+    text = "图1占位：总体框架流程图——见《图表绘制要求》"
+    bracket = "（表1占位：对比数据，见图1）如图1所示。"
+    result = build(run_source, tmp_path, [*filler(4), *chapter(5, plain("表1 甲") + TABLE, picture(png), plain("图1 乙"), plain(text), plain(bracket))])
+    assert text in body_texts(result)  # the 图1 inside the note keeps its number
+    assert "（表1占位：对比数据，见图1）如图5-1所示。" in body_texts(result)  # the reference after it follows
+
+
+@pytest.mark.parametrize("word", ["不等式", "等式", "算式", "向量式", "本式", "上式", "下式"])
+def test_words_that_end_in_shi_are_not_formula_references(run_source, tmp_path, word):
+    eq = lambda number: para([tab() + omath() + tab() + run(number)], ppr="")  # noqa: E731
+    blocks = [*filler(1), *chapter(2, plain("前文。"), eq("(1)"), eq("（2）"), plain(f"{word}（1）成立，由式（1）得。"))]
+    result = build(run_source, tmp_path, blocks)
+    assert f"{word}（1）成立，由式（2-1）得。" in body_texts(result)

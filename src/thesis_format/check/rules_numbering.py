@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 import string
 
-from thesis_format.build.docx_renumber import REF_RE, normalize_label
+from thesis_format.build.docx_renumber import normalize_label
+from thesis_format.refs import REF_RE, mask_placeholders, placeholders, ref_parts
 from thesis_format.check.context import Block, Context
 from thesis_format.check.report import ERROR, WARNING
 
@@ -125,11 +126,13 @@ def _references(ctx: Context, state: _Numbers, label_end: dict[int, int]) -> Non
             continue
         # the label at the start of a caption is the caption itself, not a reference
         text = block.text.strip()[label_end[block.index]:] if block.index in label_end else block.text
-        for match in REF_RE.finditer(text):
-            if match.group("kind"):
-                key = f"{match.group('kind')}:{normalize_label(match.group('num'))}"
-            else:
-                key = "式:" + normalize_label(match.group("enum") or match.group("bare"))
+        for kind, label in placeholders(text):  # "图1占位：…": the picture is still to come, and it is not a reference
+            what = "图" if kind == "图" else "表"
+            report.add(ERROR, f"placeholder.{'figure' if kind == '图' else 'table'}",
+                       f"{label} 还是占位说明，放上{what}和题注后重新排版", block.where)
+        for match in REF_RE.finditer(mask_placeholders(text)):
+            kind, raw, _ = ref_parts(match)
+            key = f"{kind}:{normalize_label(raw)}"
             if block.role in _REFERENCING:
                 first.setdefault(key, block.index)
             if key not in state.defined:

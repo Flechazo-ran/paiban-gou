@@ -54,3 +54,29 @@ def test_equation_numbers(edited, apply_rule):
     assert half.codes() == ["numbering.equation_format"]
     missing = apply_rule(edited(lambda d: replace_text(d, "（2-3）", "")), check_numbering)
     assert sorted(missing.codes()) == ["numbering.equation_missing", "numbering.missing_target", "numbering.missing_target"]
+
+
+PLACEHOLDER = "图1占位：总体框架流程图——见《图表绘制要求》"
+
+
+def test_a_figure_placeholder_is_an_error_and_not_a_reference(edited, apply_rule):
+    report = apply_rule(edited(lambda d: replace_text(d, "图3-1", PLACEHOLDER)), check_numbering)
+    errors = report.of(ERROR)
+    assert report.codes() == ["placeholder.figure"]  # no numbering.missing_target for 图1
+    assert errors[0].message == "图1 还是占位说明，放上图和题注后重新排版"
+
+
+def test_a_placeholder_in_brackets_and_a_table_placeholder(edited, apply_rule):
+    def change(doc):
+        replace_text(doc, "图3-1", "（图2占位：流程图，见表9-9）")
+        replace_text(doc, "表3-1", "表1占位：对比数据")
+
+    report = apply_rule(edited(change), check_numbering)
+    assert sorted(report.codes()) == ["placeholder.figure", "placeholder.table"]
+    assert {f.message for f in report.of(ERROR)} == {"图2 还是占位说明，放上图和题注后重新排版",
+                                                      "表1 还是占位说明，放上表和题注后重新排版"}
+
+
+def test_not_equation_words_are_not_formula_references(edited, apply_rule):
+    report = apply_rule(edited(lambda d: replace_text(d, "图3-1", "由不等式（9）可知，本式（8）成立；见图3-1")), check_numbering)
+    assert report.codes() == []

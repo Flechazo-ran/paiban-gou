@@ -35,23 +35,17 @@ from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_reader import W, field_kinds, in_textbox, norm, para_text
 from thesis_format.build.docx_blocks import equation_parts
 from thesis_format.build.docx_text import _has_content, replace_range, replace_text, segment_text, segments, set_text
+from thesis_format.refs import DASH, REF_RE, mask_placeholders, ref_parts  # noqa: F401  (REF_RE is used by the check)
 from thesis_format.report import BuildWarning
 
 FIGURE, TABLE, FORMULA = "图", "表", "式"
 _CAPTION_KIND = {"figure_caption": FIGURE, "table_caption": TABLE}
 #: roles whose text is scanned for references
 _SCAN_ROLES = ("body", "list_item", "figure_caption", "table_caption", "table", "symbol_table")
-_DASH = "-.－–—"
+_DASH = DASH
 
-_NUM = rf"(?:[A-Z][{_DASH}]\d+|\d+(?:[{_DASH}]\d+)?)"
-_ENUM = rf"(?:[A-Z]\s?[{_DASH}]\s?)?\d+(?:\s?[{_DASH}]\s?\d+)?"
 #: the number at the start of a caption: "表1 ", "表 2.3", "图A-1"
 HEAD_RE = re.compile(rf"(?P<kind>图|表)(?P<gap>[ 　]*)(?P<num>[A-Z]\s?[{_DASH}]\s?\d+|\d+(?:\s?[{_DASH}]\s?\d+)?)(?!\d)(?P<sep>[ 　]*)")
-#: every candidate reference, in one pattern. "附表1" / "附图1" are other objects; "模式1", "方式1" … are not formulas
-REF_RE = re.compile(
-    rf"(?<![附A-Za-z0-9])(?P<kind>图|表)(?P<gap>[ 　]?)(?P<num>{_NUM})(?![{_DASH}]?\d)"
-    rf"|(?<![方模形款格样程制正旧新A-Za-z])(?P<word>公式|式)(?P<egap>[ 　]?)"
-    rf"(?:(?P<open>[（(])\s?(?P<enum>{_ENUM})\s?[)）]|(?P<bare>{_NUM})(?![{_DASH}]?\d))")
 #: "表1和2": a second number without its word; the program does not guess what it belongs to
 _TAIL_RE = re.compile(r"[ ]?[、和与及至到～~][ ]?[（(]?\d")
 
@@ -342,7 +336,7 @@ class _Renumberer:
             edits += [(head.segment, lo, hi, new) for lo, hi, new in head.edits]
             events += [head.event] if head.event else []
         for si, seg in enumerate(segments(p)):
-            text = segment_text(seg)
+            text = mask_placeholders(segment_text(seg))  # a "图1占位：…" note is not a reference
             in_field = set().union(*(fields.get(t, set()) for t in seg)) if seg else set()
             for m in REF_RE.finditer(text):
                 if head is not None and si == head.segment and m.start() == head.kind_at:
@@ -353,11 +347,7 @@ class _Renumberer:
         self.report.events.extend(events)
 
     def candidate(self, m, text: str, si: int, where: str, in_field: set[str], edits: list, events: list) -> None:
-        if m.group("kind"):
-            kind, raw, paren = m.group("kind"), m.group("num"), False
-        else:
-            kind, paren = FORMULA, m.group("open") is not None
-            raw = m.group("enum") if paren else m.group("bare")
+        kind, raw, paren = ref_parts(m)
         status, label, key = self.decide(kind, raw, paren)
         shown = m.group(0)
         if status == "ambiguous":
@@ -384,7 +374,7 @@ class _Renumberer:
             return
         if kind == FORMULA:
             lo, new = m.start("egap"), label.new
-            new_shown = m.group("word") + new
+            new_shown = (m.group("word") or m.group("word2")) + new
         else:
             lo, new = m.start("gap"), label.new[len(kind):]
             new_shown = kind + new
