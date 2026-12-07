@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from thesis_format.analyze.markdown_analyzer import (
+from paiban_gou.analyze.markdown_analyzer import (
     analyze_markdown,
     apply_structure,
     parse_markdown,
 )
-from thesis_format.errors import MarkdownError
-from thesis_format.structure import StructureError, load_structure
+from paiban_gou.errors import MarkdownError
+from paiban_gou.structure import StructureError, load_structure
 
 FRONT = """---
 abstract: 摘要内容。

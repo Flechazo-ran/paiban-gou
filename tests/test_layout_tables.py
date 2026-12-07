@@ -1,10 +1,10 @@
 import pytest
 from docx.oxml.ns import qn
 
-from thesis_format.layout.package import new_document
-from thesis_format.layout.tables import TableCell, add_three_line_table
-from thesis_format.layout.xmlutil import text_of, text_run
-from thesis_format.profile import load_profile
+from paiban_gou.layout.package import new_document
+from paiban_gou.layout.tables import TableCell, add_three_line_table
+from paiban_gou.layout.xmlutil import text_of, text_run
+from paiban_gou.profile import load_profile
 
 
 @pytest.fixture(scope="module")

@@ -6,7 +6,7 @@ from docx import Document
 from docx_samples import append_xml, edit_part
 from lxml import etree
 
-from thesis_format.analyze.docx_preflight import (
+from paiban_gou.analyze.docx_preflight import (
     REVISION_LABELS, InvalidDocxError, RevisionError, UnsupportedDocxError, count_comments, count_revisions, find_textboxes,
     preflight,
 )
@@ -157,7 +157,7 @@ def test_an_ordinary_content_control_is_refused_in_preflight_and_a_generated_pag
 def test_open_docx_turns_a_broken_package_into_a_chinese_error(tmp_path):
     import zipfile
 
-    from thesis_format.analyze.docx_preflight import open_docx
+    from paiban_gou.analyze.docx_preflight import open_docx
 
     bad = tmp_path / "bad.docx"
     bad.write_bytes(b"not a zip")

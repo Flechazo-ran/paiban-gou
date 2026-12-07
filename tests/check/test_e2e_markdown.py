@@ -5,8 +5,8 @@ import pytest
 from check_helpers import append_run, replace_text, set_ppr, set_rpr
 from docx.oxml.ns import qn
 from docx.shared import Mm
-from thesis_format.check.report import ERROR, MANUAL, WARNING
-from thesis_format.check.runner import run_check
+from paiban_gou.check.report import ERROR, MANUAL, WARNING
+from paiban_gou.check.runner import run_check
 
 
 def test_the_built_sample_has_zero_errors(docx_path, built_sample):

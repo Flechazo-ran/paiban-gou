@@ -5,9 +5,9 @@ import pytest
 from docx import Document
 from docx_samples import _small_table, add_footnotes_part, append_xml, edit_part, footnote_ref, omath, para, run, tab
 
-from thesis_format.analyze.docx_reader import W, para_text
-from thesis_format.build.docx_audit import audit
-from thesis_format.profile import load_profile
+from paiban_gou.analyze.docx_reader import W, para_text
+from paiban_gou.build.docx_audit import audit
+from paiban_gou.profile import load_profile
 
 PROFILE = load_profile("bigc")
 TABLE = _small_table(["类别", "数量"], ["划痕", "3"])
@@ -273,8 +273,8 @@ def test_the_text_nodes_of_a_field_result_are_found_again_after_their_proxies_we
 
     from lxml import etree
 
-    from thesis_format.build.docx_renumber import _field_names
-    from thesis_format.build.docx_text import segments
+    from paiban_gou.build.docx_renumber import _field_names
+    from paiban_gou.build.docx_text import segments
 
     xml = para([run("如", messy=False), fld("REF _Ref1 \\h", "表1"), run("所示。", messy=False)], messy=False)
     p = etree.fromstring(xml.replace("<w:p>", f'<w:p xmlns:w="{W[1:-1]}">', 1))

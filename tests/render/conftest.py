@@ -35,9 +35,9 @@ def word_build(tmp_path_factory, root, write_png):
     from clean_draft import fix_content
     from docx_samples import make_compliant_draft
 
-    from thesis_format.analyze.docx_analyzer import analyze_docx
-    from thesis_format.build.from_docx import build_from_docx
-    from thesis_format.profile import load_profile
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.build.from_docx import build_from_docx
+    from paiban_gou.profile import load_profile
 
     work = tmp_path_factory.mktemp("render-draft")
     png = work / "fig.png"

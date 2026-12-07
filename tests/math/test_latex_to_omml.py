@@ -6,8 +6,8 @@ import pytest
 import yaml
 from lxml import etree
 
-from thesis_format.math.latex_to_omml import UnsupportedMath, latex_to_omml
-from thesis_format.math.omml import M_NS, W_NS
+from paiban_gou.math.latex_to_omml import UnsupportedMath, latex_to_omml
+from paiban_gou.math.omml import M_NS, W_NS
 
 CASES = yaml.safe_load((Path(__file__).parent / "cases.yaml").read_text(encoding="utf-8"))
 NS = {"m": M_NS, "w": W_NS}

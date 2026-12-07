@@ -4,14 +4,14 @@ import json
 
 import pytest
 from docx import Document
-from thesis_format.analyze.docx_reader import W, para_text
-from thesis_format.build.docx_audit import audit
-from thesis_format.build.docx_package import verify_package
-from thesis_format.build.from_docx import build_from_docx
-from thesis_format.cli import main
-from thesis_format.errors import BuildError
-from thesis_format.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
-from thesis_format.profile import load_profile
+from paiban_gou.analyze.docx_reader import W, para_text
+from paiban_gou.build.docx_audit import audit
+from paiban_gou.build.docx_package import verify_package
+from paiban_gou.build.from_docx import build_from_docx
+from paiban_gou.cli import main
+from paiban_gou.errors import BuildError
+from paiban_gou.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
+from paiban_gou.profile import load_profile
 
 PROFILE = load_profile("bigc")
 
@@ -159,7 +159,7 @@ def test_appendix_lists_and_symbols_are_never_filled_in(run_draft):
 
 def test_several_missing_parts_are_all_filled_in_and_all_checks_pass(make_draft, tmp_path):
     from docx_samples import edit_part  # noqa: F401
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     structure = tmp_path / "s.json"
     analyze_docx(make_draft("no_abstract"), structure)

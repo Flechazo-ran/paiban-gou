@@ -2,10 +2,10 @@
 import shutil
 import pytest
 
-from thesis_format import cli
-from thesis_format.backup import backup_path
-from thesis_format.cli import main
-from thesis_format.errors import BuildError
+from paiban_gou import cli
+from paiban_gou.backup import backup_path
+from paiban_gou.cli import main
+from paiban_gou.errors import BuildError
 
 
 def test_backup_path_adds_a_number_when_the_name_is_taken(tmp_path):

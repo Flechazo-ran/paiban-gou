@@ -3,8 +3,8 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
 
-from thesis_format.analyze.docx_reader import W, body_blocks
-from thesis_format.check.resolve import Resolver, parse_theme
+from paiban_gou.analyze.docx_reader import W, body_blocks
+from paiban_gou.check.resolve import Resolver, parse_theme
 
 STYLES = """
 <w:docDefaults>

@@ -3,10 +3,10 @@ import zipfile
 import pytest
 from docx.oxml.ns import qn
 
-from thesis_format.layout.package import new_document, save_document
-from thesis_format.layout.settings import apply_settings
-from thesis_format.layout.styles import STYLE_IDS, build_styles
-from thesis_format.profile import load_profile
+from paiban_gou.layout.package import new_document, save_document
+from paiban_gou.layout.settings import apply_settings
+from paiban_gou.layout.styles import STYLE_IDS, build_styles
+from paiban_gou.profile import load_profile
 
 
 @pytest.fixture(scope="module")

@@ -2,7 +2,7 @@ import pytest
 from docx import Document
 from docx.oxml import parse_xml
 
-from thesis_format.layout.package import new_document
+from paiban_gou.layout.package import new_document
 
 NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
@@ -35,8 +35,8 @@ def docx_path(built_sample):
 @pytest.fixture()
 def apply_rule(built_sample):
     """``apply_rule(path, *rules, structure=None)``: build the context of a file, run the rules, return the report."""
-    from thesis_format.check.context import build_context
-    from thesis_format.check.report import Report
+    from paiban_gou.check.context import build_context
+    from paiban_gou.check.report import Report
 
     def run(path, *rules, structure=None):
         report = Report(source=path.name, school="bigc")

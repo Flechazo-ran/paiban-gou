@@ -1,5 +1,7 @@
 # P4：完整检查、SKILL.md、CI 和发布准备 Implementation Plan
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 做出完整的 `thesis-format check`（格式、引用、编号、占位、声明页、环境）和 `thesis-format format`，写好给 agent 用的 `skill/SKILL.md`，配好 GitHub Actions（测试矩阵、schema 校验、LibreOffice 渲染测试），补齐发布需要的文件，最后停在人工检查点，不推送。

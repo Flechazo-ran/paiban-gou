@@ -1,8 +1,8 @@
 from docx.oxml.ns import qn
 
 from check_helpers import block
-from thesis_format.check.report import WARNING
-from thesis_format.check.rules_tables import check_tables
+from paiban_gou.check.report import WARNING
+from paiban_gou.check.rules_tables import check_tables
 
 GRID = """
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>

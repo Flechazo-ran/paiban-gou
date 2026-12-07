@@ -10,13 +10,13 @@ import pytest
 from docx import Document
 from lxml import etree
 
-from thesis_format.analyze.docx_reader import W, body_blocks, para_text
-from thesis_format.build.docx_package import verify_package
-from thesis_format.analyze.docx_preflight import UnsupportedDocxError
-from thesis_format.build.from_docx import build_from_docx
-from thesis_format.errors import BuildError
-from thesis_format.profile import load_profile
-from thesis_format.structure import StructureError, sha256_of
+from paiban_gou.analyze.docx_reader import W, body_blocks, para_text
+from paiban_gou.build.docx_package import verify_package
+from paiban_gou.analyze.docx_preflight import UnsupportedDocxError
+from paiban_gou.build.from_docx import build_from_docx
+from paiban_gou.errors import BuildError
+from paiban_gou.profile import load_profile
+from paiban_gou.structure import StructureError, sha256_of
 
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
@@ -90,7 +90,7 @@ def test_a_word_numbered_heading_loses_its_list_reference_and_a_list_item_keeps_
 
 
 def test_formatting_the_output_again_gives_the_same_headings_and_needs_no_review(built_draft, tmp_path):
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     def headings(path):
         return [para_text(p) for p in output_paragraphs(path)
@@ -186,7 +186,7 @@ def omath_trees(elements) -> list[bytes]:
 def test_every_relationship_use_of_the_kept_blocks_is_the_same_before_and_after(built_draft):
     """Walk the blocks that are kept in the draft and the body of the output and compare use by use: the same
     ids, types and targets, the same bytes behind each picture and object, the same link address, the same formulas."""
-    from thesis_format.analyze.docx_reader import body_blocks
+    from paiban_gou.analyze.docx_reader import body_blocks
 
     source_blocks = body_blocks(Document(str(built_draft.source)))
     kept = [source_blocks[b.index - 1] for b in built_draft.analysis.structure.blocks if b.role != "discard"]
@@ -386,8 +386,8 @@ def test_a_block_whose_kind_does_not_match_the_draft_is_refused(run_draft, tmp_p
 
 
 def test_blocks_with_a_low_confidence_must_be_confirmed_before_build(make_draft, tmp_path):
-    from thesis_format.analyze.docx_analyzer import analyze_docx
-    from thesis_format.errors import BuildError
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.errors import BuildError
 
     analyze_docx(make_draft(), tmp_path / "s.json")
     with pytest.raises(BuildError) as exc:
@@ -402,7 +402,7 @@ def test_blocks_with_a_low_confidence_must_be_confirmed_before_build(make_draft,
 
 def test_the_output_must_not_be_the_draft_or_the_structure_file(run_draft):
     run = run_draft()
-    from thesis_format.errors import BuildError
+    from paiban_gou.errors import BuildError
 
     for target in (run.source, run.structure):
         with pytest.raises(BuildError, match="覆盖原文件|覆盖"):
@@ -411,7 +411,7 @@ def test_the_output_must_not_be_the_draft_or_the_structure_file(run_draft):
 
 def test_unknown_list_names_are_refused(run_draft, tmp_path):
     run = run_draft()
-    from thesis_format.errors import BuildError
+    from paiban_gou.errors import BuildError
 
     with pytest.raises(BuildError, match="lists"):
         build_from_docx(run.structure, load_profile("bigc"), tmp_path / "x.docx", ["pictures"])
@@ -438,7 +438,7 @@ def test_a_paragraph_that_only_holds_an_anchor_is_kept_after_it_is_confirmed(run
 
 
 def test_a_body_child_that_is_no_block_stops_analyze_before_anything_is_written(make_draft, tmp_path):
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     with pytest.raises(UnsupportedDocxError, match="正文的第 \\d+ 个子节点是 altChunk"):
         analyze_docx(make_draft("alt_chunk"), tmp_path / "s.json")
@@ -473,7 +473,7 @@ def test_a_picture_and_its_caption_inside_the_abstract_stay_between_its_text_and
 
 
 def test_a_block_that_is_not_emitted_exactly_once_stops_the_build_instead_of_losing_it(run_draft, monkeypatch):
-    from thesis_format.build import from_docx
+    from paiban_gou.build import from_docx
 
     monkeypatch.setattr(from_docx._Builder, "simple_title", lambda self, item, key: None)  # the references title would vanish
     with pytest.raises(BuildError, match="内部错误：第 \\[44, 50\\] 个块没有恰好输出一次"):
@@ -481,7 +481,7 @@ def test_a_block_that_is_not_emitted_exactly_once_stops_the_build_instead_of_los
 
 
 def test_no_section_property_of_the_draft_keeps_a_header_or_footer_reference(make_draft):
-    from thesis_format.build.from_docx import _drop_section_references
+    from paiban_gou.build.from_docx import _drop_section_references
 
     doc = Document(str(make_draft()))
     sects = list(doc.element.body.iter(W + "sectPr"))
@@ -532,7 +532,7 @@ def test_a_citation_in_the_title_of_an_appendix_is_refused_in_both_forms(make_dr
 def test_a_third_level_heading_without_a_second_level_one_is_refused(tmp_path):
     from docx_samples import append_xml, para
 
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     doc = Document()
     append_xml(doc, para("第1章 绪论", style="Heading1", messy=False) + para("1.1.1 小节", style="Heading3", messy=False))
@@ -553,7 +553,7 @@ def test_a_block_with_the_equation_role_that_holds_no_formula_is_refused(run_dra
 
 @pytest.mark.parametrize("hook", ["verify_package", "selfcheck"])
 def test_a_failed_check_leaves_an_existing_output_byte_for_byte_and_no_temporary_file(run_draft, monkeypatch, hook):
-    from thesis_format.build import from_docx
+    from paiban_gou.build import from_docx
 
     run = run_draft()
     before = run.output.read_bytes()
@@ -565,7 +565,7 @@ def test_a_failed_check_leaves_an_existing_output_byte_for_byte_and_no_temporary
 
 
 def test_a_failed_check_does_not_create_a_new_output_either(run_draft, monkeypatch, tmp_path):
-    from thesis_format.build import from_docx
+    from paiban_gou.build import from_docx
 
     run = run_draft()
     monkeypatch.setattr(from_docx, "verify_package", lambda path: ["注入的问题"])
@@ -617,9 +617,9 @@ def test_the_variants_are_schema_valid_too(run_draft, wml_schema, problem):
 def test_markers_before_a_dropped_block_travel_to_the_next_kept_block_and_the_last_ones_are_kept_at_the_end(tmp_path):
     from docx_samples import append_xml, para
 
-    from thesis_format.analyze.docx_analyzer import analyze_docx
-    from thesis_format.build.from_docx import _collect_items
-    from thesis_format.structure import load_structure
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.build.from_docx import _collect_items
+    from paiban_gou.structure import load_structure
 
     doc = Document()
     markers = lambda n: f'<w:commentRangeStart w:id="{n}"/><w:bookmarkStart w:id="{n}" w:name="m{n}"/>'  # noqa: E731

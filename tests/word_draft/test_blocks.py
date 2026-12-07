@@ -2,10 +2,10 @@ import pytest
 from docx.oxml import parse_xml
 from docx_samples import NS, omath
 
-from thesis_format.analyze.docx_reader import M, W, para_text
-from thesis_format.build import docx_blocks as blocks
-from thesis_format.build.docx_clean import StyleMap
-from thesis_format.profile import load_profile
+from paiban_gou.analyze.docx_reader import M, W, para_text
+from paiban_gou.build import docx_blocks as blocks
+from paiban_gou.build.docx_clean import StyleMap
+from paiban_gou.profile import load_profile
 
 PROFILE = load_profile("bigc")
 STYLES = StyleMap(final_ids=set())

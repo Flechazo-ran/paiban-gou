@@ -4,10 +4,10 @@ import pytest
 from docx import Document
 from docx_samples import _SDT, append_xml, omath, para, run, tab
 
-from thesis_format.analyze.docx_analyzer import analyze_docx
-from thesis_format.analyze.docx_preflight import RevisionError, UnsupportedDocxError
-from thesis_format.errors import BuildError
-from thesis_format.structure import load_structure, sha256_of
+from paiban_gou.analyze.docx_analyzer import analyze_docx
+from paiban_gou.analyze.docx_preflight import RevisionError, UnsupportedDocxError
+from paiban_gou.errors import BuildError
+from paiban_gou.structure import load_structure, sha256_of
 
 
 def roles_of(structure):
@@ -211,7 +211,7 @@ def test_a_paragraph_that_only_holds_an_anchor_is_not_thrown_away(tmp_path):
 
 
 def test_a_heading_without_its_parent_is_noticed():
-    from thesis_format.analyze.docx_analyzer import headings_without_parent
+    from paiban_gou.analyze.docx_analyzer import headings_without_parent
 
     roles = [(1, "heading_1"), (2, "heading_3"), (3, "heading_2"), (4, "heading_3"), (5, "conclusion"), (6, "heading_3")]
     assert headings_without_parent(roles) == [2, 6]

@@ -3,10 +3,10 @@ import os
 
 import pytest
 
-from thesis_format.analyze.markdown_analyzer import analyze_markdown
-from thesis_format.build.from_markdown import build_from_markdown
-from thesis_format.errors import BuildError
-from thesis_format.profile import load_profile
+from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+from paiban_gou.build.from_markdown import build_from_markdown
+from paiban_gou.errors import BuildError
+from paiban_gou.profile import load_profile
 
 
 def test_analyze_refuses_to_overwrite_the_markdown_source(md_file):

@@ -4,7 +4,7 @@ import zipfile
 from docx import Document
 from docx_samples import edit_part
 
-from thesis_format.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
+from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 
 
 def without(src, dst, name):

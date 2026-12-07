@@ -4,6 +4,8 @@ status: 已完成
 files: examples/bigc-sample/out/thesis.docx、examples/bigc-sample/out/long-toc.docx
 ---
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 # P2 人工核对清单（WPS）
 
 ## 核对结果（2026-12-06）

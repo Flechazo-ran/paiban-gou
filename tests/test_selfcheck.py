@@ -2,7 +2,7 @@ import dataclasses
 import re
 import zipfile
 
-from thesis_format.build.selfcheck import selfcheck
+from paiban_gou.build.selfcheck import selfcheck
 
 
 def test_selfcheck_passes_on_the_sample(built_sample):

@@ -1,6 +1,6 @@
 import pytest
 
-from thesis_format.layout.citations import split_citations
+from paiban_gou.layout.citations import split_citations
 
 
 @pytest.mark.parametrize(

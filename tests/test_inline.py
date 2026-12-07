@@ -3,11 +3,11 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from markdown_it.token import Token
 
-from thesis_format.layout.xmlutil import text_of
-from thesis_format.analyze.markdown_analyzer import make_parser
-from thesis_format.build.inline import InlineContext, render_inline
-from thesis_format.errors import MarkdownError
-from thesis_format.layout.footnotes import FootnoteCollector
+from paiban_gou.layout.xmlutil import text_of
+from paiban_gou.analyze.markdown_analyzer import make_parser
+from paiban_gou.build.inline import InlineContext, render_inline
+from paiban_gou.errors import MarkdownError
+from paiban_gou.layout.footnotes import FootnoteCollector
 
 
 def _text_token(text):
@@ -80,7 +80,7 @@ def test_inline_math_becomes_omml():
 
 
 def test_inline_math_is_converted_in_inline_style(monkeypatch):
-    from thesis_format.layout import equations
+    from paiban_gou.layout import equations
 
     seen = []
     real = equations.latex_to_omml
@@ -118,7 +118,7 @@ def test_soft_break_adds_a_space_only_between_latin_words():
 
 
 def test_footnotes_keep_bold_italic_and_inline_formulas():
-    from thesis_format.analyze.markdown_analyzer import make_parser
+    from paiban_gou.analyze.markdown_analyzer import make_parser
 
     inlines = [t for t in make_parser().parse("见[^1]\n\n[^1]: **粗**和*斜*以及 $x^2$ 公式。") if t.type == "inline"]
     ctx = make_ctx(footnote_tokens={"1": inlines[1].children})
@@ -137,7 +137,7 @@ def test_citations_are_superscript_after_wenxian_and_across_runs():
 
 
 def test_footnotes_follow_the_same_citation_rule():
-    from thesis_format.analyze.markdown_analyzer import make_parser
+    from paiban_gou.analyze.markdown_analyzer import make_parser
 
     inlines = [t for t in make_parser().parse("见[^1]\n\n[^1]: 参考文献[7]指出，另见[8]。") if t.type == "inline"]
     ctx = make_ctx(footnote_tokens={"1": inlines[1].children})
@@ -148,7 +148,7 @@ def test_footnotes_follow_the_same_citation_rule():
 
 
 def test_text_run_font_fills_all_four_font_slots():
-    from thesis_format.layout.xmlutil import text_run
+    from paiban_gou.layout.xmlutil import text_run
 
     fonts = text_run("x", font="Courier New").find(qn("w:rPr")).find(qn("w:rFonts"))
     for slot in ("ascii", "hAnsi", "eastAsia", "cs"):

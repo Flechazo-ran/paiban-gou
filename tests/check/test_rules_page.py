@@ -3,8 +3,8 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Mm
 
-from thesis_format.check.report import MANUAL
-from thesis_format.check.rules_page import check_page
+from paiban_gou.check.report import MANUAL
+from paiban_gou.check.rules_page import check_page
 
 
 def test_the_built_sample_has_correct_pages(docx_path, apply_rule):

@@ -3,10 +3,10 @@ import json
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 
-from thesis_format.analyze.docx_analyzer import analyze_docx
-from thesis_format.analyze.docx_reader import body_blocks
-from thesis_format.check.context import build_context
-from thesis_format.check.report import WARNING, Report
+from paiban_gou.analyze.docx_analyzer import analyze_docx
+from paiban_gou.analyze.docx_reader import body_blocks
+from paiban_gou.check.context import build_context
+from paiban_gou.check.report import WARNING, Report
 
 
 def context(path, profile, structure=None):

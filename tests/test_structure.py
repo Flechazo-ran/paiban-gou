@@ -1,6 +1,6 @@
 import pytest
 
-from thesis_format.structure import (
+from paiban_gou.structure import (
     Block,
     Structure,
     StructureError,

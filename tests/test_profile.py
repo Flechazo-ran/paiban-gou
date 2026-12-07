@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from thesis_format.profile import (
+from paiban_gou.profile import (
     FONT_SIZE_PT,
     Length,
     ProfileError,
@@ -145,7 +145,7 @@ def test_declaration_toc_entry_property():
 def test_unknown_school_error_names_the_school_and_lists_the_available_ones():
     import pytest
 
-    from thesis_format.profile import ProfileError, load_profile
+    from paiban_gou.profile import ProfileError, load_profile
 
     with pytest.raises(ProfileError) as exc:
         load_profile("bgic")

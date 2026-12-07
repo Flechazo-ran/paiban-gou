@@ -2,7 +2,7 @@ import importlib.util
 
 from docx import Document
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def load(root):

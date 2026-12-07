@@ -17,8 +17,8 @@ from docx.oxml.ns import qn as wqn
 from docx.shared import Mm, Pt, RGBColor
 from lxml import etree
 
-from thesis_format.math.latex_to_omml import UnsupportedMath, latex_to_omml
-from thesis_format.math.omml import NSMAP, qn
+from paiban_gou.math.latex_to_omml import UnsupportedMath, latex_to_omml
+from paiban_gou.math.omml import NSMAP, qn
 
 CASES_FILE = Path(__file__).resolve().parents[1] / "tests" / "math" / "cases.yaml"
 RED = RGBColor(0xC0, 0x00, 0x00)

@@ -4,6 +4,8 @@ plan: docs/plans/2026-12-06-p3-word-draft.md
 status: 已完成
 ---
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 # P3 人工验收记录：Word 初稿输入
 
 ## 试用的初稿

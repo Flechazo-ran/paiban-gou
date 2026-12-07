@@ -1,9 +1,9 @@
 import pytest
 
-from thesis_format.analyze.markdown_analyzer import MdBlock
-from thesis_format.build.numbering import number_blocks, split_appendix
-from thesis_format.errors import MarkdownError
-from thesis_format.profile import load_profile
+from paiban_gou.analyze.markdown_analyzer import MdBlock
+from paiban_gou.build.numbering import number_blocks, split_appendix
+from paiban_gou.errors import MarkdownError
+from paiban_gou.profile import load_profile
 
 
 def blk(index, role, text="", **kw):

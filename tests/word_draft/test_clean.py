@@ -2,12 +2,12 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx_samples import NS, _fresh_document
 
-from thesis_format.analyze.docx_reader import W
-from thesis_format.build.docx_clean import (
+from paiban_gou.analyze.docx_reader import W
+from paiban_gou.build.docx_clean import (
     StyleMap, clean_note_part, clean_paragraph, clean_run, fix_numbering, italic_all_through, replace_styles,
 )
-from thesis_format.layout.styles import STYLE_IDS
-from thesis_format.profile import load_profile
+from paiban_gou.layout.styles import STYLE_IDS
+from paiban_gou.profile import load_profile
 
 
 def el(xml: str):

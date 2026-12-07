@@ -5,7 +5,7 @@ import pytest
 from docx import Document
 from docx_samples import _small_table, append_xml, para, run
 
-from thesis_format.analyze.docx_reader import W, para_text
+from paiban_gou.analyze.docx_reader import W, para_text
 
 H1 = para("第1章 绪论", style="Heading1", messy=False)
 
@@ -101,7 +101,7 @@ def test_hand_typed_numbers_are_removed_from_a_heading_that_has_a_soft_line_brea
 
 
 def test_the_number_patterns_see_across_a_soft_line_break():
-    from thesis_format.analyze import docx_patterns as pat
+    from paiban_gou.analyze import docx_patterns as pat
 
     assert pat.strip_heading_number("1.1 研究\n背景", 2) == ("1.1", "研究\n背景")
     assert pat.strip_heading_number("1.1.1 研究\n背景", 3) == ("1.1.1", "研究\n背景")
@@ -120,7 +120,7 @@ def test_a_heading_whose_number_cannot_be_removed_is_reported(run_source, tmp_pa
 
 from docx_samples import _small_table  # noqa: E402
 
-from thesis_format.analyze.docx_analyzer import analyze_docx  # noqa: E402
+from paiban_gou.analyze.docx_analyzer import analyze_docx  # noqa: E402
 
 TABLE = _small_table(["类别", "数量"], ["划痕", "3"])
 FIELD_NOTE = "更新域后 Word 会按 SEQ 重新算编号，自动改的文字会被覆盖"
@@ -230,8 +230,8 @@ def test_a_landscape_last_section_is_reported(run_source, tmp_path):
 
 from docx_samples import edit_part  # noqa: E402
 
-from thesis_format.build.docx_audit import audit  # noqa: E402
-from thesis_format.profile import load_profile  # noqa: E402
+from paiban_gou.build.docx_audit import audit  # noqa: E402
+from paiban_gou.profile import load_profile  # noqa: E402
 
 PROFILE = load_profile("bigc")
 
@@ -314,7 +314,7 @@ def test_a_bold_off_run_is_not_bold_for_the_font_hint(tmp_path):
 def test_on_off_values_follow_ooxml():
     from lxml import etree
 
-    from thesis_format.analyze.docx_reader import is_on
+    from paiban_gou.analyze.docx_reader import is_on
 
     def node(val):
         attr = "" if val is None else f' w:val="{val}"'
@@ -396,7 +396,7 @@ def test_a_note_under_the_references_can_be_discarded_and_the_build_goes_on(run_
 
 
 def test_a_body_block_under_the_references_is_refused_and_the_message_names_the_roles_to_choose_from(run_source, tmp_path):
-    from thesis_format.errors import BuildError
+    from paiban_gou.errors import BuildError
 
     with pytest.raises(BuildError) as error:
         build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "body"})
@@ -407,7 +407,7 @@ def test_a_body_block_under_the_references_is_refused_and_the_message_names_the_
 # ----- minor ------------------------------------------------------------------------------------------------------
 
 def test_the_audit_says_in_chinese_that_a_file_is_missing_and_does_not_print_a_traceback(built_draft, tmp_path, capsys):
-    from thesis_format.build.docx_audit import main
+    from paiban_gou.build.docx_audit import main
 
     assert main([str(tmp_path / "none.json"), str(built_draft.output)]) == 2
     assert main([str(built_draft.structure), str(tmp_path / "none.docx")]) == 2
@@ -416,7 +416,7 @@ def test_the_audit_says_in_chinese_that_a_file_is_missing_and_does_not_print_a_t
 
 
 def test_opening_a_missing_encrypted_or_broken_file_gives_three_different_chinese_errors(tmp_path):
-    from thesis_format.analyze.docx_preflight import InvalidDocxError, open_docx
+    from paiban_gou.analyze.docx_preflight import InvalidDocxError, open_docx
 
     with pytest.raises(InvalidDocxError, match="文件不存在"):
         open_docx(str(tmp_path / "none.docx"))
@@ -433,7 +433,7 @@ def test_opening_a_missing_encrypted_or_broken_file_gives_three_different_chines
 
 
 def test_a_draft_without_any_content_is_refused_with_partial_too(run_source, tmp_path):
-    from thesis_format.errors import BuildError
+    from paiban_gou.errors import BuildError
 
     path = tmp_path / "empty.docx"
     Document().save(str(path))
@@ -448,7 +448,7 @@ def test_a_heading_that_is_only_a_number_is_reported(run_source, tmp_path):
 
 
 def test_a_second_level_heading_with_a_chinese_numeral_and_a_pause_mark_loses_that_number(run_source, tmp_path):
-    from thesis_format.analyze import docx_patterns as pat
+    from paiban_gou.analyze import docx_patterns as pat
 
     assert pat.strip_heading_number("一、绪论小标题", 2) == ("一、", "绪论小标题")
     assert pat.strip_heading_number("（一）绪论", 2) == ("（一）", "绪论")
@@ -471,7 +471,7 @@ def test_references_numbered_by_word_get_one_hint_that_names_them(run_source, tm
 
 
 def test_the_dead_helpers_are_gone():
-    from thesis_format.build import docx_package, from_docx
+    from paiban_gou.build import docx_package, from_docx
 
     assert not hasattr(docx_package, "_owner_of") and not hasattr(from_docx, "_FRONT_ROLES")
 
@@ -505,8 +505,8 @@ def _grouped_table() -> str:
 
 
 def test_a_grouped_table_is_merged_with_a_warning_and_the_audit_agrees(run_source, tmp_path):
-    from thesis_format.build.docx_audit import audit
-    from thesis_format.profile import load_profile
+    from paiban_gou.build.docx_audit import audit
+    from paiban_gou.profile import load_profile
 
     caption = para([rpr_run("", "表1 示例表")], messy=False)
     result = build_tiny(run_source, tmp_path, H1, plain("正文"), caption, _grouped_table(), edits={})

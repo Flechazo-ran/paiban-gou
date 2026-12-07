@@ -1,5 +1,7 @@
 # thesis-format P3：Word 初稿输入 Implementation Plan
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把一份格式混乱的 Word 初稿（.docx）走完 `analyze`、人工确认、`build`，得到按北京印刷学院格式排好的副本：原文件不动，图片、公式（OMML 和 MathType 对象）、超链接、脚注、批注都留在原位置，关系 id 不变；最后由用户拿自己的真实初稿在 WPS 里核对。

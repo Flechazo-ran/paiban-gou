@@ -26,7 +26,7 @@ def copy_school_with_fake_declaration(src: Path, dest: Path) -> Path:
 
 
 def _fake_schools() -> Path:
-    folder = Path(tempfile.mkdtemp(prefix="thesis-format-schools-"))
+    folder = Path(tempfile.mkdtemp(prefix="paiban-gou-schools-"))
     atexit.register(shutil.rmtree, folder, ignore_errors=True)
     for school in sorted((ROOT / "schools").glob("*/profile.yaml")):
         copy_school_with_fake_declaration(school.parent, folder / school.parent.name)
@@ -34,7 +34,7 @@ def _fake_schools() -> Path:
 
 
 # ``load_profile("bigc")`` (also at import time of the test modules) reads this copy, not the shipped folder
-import thesis_format.profile as _profile  # noqa: E402
+import paiban_gou.profile as _profile  # noqa: E402
 
 FAKE_SCHOOLS = _fake_schools()
 _profile.schools_dir = lambda: FAKE_SCHOOLS
@@ -62,7 +62,7 @@ def _load_make_images():
 @pytest.fixture()
 def fake_unsupported_math(monkeypatch):
     """Make ``\\unsupportedcmd`` fail like an unsupported LaTeX command, whatever P1 supports."""
-    from thesis_format.layout import equations
+    from paiban_gou.layout import equations
 
     real = equations.latex_to_omml
 
@@ -103,9 +103,9 @@ def md_file(tmp_path):
 @pytest.fixture()
 def build_md(tmp_path):
     """``build_md(path)`` runs analyze and build; returns ``(docx path, BuildResult)``."""
-    from thesis_format.analyze.markdown_analyzer import analyze_markdown
-    from thesis_format.build.from_markdown import build_from_markdown
-    from thesis_format.profile import load_profile
+    from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+    from paiban_gou.build.from_markdown import build_from_markdown
+    from paiban_gou.profile import load_profile
 
     def run(path: Path):
         analyze_markdown(path, tmp_path / "s.json")
@@ -131,9 +131,9 @@ def built_sample(tmp_path_factory, root):
     """The sample thesis analyzed and built once per test session."""
     import shutil
 
-    from thesis_format.analyze.markdown_analyzer import analyze_markdown
-    from thesis_format.build.from_markdown import build_from_markdown
-    from thesis_format.profile import load_profile
+    from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+    from paiban_gou.build.from_markdown import build_from_markdown
+    from paiban_gou.profile import load_profile
 
     work = tmp_path_factory.mktemp("sample")
     shutil.copy(root / "examples/bigc-sample/thesis.md", work / "thesis.md")
@@ -147,7 +147,7 @@ def built_sample(tmp_path_factory, root):
 @pytest.fixture(autouse=True)
 def no_real_font_probe(monkeypatch):
     """``check`` asks the machine which fonts it has (system_profiler takes seconds); tests never do that."""
-    monkeypatch.setattr("thesis_format.check.runner.installed_fonts", lambda: "SimSun SimHei")
+    monkeypatch.setattr("paiban_gou.check.runner.installed_fonts", lambda: "SimSun SimHei")
 
 
 @pytest.fixture(scope="session")

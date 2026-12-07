@@ -1,7 +1,7 @@
 from docx_samples import edit_part
 
-from thesis_format.build.docx_audit import audit, expected_in_output_order, main
-from thesis_format.profile import load_profile
+from paiban_gou.build.docx_audit import audit, expected_in_output_order, main
+from paiban_gou.profile import load_profile
 
 PROFILE = load_profile("bigc")
 

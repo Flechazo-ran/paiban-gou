@@ -8,7 +8,7 @@ import zipfile
 import pytest
 from lxml import etree
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"

@@ -1,5 +1,7 @@
 # P1：项目骨架与 LaTeX 转 Word 公式可行性验证 Implementation Plan
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 建好 thesis-format 的 Python 项目骨架，写出 `latex_to_omml()`，用 34 个机械、控制类论文常见的公式（原定 30 个，评审后补了 4 个）验证「LaTeX 转 Word 公式」能不能自研，并产出一份验证报告，由它决定要不要启用 `--math-fallback image`。

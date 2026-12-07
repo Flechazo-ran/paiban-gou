@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from thesis_format.analyze import docx_patterns as pat
-from thesis_format.analyze.markdown_analyzer import analyze_markdown
-from thesis_format.build.from_markdown import build_from_markdown
-from thesis_format.check.runner import run_check
-from thesis_format.profile import load_profile
+from paiban_gou.analyze import docx_patterns as pat
+from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+from paiban_gou.build.from_markdown import build_from_markdown
+from paiban_gou.check.runner import run_check
+from paiban_gou.profile import load_profile
 
 SCHOOLS = sorted(p.parent for p in (Path(__file__).resolve().parents[1] / "schools").glob("*/profile.yaml"))
 
@@ -42,7 +42,7 @@ def test_the_profile_has_what_the_sample_and_the_check_depend_on(school):
         assert "{chapter}" in fmt and "{n}" in fmt, f"numbering.{key} = {fmt!r}: the sample numbers per chapter, use {{chapter}} and {{n}}"
     assert "{letter}" in profile.numbering.appendix, "numbering.appendix needs {letter}"
     assert pat.CHAPTER_RE.match(profile.numbering.chapter.format(n=1)), (
-        f"numbering.chapter = {profile.numbering.chapter!r}: check recognizes chapters as 第N章 only (thesis_format/analyze/docx_patterns.py)")
+        f"numbering.chapter = {profile.numbering.chapter!r}: check recognizes chapters as 第N章 only (paiban_gou/analyze/docx_patterns.py)")
     assert {"symbols", "figures", "tables"} <= set(profile.front_order), "front_order has to list symbols, figures and tables"
     assert profile.declaration is not None and profile.declaration.fragments[0].kind == "title", (
         "the declaration has to start with a title")
@@ -54,7 +54,7 @@ def test_there_is_at_least_the_first_school():
 
 def test_the_shipped_declaration_has_placeholders_instead_of_the_school_text(tmp_path, root, make_figures):
     """Without the user's own declaration file: build writes the red placeholders and warns, check reports them as errors."""
-    from thesis_format.check.report import ERROR
+    from paiban_gou.check.report import ERROR
 
     shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
     make_figures(tmp_path / "figures")

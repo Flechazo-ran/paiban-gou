@@ -4,10 +4,10 @@ import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
-from thesis_format.build.docx_package import verify_package
-from thesis_format.cli import main
-from thesis_format.errors import BuildError
-from thesis_format.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
+from paiban_gou.build.docx_package import verify_package
+from paiban_gou.cli import main
+from paiban_gou.errors import BuildError
+from paiban_gou.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
 
 FULL_FRONT = """---
 abstract: 摘要内容。

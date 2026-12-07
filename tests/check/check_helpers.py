@@ -2,7 +2,7 @@
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from thesis_format.analyze.docx_reader import W, body_blocks
+from paiban_gou.analyze.docx_reader import W, body_blocks
 
 
 def block(doc, index: int):

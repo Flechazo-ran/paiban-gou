@@ -4,6 +4,8 @@ updated: 2026-12-06（按 gemini-4-neon、gpt-6.2-astra 的审核意见修订）
 status: 设计已确认，待用户审阅文档
 ---
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 # thesis-format：学位论文 Word 排版工具设计
 
 ## 1. 背景和目标

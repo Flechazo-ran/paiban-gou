@@ -1,5 +1,7 @@
 # thesis-format P2：核心排版层与 Markdown 输入 Implementation Plan
 
+> 项目已更名为排版狗（paiban-gou），本文写于更名前，文中的 thesis-format 指的就是它。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 用一份 Markdown 示例论文生成符合北京印刷学院硕士学位论文（专业学位）格式要求的 docx，生成的文件能被 python-docx 重新打开并通过最小自检，最后由用户在 WPS 里打开、更新域、逐项核对。

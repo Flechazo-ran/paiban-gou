@@ -43,9 +43,9 @@ def confirm(structure_path: Path, edits: dict[str, str]) -> None:
 
 
 def analyze_confirm_build(source: Path, work: Path, lists=None, partial: bool = False, edits=None) -> Run:
-    from thesis_format.analyze.docx_analyzer import analyze_docx
-    from thesis_format.build.from_docx import build_from_docx
-    from thesis_format.profile import load_profile
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.build.from_docx import build_from_docx
+    from paiban_gou.profile import load_profile
 
     structure = work / "structure.json"
     analysis = analyze_docx(source, structure)
@@ -96,7 +96,7 @@ def run_draft(make_draft, run_source):
 @pytest.fixture(scope="session")
 def analyzed_draft(tmp_path_factory, png) -> Analyzed:
     """The compliant draft analyzed once per test session (nothing confirmed, nothing built)."""
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     work = tmp_path_factory.mktemp("analyzed")
     source = make_compliant_draft(work / "draft.docx", png)

@@ -1,4 +1,4 @@
-from thesis_format.check.report import ERROR, MANUAL, MAX_PLACES, WARNING, Report
+from paiban_gou.check.report import ERROR, MANUAL, MAX_PLACES, WARNING, Report
 
 
 def make() -> Report:

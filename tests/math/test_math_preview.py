@@ -10,7 +10,7 @@ import yaml
 from docx import Document
 from lxml import etree
 
-from thesis_format.math.omml import M_NS, W_NS
+from paiban_gou.math.omml import M_NS, W_NS
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "math_preview.py"

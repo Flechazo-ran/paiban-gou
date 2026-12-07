@@ -3,8 +3,8 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx_samples import NS, _TEXTBOX, append_xml
 
-from thesis_format.analyze import docx_patterns as pat
-from thesis_format.analyze.docx_reader import (
+from paiban_gou.analyze import docx_patterns as pat
+from paiban_gou.analyze.docx_reader import (
     StyleIndex, body_blocks, formula_children, has_visible_content, heading_level, norm, para_text, text_items,
 )
 
@@ -115,7 +115,7 @@ def test_equation_number_pattern_accepts_both_bracket_widths():
 
 
 def test_a_picture_inside_a_text_box_does_not_make_the_paragraph_visible_but_the_box_does():
-    from thesis_format.analyze.docx_reader import has_anchor
+    from paiban_gou.analyze.docx_reader import has_anchor
 
     inside_only = paragraph("<w:p><w:txbxContent><w:p><w:r><w:drawing/></w:r></w:p></w:txbxContent></w:p>")
     assert not has_visible_content(inside_only)

@@ -1,6 +1,6 @@
 import json
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def test_format_stops_for_the_low_confidence_blocks_and_goes_on_after_they_are_confirmed(clean, tmp_path, capsys):

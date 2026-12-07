@@ -1,5 +1,5 @@
-from thesis_format.check.runner import run_check
-from thesis_format.profile import load_profile
+from paiban_gou.check.runner import run_check
+from paiban_gou.profile import load_profile
 
 PROFILE = load_profile("bigc")
 

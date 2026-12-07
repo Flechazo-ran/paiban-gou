@@ -6,7 +6,7 @@ from docx import Document
 from docx_samples import para, run
 from lxml import etree
 
-from thesis_format.analyze.docx_reader import W, para_text
+from paiban_gou.analyze.docx_reader import W, para_text
 
 NUMBERED = re.compile(r"^(第\d+章|\d+\.\d+(\.\d+)?|附录[A-Z])")
 STYLES = ("Heading1", "Heading2", "Heading3")

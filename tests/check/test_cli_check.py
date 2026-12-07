@@ -1,7 +1,7 @@
 import pytest
 
 from check_helpers import set_rpr
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def test_check_writes_a_report_and_exits_with_the_error_state(edited, tmp_path, capsys):

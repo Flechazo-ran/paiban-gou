@@ -1,6 +1,6 @@
 import shutil
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def test_format_runs_analyze_build_and_check_on_markdown(tmp_path, root, make_figures, capsys):

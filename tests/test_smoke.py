@@ -1,11 +1,11 @@
 import pytest
 
-import thesis_format
-from thesis_format.cli import main
+import paiban_gou
+from paiban_gou.cli import main
 
 
 def test_version_string():
-    assert thesis_format.__version__ == "0.1.0"
+    assert paiban_gou.__version__ == "0.1.0"
 
 
 def test_cli_version_flag(capsys):

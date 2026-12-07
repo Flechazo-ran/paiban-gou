@@ -2,9 +2,9 @@ import pytest
 from docx.oxml import parse_xml
 from docx_samples import NS
 
-from thesis_format.analyze.docx_reader import W, para_text
-from thesis_format.build.docx_citations import has_citation, superscript_citations
-from thesis_format.build.docx_text import (
+from paiban_gou.analyze.docx_reader import W, para_text
+from paiban_gou.build.docx_citations import has_citation, superscript_citations
+from paiban_gou.build.docx_text import (
     delete_range, insert_text_at_start, replace_text, segment_text, segments, set_bold, style_range,
 )
 

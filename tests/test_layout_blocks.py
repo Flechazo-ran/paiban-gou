@@ -3,15 +3,15 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from thesis_format.layout.declaration import add_declaration
-from thesis_format.layout.figures import add_caption, add_figure
-from thesis_format.layout.footnotes import FootnoteCollector, attach_footnotes
-from thesis_format.layout.package import new_document, save_document
-from thesis_format.layout.references import add_reference
-from thesis_format.layout.settings import apply_settings
-from thesis_format.layout.styles import build_styles
-from thesis_format.layout.xmlutil import text_of, text_run
-from thesis_format.profile import load_profile
+from paiban_gou.layout.declaration import add_declaration
+from paiban_gou.layout.figures import add_caption, add_figure
+from paiban_gou.layout.footnotes import FootnoteCollector, attach_footnotes
+from paiban_gou.layout.package import new_document, save_document
+from paiban_gou.layout.references import add_reference
+from paiban_gou.layout.settings import apply_settings
+from paiban_gou.layout.styles import build_styles
+from paiban_gou.layout.xmlutil import text_of, text_run
+from paiban_gou.profile import load_profile
 
 
 @pytest.fixture(scope="module")
@@ -126,8 +126,8 @@ def test_no_footnotes_means_no_part(doc, tmp_path):
 
 
 def test_declaration_fallback_makes_the_first_title_a_heading(doc, profile):
-    from thesis_format.layout.toc import main_toc_instruction
-    from thesis_format.profile import Declaration, DeclTitle
+    from paiban_gou.layout.toc import main_toc_instruction
+    from paiban_gou.profile import Declaration, DeclTitle
 
     fallback = profile.model_copy(deep=True)
     fragments = list(fallback.declaration.fragments)
@@ -143,7 +143,7 @@ def test_declaration_fallback_makes_the_first_title_a_heading(doc, profile):
 
 
 def test_tall_pictures_are_limited_in_height_too(doc, profile, tmp_path, write_png):
-    from thesis_format.layout.figures import max_figure_size_mm
+    from paiban_gou.layout.figures import max_figure_size_mm
 
     max_w, max_h = max_figure_size_mm(profile)
     assert max_w == pytest.approx(150)

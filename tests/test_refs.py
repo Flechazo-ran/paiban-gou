@@ -1,7 +1,7 @@
 """The shared rule for what is a reference to a figure, table or formula (build and check use it)."""
 import pytest
 
-from thesis_format.refs import REF_RE, mask_placeholders, placeholders, ref_parts
+from paiban_gou.refs import REF_RE, mask_placeholders, placeholders, ref_parts
 
 
 def found(text: str) -> list[str]:

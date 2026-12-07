@@ -3,10 +3,10 @@ import math
 import pytest
 from docx.oxml.ns import qn
 
-from thesis_format.layout.xmlutil import text_of
-from thesis_format.layout.equations import add_equation, estimate_width_mm, is_wide, number_width_mm, units
-from thesis_format.layout.package import new_document
-from thesis_format.profile import load_profile
+from paiban_gou.layout.xmlutil import text_of
+from paiban_gou.layout.equations import add_equation, estimate_width_mm, is_wide, number_width_mm, units
+from paiban_gou.layout.package import new_document
+from paiban_gou.profile import load_profile
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +45,7 @@ def test_normal_layout_uses_center_and_right_tabs(profile):
 
 
 def test_display_formulas_are_converted_in_display_style(profile, monkeypatch):
-    from thesis_format.layout import equations
+    from paiban_gou.layout import equations
 
     seen = []
     real = equations.latex_to_omml

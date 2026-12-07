@@ -1,11 +1,11 @@
 ---
-name: thesis-format
+name: paiban-gou
 description: 把学位论文（Markdown 或 Word 初稿 .docx）排成学校要求的 Word 格式，并检查格式、引用编号、图表编号。用户要求论文排版、套学校论文模板、检查论文格式或参考文献引用顺序、整理毕业论文 docx 时使用。目前支持北京印刷学院（bigc）硕士学位论文（专业学位）。不用于改写论文内容，不用于普通文档排版。
 ---
 
 # 学位论文排版
 
-用命令行工具 `thesis-format` 把论文排成学校格式。程序是确定的：同一份输入，每次输出一样，和你是哪个模型无关。你只负责识别结构、跟用户确认、转述报告。**所有格式参数都在学校配置里，这份文档不写，也不要凭记忆写。**
+用命令行工具 `paiban-gou` 把论文排成学校格式。程序是确定的：同一份输入，每次输出一样，和你是哪个模型无关。你只负责识别结构、跟用户确认、转述报告。**所有格式参数都在学校配置里，这份文档不写，也不要凭记忆写。**
 
 ## 硬性约束
 
@@ -18,10 +18,10 @@ description: 把学位论文（Markdown 或 Word 初稿 .docx）排成学校要�
 ## 先确认安装
 
 ```bash
-thesis-format --version
+paiban-gou --version
 ```
 
-没有这个命令时安装（需要 Python 3.10 以上）：`uv tool install thesis-format`，或 `pipx install thesis-format`。发布到 PyPI 之前，从仓库安装：`uv tool install git+https://github.com/Flechazo-ran/thesis-format`。装不上就停下来告诉用户，不要换别的办法排版。
+没有这个命令时安装（需要 Python 3.10 以上）：`uv tool install paiban-gou`，或 `pipx install paiban-gou`。发布到 PyPI 之前，从仓库安装：`uv tool install git+https://github.com/Flechazo-ran/paiban-gou`。装不上就停下来告诉用户，不要换别的办法排版。
 
 ## 流程
 
@@ -33,7 +33,7 @@ thesis-format --version
 3. **analyze。**
 
    ```bash
-   thesis-format analyze 论文.docx -o structure.json
+   paiban-gou analyze 论文.docx -o structure.json
    ```
 
    读它打印的提示（没识别到摘要、结论、参考文献，文本框，三级标题没有父级标题，标题里有引用等）。`structure.json` 只记「每一块是什么角色」，不记正文。
@@ -41,7 +41,7 @@ thesis-format --version
 5. **build。** 原文件不动，输出到新文件。
 
    ```bash
-   thesis-format build structure.json --school bigc -o 论文_排版.docx
+   paiban-gou build structure.json --school bigc -o 论文_排版.docx
    ```
 
    - 整篇论文用完整模式：初稿缺的摘要、关键词、结论、参考文献、致谢，会补上标题和红字占位，并给警告。
@@ -57,7 +57,7 @@ thesis-format --version
 6. **check。**
 
    ```bash
-   thesis-format check 论文_排版.docx --school bigc -o 报告.md
+   paiban-gou check 论文_排版.docx --school bigc -o 报告.md
    ```
 
    `check` 命令有错误时退出码 1。报告分「错误」「警告」「需人工核对」三级。
@@ -75,7 +75,7 @@ thesis-format --version
 没有低置信度块时可以一步走完 analyze、build、check：
 
 ```bash
-thesis-format format 论文.docx --school bigc
+paiban-gou format 论文.docx --school bigc
 ```
 
 输出 `论文_排版.docx`、`论文_排版.structure.json` 和 `论文_排版.check.md`，都在原稿旁边。还有没确认的块时它停在 analyze 之后，退出码 3，按第 4 步处理，再运行同一条命令（会沿用确认过的 `structure.json`）。
@@ -97,12 +97,12 @@ thesis-format format 论文.docx --school bigc
 `check` 不限于本工具生成的文件。给它用户自己排好的 docx，它会逐段对比学校配置。给了这个文件自己的、确认过的 `structure.json`（`--structure`）就用它里面的角色，否则自动识别；角色没把握的块上的格式问题只给警告。
 
 ```bash
-thesis-format check 某篇论文.docx --school bigc --structure structure.json
+paiban-gou check 某篇论文.docx --school bigc --structure structure.json
 ```
 
 ## 把这份 skill 装给 agent
 
-在仓库根目录运行，目录名必须叫 `thesis-format`：
+在仓库根目录运行，目录名必须叫 `paiban-gou`：
 
-- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/thesis-format`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。
+- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/paiban-gou`
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/paiban-gou`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。

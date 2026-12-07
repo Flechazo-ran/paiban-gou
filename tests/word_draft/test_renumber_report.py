@@ -2,7 +2,7 @@
 from docx_samples import edit_part
 from test_renumber import PROFILE, TABLE, build, draft  # noqa: F401
 
-from thesis_format.build.docx_audit import audit
+from paiban_gou.build.docx_audit import audit
 
 
 # ----- the audit -----------------------------------------------------------------------------------
@@ -35,7 +35,7 @@ def test_the_report_lists_every_change_with_its_block_and_old_and_new_label(run_
 
 
 def test_the_command_prints_the_summary_and_writes_the_list_next_to_the_output(run_source, tmp_path, png, capsys):
-    from thesis_format.cli import main
+    from paiban_gou.cli import main
 
     result = build(run_source, tmp_path, draft(png, "由表1可知。"))
     out = tmp_path / "cli_out.docx"

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from thesis_format.cli import build_parser
+from paiban_gou.cli import build_parser
 
 SKILL = Path(__file__).resolve().parents[1] / "skill"
 ROOT = SKILL.parent
@@ -19,7 +19,7 @@ def test_frontmatter_is_valid_for_claude_code_and_codex():
     meta, _ = read_skill()
     assert set(meta) == {"name", "description"}
     assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", meta["name"]) and len(meta["name"]) <= 64
-    assert meta["name"] == "thesis-format"
+    assert meta["name"] == "paiban-gou"
     assert 0 < len(meta["description"]) <= 1024
     for trigger in ("论文", "docx", "排版", "检查", "北京印刷学院"):
         assert trigger in meta["description"], trigger
@@ -40,7 +40,7 @@ def test_the_hard_constraints_are_written_down():
 
 def test_every_command_the_skill_runs_exists():
     _, body = read_skill()
-    commands = set(re.findall(r"thesis-format ([a-z]+)", body))
+    commands = set(re.findall(r"paiban-gou ([a-z]+)", body))
     available = set(build_parser()._subparsers._group_actions[0].choices)
     assert {"analyze", "build", "check", "format"} <= commands
     assert commands <= available, commands - available
@@ -51,7 +51,7 @@ def test_every_command_the_skill_runs_exists():
 def test_the_workflow_steps_and_where_to_install_are_there():
     _, body = read_skill()
     for needle in ("修订", "批注", "低置信度", "--partial", "更新域", "续表", "红字", "需人工核对",
-                   "~/.claude/skills/thesis-format", "~/.agents/skills", "AGENTS.md", "未实测"):
+                   "~/.claude/skills/paiban-gou", "~/.agents/skills", "AGENTS.md", "未实测"):
         assert needle in body, needle
 
 

@@ -120,7 +120,7 @@ def formula_column_edges(docx_path, profile) -> dict[str, float]:
     """Number -> right edge (mm from the page's left edge) of the formula column, for each formula set in a table."""
     from docx import Document
     from docx.oxml.ns import qn
-    from thesis_format.layout.xmlutil import text_of
+    from paiban_gou.layout.xmlutil import text_of
 
     left = profile.page.margin_left.mm() + profile.page.gutter.mm()
     edges = {}
@@ -134,7 +134,7 @@ def formula_column_edges(docx_path, profile) -> dict[str, float]:
 
 
 def test_markdown_formulas_are_not_cut_off(markdown_pdf, markdown_docx):
-    from thesis_format.profile import load_profile
+    from paiban_gou.profile import load_profile
 
     edges = formula_column_edges(markdown_docx, load_profile("bigc"))
     assert list(edges) == ["（2-2）"], edges  # the sample's wide formula is the one set in a table

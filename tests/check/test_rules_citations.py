@@ -3,10 +3,10 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from lxml import etree
 
-from thesis_format.analyze.docx_reader import W
-from thesis_format.check.report import ERROR
-from thesis_format.check.rules_citations import check_citations
-from thesis_format.layout.citations import CITATION_RE, citation_numbers, is_reversed_range
+from paiban_gou.analyze.docx_reader import W
+from paiban_gou.check.report import ERROR
+from paiban_gou.check.rules_citations import check_citations
+from paiban_gou.layout.citations import CITATION_RE, citation_numbers, is_reversed_range
 
 
 def test_citation_numbers():
@@ -90,8 +90,8 @@ def test_a_jump_after_some_citations_says_the_biggest_number_so_far(edited, appl
 
 
 def test_late_numbers_are_grouped_into_ranges():
-    from thesis_format.check.report import Report
-    from thesis_format.check.rules_citations import _Order
+    from paiban_gou.check.report import Report
+    from paiban_gou.check.rules_citations import _Order
 
     report = Report(source="x.docx", school="bigc")
     order = _Order()

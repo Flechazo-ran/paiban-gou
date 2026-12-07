@@ -1,6 +1,6 @@
 import json
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def test_analyze_a_draft_prints_notices_and_the_blocks_that_need_review(make_draft, tmp_path, capsys):
@@ -98,7 +98,7 @@ def test_a_broken_package_is_a_chinese_error_with_exit_code_one_and_no_output(tm
 
 
 def test_a_failed_check_prints_the_problems_and_says_nothing_was_written(make_draft, tmp_path, capsys, monkeypatch):
-    from thesis_format.build import from_docx
+    from paiban_gou.build import from_docx
 
     draft = make_draft()
     main(["analyze", str(draft), "-o", str(tmp_path / "s.json")])

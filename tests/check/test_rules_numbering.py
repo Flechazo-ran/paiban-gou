@@ -1,6 +1,6 @@
 from check_helpers import replace_text
-from thesis_format.check.report import ERROR, WARNING
-from thesis_format.check.rules_numbering import check_numbering, label_regex
+from paiban_gou.check.report import ERROR, WARNING
+from paiban_gou.check.rules_numbering import check_numbering, label_regex
 
 
 def test_label_regex_follows_the_profile_format():

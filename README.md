@@ -1,4 +1,4 @@
-# thesis-format
+# paiban-gou
 
 把学位论文排成学校要求的 Word 格式，再检查一遍。输入可以是 Markdown，也可以是一份格式很乱的 Word 初稿；输出是一份新的 `.docx`，原文件不会被改。程序是确定的：同一份输入，每次输出一样，不受用的是哪个 AI 模型影响。AI agent 只负责识别结构、跟你确认（见 [skill/SKILL.md](skill/SKILL.md)）。
 
@@ -16,8 +16,8 @@
 需要 Python 3.10 以上。还没有发布到 PyPI，先从仓库安装：
 
 ```bash
-uv tool install git+https://github.com/Flechazo-ran/thesis-format
-thesis-format --version
+uv tool install git+https://github.com/Flechazo-ran/paiban-gou
+paiban-gou --version
 ```
 
 ## 声明页原文：要自己从学校模板复制
@@ -38,7 +38,7 @@ thesis-format --version
 ### 路径一：Markdown
 
 ```bash
-thesis-format format 论文.md --school bigc
+paiban-gou format 论文.md --school bigc
 ```
 
 输出 `论文_排版.docx`、`论文_排版.structure.json` 和报告 `论文_排版.check.md`，都在原文件旁边。Markdown 的写法见 [examples/bigc-sample/thesis.md](examples/bigc-sample/thesis.md)：文件开头写摘要和关键词，`#`、`##`、`###` 是一到三级标题（不用手写编号），图用 `![图题](路径){#fig:id}`，正文里用 `[@fig:id]` 引用。
@@ -46,13 +46,13 @@ thesis-format format 论文.md --school bigc
 ### 路径二：Word 初稿
 
 ```bash
-thesis-format analyze 初稿.docx -o structure.json   # 识别每一块是什么
+paiban-gou analyze 初稿.docx -o structure.json   # 识别每一块是什么
 # 程序列出「没把握」的块；你来决定它们的角色，改 structure.json 里的 role，并把 confirmed 设为 true
-thesis-format build structure.json --school bigc -o 初稿_排版.docx
-thesis-format check 初稿_排版.docx --school bigc -o 报告.md
+paiban-gou build structure.json --school bigc -o 初稿_排版.docx
+paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 ```
 
-没有「没把握」的块时，`thesis-format format 初稿.docx --school bigc` 一步走完；有的话它停在 analyze 之后（退出码 3），确认后再运行同一条命令。只排部分章节时用 `build --partial`：缺的摘要、参考文献等只给警告，不补红字占位。
+没有「没把握」的块时，`paiban-gou format 初稿.docx --school bigc` 一步走完；有的话它停在 analyze 之后（退出码 3），确认后再运行同一条命令。只排部分章节时用 `build --partial`：缺的摘要、参考文献等只给警告，不补红字占位。
 
 ### 排完之后你要做的事
 
@@ -65,10 +65,10 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 
 | 命令 | 作用 |
 |---|---|
-| `thesis-format analyze <输入> -o structure.json` | 识别每一块的角色（置信度低于 0.8 的要人工确认） |
-| `thesis-format build structure.json --school bigc -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；有未确认的低置信度块时拒绝运行 |
-| `thesis-format check <任意.docx> --school bigc [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1 |
-| `thesis-format format <输入> --school bigc [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
+| `paiban-gou analyze <输入> -o structure.json` | 识别每一块的角色（置信度低于 0.8 的要人工确认） |
+| `paiban-gou build structure.json --school bigc -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；有未确认的低置信度块时拒绝运行 |
+| `paiban-gou check <任意.docx> --school bigc [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1 |
+| `paiban-gou format <输入> --school bigc [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
 
 ### 退出码
 
@@ -84,8 +84,8 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 
 [skill/SKILL.md](skill/SKILL.md) 写了 agent 的工作流程和硬性约束（不改原文件、不手改 XML、格式只以模板为准、不替你决定低置信度块的角色）。
 
-- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/thesis-format`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`skill/agents/openai.yaml`）是照官方文档写的，**未实测**。
+- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/paiban-gou`
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`skill/agents/openai.yaml`）是照官方文档写的，**未实测**。
 
 ## 贡献新学校
 
@@ -123,8 +123,8 @@ uv run pytest -m render       # 渲染测试，需要 LibreOffice 和开源中�
 
 ## English
 
-`thesis-format` formats a Chinese degree thesis into a school-compliant Word (`.docx`) file from Markdown or from a messy Word draft, and checks the result (formats, citations, figure/table/equation numbers, left-over placeholders, the declaration text). It never modifies the input file. The layout is produced by a deterministic program, so the output does not depend on which AI model drives it; an agent only identifies the structure and asks you to confirm uncertain parts (see `skill/SKILL.md`, which works with Claude Code and Codex). Only Beijing Institute of Graphic Communication (`bigc`, master's thesis, professional degree) is supported so far; another school needs a profile (`schools/<name>/profile.yaml`), see "贡献新学校" above. Requires Python 3.10+.
+`paiban-gou` formats a Chinese degree thesis into a school-compliant Word (`.docx`) file from Markdown or from a messy Word draft, and checks the result (formats, citations, figure/table/equation numbers, left-over placeholders, the declaration text). It never modifies the input file. The layout is produced by a deterministic program, so the output does not depend on which AI model drives it; an agent only identifies the structure and asks you to confirm uncertain parts (see `skill/SKILL.md`, which works with Claude Code and Codex). Only Beijing Institute of Graphic Communication (`bigc`, master's thesis, professional degree) is supported so far; another school needs a profile (`schools/<name>/profile.yaml`), see "贡献新学校" above. Requires Python 3.10+.
 
-Quick start: `thesis-format format thesis.md --school bigc`, or for a Word draft `thesis-format analyze`, confirm the uncertain blocks in `structure.json`, then `thesis-format build` and `thesis-format check`. After formatting, open the file in WPS or Word and update the fields (select all, press F9) to fill in the table of contents.
+Quick start: `paiban-gou format thesis.md --school bigc`, or for a Word draft `paiban-gou analyze`, confirm the uncertain blocks in `structure.json`, then `paiban-gou build` and `paiban-gou check`. After formatting, open the file in WPS or Word and update the fields (select all, press F9) to fill in the table of contents.
 
 Limits: the LibreOffice rendering in CI is only a regression baseline and does not replace checking the file by hand in Word or WPS; manual acceptance has been done in WPS on macOS only. The repository URL in the package metadata is a placeholder until the repository is published.

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 from check_helpers import set_ppr, set_rpr
-from thesis_format.analyze.docx_analyzer import analyze_docx
-from thesis_format.check.report import ERROR, WARNING
-from thesis_format.check.rules_format import _target, check_format
+from paiban_gou.analyze.docx_analyzer import analyze_docx
+from paiban_gou.check.report import ERROR, WARNING
+from paiban_gou.check.rules_format import _target, check_format
 
 
 def test_the_built_sample_has_no_format_finding(docx_path, apply_rule):

@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from thesis_format.cli import build_parser
+from paiban_gou.cli import build_parser
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -25,7 +25,7 @@ def test_readme_links_point_at_files_that_exist():
 
 def test_every_command_in_the_readme_exists():
     parser_commands = set(build_parser()._subparsers._group_actions[0].choices)
-    used = set(re.findall(r"thesis-format ([a-z]+)", README))
+    used = set(re.findall(r"paiban-gou ([a-z]+)", README))
     assert {"analyze", "build", "check", "format"} <= used <= parser_commands
     for flag in ("--partial", "--lists", "--structure", "--school"):
         assert flag in README, flag

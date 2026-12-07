@@ -2,7 +2,7 @@
 import struct
 import time
 
-from thesis_format.check.fontnames import font_family_names, scan_font_families
+from paiban_gou.check.fontnames import font_family_names, scan_font_families
 
 
 def name_table(records: list[tuple[int, int, int, str]]) -> bytes:

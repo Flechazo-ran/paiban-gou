@@ -2,13 +2,13 @@ import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
-from thesis_format.layout.package import new_document, save_document
-from thesis_format.layout.sections import SectionPlan, close_section
-from thesis_format.layout.settings import apply_settings
-from thesis_format.layout.styles import build_styles
-from thesis_format.layout.xmlutil import el, new_paragraph, text_of, text_run
-from thesis_format.profile import load_profile
-from thesis_format.report import BuildWarning
+from paiban_gou.layout.package import new_document, save_document
+from paiban_gou.layout.sections import SectionPlan, close_section
+from paiban_gou.layout.settings import apply_settings
+from paiban_gou.layout.styles import build_styles
+from paiban_gou.layout.xmlutil import el, new_paragraph, text_of, text_run
+from paiban_gou.profile import load_profile
+from paiban_gou.report import BuildWarning
 
 
 @pytest.fixture(scope="module")

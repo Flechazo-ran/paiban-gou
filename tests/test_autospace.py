@@ -6,9 +6,9 @@ import pytest
 from docx.oxml.ns import qn
 from lxml import etree
 
-from thesis_format.layout.package import new_document
-from thesis_format.layout.styles import STYLE_IDS, build_styles
-from thesis_format.profile import StyleSpec, load_profile
+from paiban_gou.layout.package import new_document
+from paiban_gou.layout.styles import STYLE_IDS, build_styles
+from paiban_gou.profile import StyleSpec, load_profile
 
 from test_xml_order import check_part
 

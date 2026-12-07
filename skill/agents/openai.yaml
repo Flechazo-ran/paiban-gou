@@ -1,6 +1,6 @@
 # Optional metadata for Codex. Read from the Codex documentation (2026-12-06), not yet run in Codex.
 interface:
-  display_name: "论文排版 thesis-format"
+  display_name: "论文排版 paiban-gou"
   short_description: "把论文排成学校要求的 Word 格式，并检查格式和引用编号"
 policy:
   allow_implicit_invocation: true

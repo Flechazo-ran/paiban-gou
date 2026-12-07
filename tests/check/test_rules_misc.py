@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 from check_helpers import append_run, replace_text
-from thesis_format.check import rules_misc
-from thesis_format.check.report import ERROR, MANUAL, WARNING
-from thesis_format.check.rules_format import check_format
-from thesis_format.check.rules_misc import (add_manual_items, check_declaration, check_environment, check_placeholders,
+from paiban_gou.check import rules_misc
+from paiban_gou.check.report import ERROR, MANUAL, WARNING
+from paiban_gou.check.rules_format import check_format
+from paiban_gou.check.rules_misc import (add_manual_items, check_declaration, check_environment, check_placeholders,
                                             installed_fonts)
-from thesis_format.placeholders import PLACEHOLDERS
+from paiban_gou.placeholders import PLACEHOLDERS
 
 
 def test_the_built_sample_has_no_placeholder_and_a_correct_declaration(docx_path, apply_rule):

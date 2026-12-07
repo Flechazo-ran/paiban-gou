@@ -6,11 +6,11 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from thesis_format.analyze.markdown_analyzer import analyze_markdown
-from thesis_format.build.from_markdown import build_from_markdown
-from thesis_format.layout.xmlutil import text_of
-from thesis_format.profile import load_profile
-from thesis_format.structure import StructureError, load_structure, save_structure
+from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+from paiban_gou.build.from_markdown import build_from_markdown
+from paiban_gou.layout.xmlutil import text_of
+from paiban_gou.profile import load_profile
+from paiban_gou.structure import StructureError, load_structure, save_structure
 
 
 def body_paragraphs(docx_path):
@@ -103,7 +103,7 @@ def test_equations_normal_and_wide(built_sample):
     wide = [t for t in tables if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
     assert len(wide) == 1 and text_of(wide[0]).endswith("（2-2）")
     # the sample's wide formula is wider than wide_threshold, so it takes the table, and it fits the formula column
-    from thesis_format.layout.equations import estimate_width_mm
+    from paiban_gou.layout.equations import estimate_width_mm
     profile = built_sample[1]
     latex = next(m for m in (work / "thesis.md").read_text(encoding="utf-8").split("$$") if r"\mathrm{score}" in m)
     estimate = estimate_width_mm(latex, profile)
@@ -272,7 +272,7 @@ def test_citation_in_a_table_caption_is_superscript(md_file, build_md):
 
 
 def test_declaration_fallback_builds_and_passes_the_self_check(built_sample, tmp_path):
-    from thesis_format.profile import Declaration, DeclTitle
+    from paiban_gou.profile import Declaration, DeclTitle
 
     work, profile, _ = built_sample
     fallback = profile.model_copy(deep=True)
@@ -387,7 +387,7 @@ def test_symbol_sort_ignores_decoration_commands(md_file, build_md):
 
 
 def test_symbol_key_examples():
-    from thesis_format.build.from_markdown import _symbol_key
+    from paiban_gou.build.from_markdown import _symbol_key
 
     expected = {
         r"$\hat{I}$": "i", r"$\mathbf{x}$": "x", r"$\mathrm{max}$": "max",

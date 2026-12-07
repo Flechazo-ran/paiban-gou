@@ -10,12 +10,12 @@ import pytest
 from docx import Document
 from lxml import etree
 
-from thesis_format.analyze import docx_analyzer
-from thesis_format.analyze.docx_preflight import RevisionError, UnsupportedDocxError
-from thesis_format.analyze.docx_reader import W, para_text
-from thesis_format.build.from_docx import build_from_docx
-from thesis_format.errors import BuildError
-from thesis_format.profile import load_profile
+from paiban_gou.analyze import docx_analyzer
+from paiban_gou.analyze.docx_preflight import RevisionError, UnsupportedDocxError
+from paiban_gou.analyze.docx_reader import W, para_text
+from paiban_gou.build.from_docx import build_from_docx
+from paiban_gou.errors import BuildError
+from paiban_gou.profile import load_profile
 
 COMMENT = ("comment", "", "初稿里有 1 条批注，批注会保留在副本里。")
 
@@ -161,7 +161,7 @@ def test_a_comment_on_a_discarded_block_is_reported(make_draft, run_source):
 
 
 def test_partial_keeps_an_abstract_whose_keywords_were_thrown_away(make_draft, tmp_path):
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     structure = tmp_path / "s.json"
     analyze_docx(make_draft(), structure)
@@ -197,7 +197,7 @@ def test_every_part_of_a_thesis_has_an_existence_check(tmp_path):
     """Each missing part is named; the default mode lists all of them in one error, partial gives one warning each."""
     from docx_samples import append_xml, para
 
-    from thesis_format.analyze.docx_analyzer import analyze_docx
+    from paiban_gou.analyze.docx_analyzer import analyze_docx
 
     doc = Document()
     append_xml(doc, para("正文，没有标题。", messy=False))

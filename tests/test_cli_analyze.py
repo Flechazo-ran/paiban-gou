@@ -1,7 +1,7 @@
 import json
 import shutil
 
-from thesis_format.cli import main
+from paiban_gou.cli import main
 
 
 def test_analyze_writes_structure_json(root, tmp_path, capsys, make_figures):
@@ -50,7 +50,7 @@ def test_version_flag_still_works(capsys):
     with pytest.raises(SystemExit) as info:
         main(["--version"])
     assert info.value.code == 0
-    assert "thesis-format 0.1.0" in capsys.readouterr().out
+    assert "paiban-gou 0.1.0" in capsys.readouterr().out
 
 
 def test_citation_in_a_heading_is_an_error_with_the_line_and_writes_nothing(md_file, tmp_path, capsys):

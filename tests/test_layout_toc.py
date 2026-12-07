@@ -1,10 +1,10 @@
 import pytest
 from docx.oxml.ns import qn
 
-from thesis_format.layout.xmlutil import text_of
-from thesis_format.layout.package import new_document
-from thesis_format.layout.toc import add_list, add_toc, list_instruction, main_toc_instruction
-from thesis_format.profile import load_profile
+from paiban_gou.layout.xmlutil import text_of
+from paiban_gou.layout.package import new_document
+from paiban_gou.layout.toc import add_list, add_toc, list_instruction, main_toc_instruction
+from paiban_gou.profile import load_profile
 
 
 @pytest.fixture(scope="module")
@@ -77,7 +77,7 @@ def test_table_list_uses_the_table_caption_style_name(profile):
 
 
 def test_tc_entry_with_a_double_quote_is_rejected():
-    from thesis_format.layout.fields import tc_field
+    from paiban_gou.layout.fields import tc_field
 
     with pytest.raises(ValueError, match="TC 条目不能含双引号"):
         tc_field('含"引号"的标题', 1)
