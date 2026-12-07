@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from thesis_format import __version__
+from thesis_format.backup import make_backup
 from thesis_format.analyze.docx_analyzer import analyze_docx
 from thesis_format.analyze.markdown_analyzer import analyze_markdown
 from thesis_format.build.from_docx import build_from_docx
@@ -63,6 +64,25 @@ def _reusable(structure_path: Path, source: Path) -> bool:
         return False
 
 
+#: exit codes of ``format``: 0 done, 1 analyze or build failed, 2 wrong usage, 3 waiting for the user to confirm blocks,
+#: 4 built, but the check found errors. ``check`` alone returns 1 when it finds errors (it has no other way to fail).
+EXIT_WAITING, EXIT_CHECK_ERRORS = 3, 4
+
+
+def _keep_confirmed_blocks(structure_path: Path) -> None:
+    """The structure.json is going to be written again (the source changed): keep the old one when the user had
+    confirmed blocks in it, and say what has to be confirmed again."""
+    if not structure_path.is_file():
+        return
+    try:
+        confirmed = sum(1 for b in load_structure(structure_path).blocks if b.confirmed)
+    except StructureError:
+        return
+    if confirmed:
+        backup = make_backup(structure_path)
+        print(f"源文件改过了，之前确认的 {confirmed} 个块需要重新确认，旧结果已备份到 {backup}")
+
+
 def _format(args) -> int:
     source = Path(args.input)
     output = Path(args.output) if args.output else source.with_name(f"{source.stem}_排版.docx")
@@ -71,6 +91,7 @@ def _format(args) -> int:
     if reused:
         print(f"沿用 {structure_path}（源文件没有变，里面确认过的角色都保留）")
     else:
+        _keep_confirmed_blocks(structure_path)
         code = _analyze(argparse.Namespace(input=args.input, output=str(structure_path)))
         if code:
             return code
@@ -82,13 +103,14 @@ def _format(args) -> int:
                 print(f"  第 {block.index} 个块 {block.role}（{block.confidence}）：{block.text}")
         print(f"停在 analyze 之后：还有 {len(review)} 个块没有确认。请改 {structure_path} 里这些块的 role，"
               "并把 confirmed 设为 true，然后重新运行同一条 format 命令（会沿用这份 structure.json）。")
-        return 3
+        return EXIT_WAITING
     code = _build(argparse.Namespace(structure=str(structure_path), school=args.school, output=str(output),
                                      lists=args.lists, partial=args.partial))
     if code:
         return code
-    return _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
-                                     output=str(output.with_suffix(".check.md"))))
+    failed = _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
+                                       output=str(output.with_suffix(".check.md"))))
+    return EXIT_CHECK_ERRORS if failed else 0
 
 
 def _check(args) -> int:
@@ -132,6 +154,11 @@ def _analyze(args) -> int:
     return 0
 
 
+def _drop(backup: Path | None) -> None:
+    if backup is not None:
+        backup.unlink(missing_ok=True)
+
+
 def _build(args) -> int:
     profile = load_profile(args.school)
     lists = None
@@ -142,13 +169,25 @@ def _build(args) -> int:
     if args.partial and not word:
         print("错误：--partial 只用于 Word 初稿。", file=sys.stderr)
         return 2
-    if word:
-        result = build_from_docx(structure_path, profile, Path(args.output), lists, args.partial)
-    else:
-        result = build_from_markdown(structure_path, profile, Path(args.output), lists)
+    output = Path(args.output)
+    refuse_overwrite(output, structure_path, (structure_path.parent / load_structure(structure_path).source))
+    backup = make_backup(output) if output.is_file() else None  # a copy: when the build fails the old file is still there
+    try:
+        if word:
+            result = build_from_docx(structure_path, profile, output, lists, args.partial)
+        else:
+            result = build_from_markdown(structure_path, profile, output, lists)
+    except BaseException:
+        _drop(backup)
+        raise
     written = getattr(result, "written", True)  # a Word build writes nothing when its checks fail
+    if backup is not None and not written:
+        _drop(backup)
+        backup = None
     if written:
         print(f"已生成 {result.path}：{len(result.plans)} 节")
+        if backup is not None:
+            print(f"原来的 {output} 已备份到 {backup}")
     report = getattr(result, "renumber", None)
     if written and report is not None and (report.events or report.refs_left):
         print(report.summary())

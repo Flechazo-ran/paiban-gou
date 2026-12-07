@@ -54,8 +54,18 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 |---|---|
 | `thesis-format analyze <输入> -o structure.json` | 识别每一块的角色（置信度低于 0.8 的要人工确认） |
 | `thesis-format build structure.json --school bigc -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；有未确认的低置信度块时拒绝运行 |
-| `thesis-format check <任意.docx> --school bigc [--structure structure.json] [-o 报告.md]` | 检查，有错误时退出码为 1 |
-| `thesis-format format <输入> --school bigc [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；有未确认的块时停下（退出码 3） |
+| `thesis-format check <任意.docx> --school bigc [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1 |
+| `thesis-format format <输入> --school bigc [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
+
+### 退出码
+
+| 命令 | 退出码 |
+|---|---|
+| `format` | 退出码 0：完成，检查没有错误。退出码 1：analyze 或 build 失败。退出码 2：用法错误。退出码 3：停在 analyze 之后，还有没确认的块。退出码 4：排版完成，但 check 报了错误 |
+| `analyze`、`build` | 退出码 0：成功。退出码 1：失败。退出码 2：用法错误 |
+| `check` | 退出码 0：没有错误。退出码 1：有错误（它没有别的失败方式，所以不分 4） |
+
+输出文件已经存在时，`build` 和 `format` 先把旧文件备份成 `*.bak.docx`（已有就加序号 `*.bak.2.docx`）再写新的，并打印备份路径。源文件改过、需要重新 analyze 时，旧的 `structure.json` 里有确认过的块就备份成 `structure.json.bak`（同样加序号），并提示要重新确认几个块。
 
 ## 给 AI agent 用
 

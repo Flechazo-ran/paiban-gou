@@ -6,6 +6,7 @@ import yaml
 from thesis_format.cli import build_parser
 
 SKILL = Path(__file__).resolve().parents[1] / "skill"
+ROOT = SKILL.parent
 
 
 def read_skill() -> tuple[dict, str]:
@@ -59,3 +60,17 @@ def test_codex_metadata_file():
     assert set(data) == {"interface", "policy"}
     assert data["policy"] == {"allow_implicit_invocation": True}
     assert data["interface"]["display_name"] and data["interface"]["short_description"]
+
+
+def test_the_agent_is_told_to_pass_the_changes_of_build_on_to_the_user():
+    _, body = read_skill()
+    for needle in ("重新编号", ".renumber.txt", "合并单元格", "补了占位", "删除线", "必须转告用户"):
+        assert needle in body, needle
+
+
+def test_every_exit_code_is_explained_in_the_skill_and_the_readme():
+    _, body = read_skill()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for text in (body, readme):
+        for code in ("退出码 0", "退出码 1", "退出码 2", "退出码 3", "退出码 4"):
+            assert code in text, code
