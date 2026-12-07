@@ -80,3 +80,8 @@ def test_the_font_mapping_names_the_two_school_fonts():
         assert f"<family>{family}</family>" in text, family
     cambria = text.split("<family>Cambria Math</family>")[1].split("</alias>")[0]
     assert "Latin Modern Math" in cambria and "Liberation" not in cambria  # a text font is no math font
+
+
+def test_every_job_has_a_timeout():
+    for name, job in WORKFLOW["jobs"].items():
+        assert isinstance(job.get("timeout-minutes"), int) and 0 < job["timeout-minutes"] <= 60, name

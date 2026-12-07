@@ -41,7 +41,7 @@ def test_caption_without_the_school_format(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "表3-1 ", "表1 ")), check_numbering)
     # the table that lost its number also leaves a gap before 表3-2 and makes every reference to 表3-1 dangle
     assert set(report.codes()) == {"numbering.caption_format", "numbering.gap", "numbering.missing_target"}
-    assert "表题没有按「表1-1」的写法编号" in " ".join(f.message for f in report.of(ERROR))
+    assert "表题没有按「表章号-序号」的写法编号，如「表2-1」" in " ".join(f.message for f in report.of(ERROR))
 
 
 def test_caption_separator(edited, apply_rule):
@@ -52,6 +52,7 @@ def test_caption_separator(edited, apply_rule):
 def test_equation_numbers(edited, apply_rule):
     half = apply_rule(edited(lambda d: replace_text(d, "（2-1）", "(2-1)")), check_numbering)
     assert half.codes() == ["numbering.equation_format"]
+    assert half.of(ERROR)[0].message == "公式编号 (2-1) 的写法不对，应为「（章号-序号）」（全角括号），如「（2-1）」"
     missing = apply_rule(edited(lambda d: replace_text(d, "（2-3）", "")), check_numbering)
     assert sorted(missing.codes()) == ["numbering.equation_missing", "numbering.missing_target", "numbering.missing_target"]
 

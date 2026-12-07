@@ -20,6 +20,17 @@ import uno
 from com.sun.star.beans import PropertyValue
 
 
+def show_log(path):
+    """Print the stdout and stderr soffice wrote while it ran (nothing when it wrote nothing)."""
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return
+    if text:
+        print("--- soffice output ---", file=sys.stderr)
+        print(text, file=sys.stderr)
+
+
 def pv(name, value):
     prop = PropertyValue()
     prop.Name = name
@@ -63,11 +74,14 @@ def main():
 
     pipe = f"thesis_lo_{os.getpid()}"
     with tempfile.TemporaryDirectory() as profile:  # a private profile, so a running LibreOffice cannot block us
+        log_path = pathlib.Path(profile).parent / f"{pathlib.Path(profile).name}-soffice.log"  # outside the profile folder
+        log = open(log_path, "w+b")
+        failed = False
         proc = subprocess.Popen([
             "soffice", "--headless", "--invisible", "--norestore", "--nolockcheck", "--nodefault", "--nologo",
             f"-env:UserInstallation={pathlib.Path(profile).as_uri()}",
             f"--accept=pipe,name={pipe};urp;",
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ], stdout=log, stderr=log)
         try:
             ctx = connect(pipe, proc)
             desktop = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
@@ -83,11 +97,18 @@ def main():
                 desktop.terminate()
             except Exception:
                 pass
+        except BaseException:
+            failed = True
+            raise
         finally:
             try:
                 proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 proc.kill()
+            log.close()
+            if failed or not (dst.exists() and dst.stat().st_size):
+                show_log(log_path)  # what soffice said, instead of only the Python error
+            log_path.unlink(missing_ok=True)
     if not dst.exists() or dst.stat().st_size == 0:
         sys.exit("PDF not produced")
 

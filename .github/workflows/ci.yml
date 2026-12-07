@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 20
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -25,6 +26,7 @@ jobs:
       - run: uv run pytest -q
 
   schema:
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +43,7 @@ jobs:
         run: uv run pytest -q
 
   render-smoke:
+    timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +73,7 @@ jobs:
           if-no-files-found: ignore
 
   render:
+    timeout-minutes: 30
     needs: render-smoke
     # NOT a release gate while this line is here: a red "render" job does not fail the workflow. The assertions were written
     # without having seen LibreOffice's output. Remove these two lines only after the first run on GitHub was checked

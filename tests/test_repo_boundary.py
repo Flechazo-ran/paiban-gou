@@ -29,6 +29,10 @@ def test_no_reference_material_and_no_office_file_is_tracked():
     "我的初稿.doc",
     "我的初稿.pdf",
     "examples/bigc-sample/out/thesis.docx",
+    "examples/bigc-sample/thesis.docx",  # an Office or PDF file anywhere is ignored, not only at the top
+    "tests/fixtures/draft.docx",
+    "docs/参考/规范.pdf",
+    "tests/fixtures/old.doc",
 ])
 def test_gitignore_excludes_the_private_material(path):
     assert git("check-ignore", "-q", path).returncode == 0, path

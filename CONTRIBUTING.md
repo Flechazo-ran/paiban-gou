@@ -12,7 +12,7 @@
 
 ## 不要提交的东西
 
-- 学校的规范、模板原件、国家标准的 PDF 或 Word 文件，有版权。`.gitignore` 已经排除了常见的位置，`tests/test_repo_boundary.py` 会拦住已提交的 `.docx`、`.doc`、`.pdf`。
+- 学校的规范、模板原件、国家标准的 PDF 或 Word 文件，有版权。`.gitignore` 排除了所有位置的 `.docx`、`.doc`、`.pdf`，所以 `git add` 默认加不进去（`git add -f` 能强行加入）。`tests/test_repo_boundary.py` 在 `uv run pytest` 和 CI 里检查已提交的文件，发现这三种后缀就让测试失败；它不会在你提交时拦住。确实要提交某个文件时，在 `.gitignore` 里用 `!路径` 放行，并在拉取请求里说明原因，同时改这个测试。
 - 你自己的论文初稿和排版结果。
 - 密码、令牌。
 

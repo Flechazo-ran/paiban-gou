@@ -13,8 +13,9 @@ examples/bigc-sample/out/
 # Office/WPS lock files
 .~*
 ~$*
-# user drafts and trial outputs (never commit)
-/*.docx
-/*.doc
-/*.pdf
+# user drafts, school templates and trial outputs: no Office or PDF file anywhere (the tests build their documents in
+# code; if one is ever needed, add a "!path/file.docx" line below and say why)
+*.docx
+*.doc
+*.pdf
 /trial/

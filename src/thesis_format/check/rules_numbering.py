@@ -14,6 +14,11 @@ _SCANNED = _REFERENCING | {"figure_caption", "table_caption", "table", "symbol_t
 _LOOSE_EQUATION = re.compile(r"[（(]\s*(?P<chapter>[A-Z]|\d+)\s*[-.－–—]\s*(?P<n>\d+)\s*[)）]")
 
 
+def describe(fmt: str) -> tuple[str, str]:
+    """A numbering format in words and with an example: ``（{chapter}-{n}）`` -> ("（章号-序号）", "（2-1）")."""
+    return fmt.format(chapter="章号", n="序号", letter="字母"), fmt.format(chapter=2, n=1, letter="A")
+
+
 def label_regex(fmt: str) -> re.Pattern:
     """A regular expression for a numbering format such as ``图{chapter}-{n}`` (groups ``chapter``, ``n``, ``letter``)."""
     parts = []
@@ -92,7 +97,7 @@ def _caption(ctx: Context, state: _Numbers, block: Block, kind: str, fmt: str, s
     text = block.text.strip()
     match = label_regex(fmt).match(text)
     if not match:
-        report.add(ERROR, "numbering.caption_format", f"{kind}题没有按「{fmt.format(chapter=1, n=1)}」的写法编号", block.where)
+        report.add(ERROR, "numbering.caption_format", f"{kind}题没有按「{describe(fmt)[0]}」的写法编号，如「{describe(fmt)[1]}」", block.where)
         return
     label_end[block.index] = match.end()
     state.take(block, kind, fmt, match.group(0), match.group("chapter"), int(match.group("n")), scope)
@@ -112,7 +117,7 @@ def _equation(ctx: Context, state: _Numbers, block: Block, rx: re.Pattern, scope
     loose = _LOOSE_EQUATION.search(block.text)
     if loose:  # the number is there but written wrongly: it still exists for the references
         report.add(ERROR, "numbering.equation_format",
-                   f"公式编号 {loose.group(0)} 的写法不对，应为「{fmt.format(chapter=1, n=1)}」（全角括号）", block.where)
+                   f"公式编号 {loose.group(0)} 的写法不对，应为「{describe(fmt)[0]}」（全角括号），如「{describe(fmt)[1]}」", block.where)
         state.take(block, "式", fmt, loose.group(0), loose.group("chapter"), int(loose.group("n")), scope)
     elif total >= 2:
         report.add(ERROR, "numbering.equation_missing", f"公式没有编号（全文有 {total} 个公式，两个以上的公式都要编号）", block.where)
