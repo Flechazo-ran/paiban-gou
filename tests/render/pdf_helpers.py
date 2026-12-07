@@ -86,3 +86,23 @@ def horizontal_rules(page, min_length: float = 50.0) -> list[tuple[float, float]
 
 def pages_with(doc, needle: str) -> list[int]:
     return [n for n, page in enumerate(doc) if needle in "".join(page.get_text("text").split())]
+
+
+def ink_pixels(page, rect, dpi: int = 100, threshold: int = 128) -> int:
+    """How many dark pixels the page has inside ``rect`` (points) once rasterised; 0 for a blank area."""
+    pixmap = page.get_pixmap(clip=pymupdf.Rect(*rect), dpi=dpi, colorspace=pymupdf.csGRAY)
+    return sum(1 for value in pixmap.samples if value < threshold)
+
+
+def equation_rows(doc, pattern: str = r"（\d+-\d+）") -> list[tuple[int, str, pymupdf.Rect]]:
+    """``(page index, label, area)`` for each display equation: a right-hand line that is only its number, and the
+    area to its left on the same line, where the formula itself stands."""
+    rows = []
+    for number, page in enumerate(doc):
+        for block in page.get_text("dict")["blocks"]:
+            for line in block.get("lines", []):
+                text = "".join(s["text"] for s in line["spans"]).replace(" ", "")
+                x0, y0, x1, y1 = line["bbox"]
+                if re.fullmatch(pattern, text) and x0 > page.rect.width / 2:
+                    rows.append((number, text, pymupdf.Rect(72.0, y0, x0 - 4, y1)))
+    return rows

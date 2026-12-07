@@ -54,7 +54,7 @@ jobs:
       - name: Install LibreOffice and the open-source CJK fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-math python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
           mkdir -p ~/.config/fontconfig
           cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-cache -f
@@ -89,7 +89,7 @@ jobs:
       - name: Install LibreOffice and the open-source CJK fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-math python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
           mkdir -p ~/.config/fontconfig
           cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-cache -f

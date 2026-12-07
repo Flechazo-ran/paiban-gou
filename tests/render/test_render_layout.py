@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from pdf_helpers import footer_number, header_right, horizontal_rules, pages_with, title_tops
+from pdf_helpers import equation_rows, footer_number, header_right, horizontal_rules, ink_pixels, pages_with, title_tops
 
 pytestmark = pytest.mark.render
 
@@ -94,11 +94,26 @@ def test_markdown_fonts_are_the_mapped_open_fonts(markdown_pdf):
         assert any(expected in name for name in names), (expected, sorted(names))
 
 
-def test_markdown_formulas_use_a_math_font(markdown_pdf):
-    """The formulas are set in Cambria Math, which ci/fonts.conf maps to Latin Modern Math. A text font in its place
-    (Liberation Serif, say) would set the formulas without the math tables and change their layout."""
-    names = {font[3].lower() for page in markdown_pdf for font in page.get_fonts()}
-    assert any("latinmodern" in name or "lmmath" in name for name in names), sorted(names)
+MIN_FORMULA_INK_PIXELS = 30  # a blank area has 0 dark pixels at 100 dpi; a formula has hundreds
+
+
+def check_formulas_are_drawn(doc, labels):
+    """Every display equation has its number as text and something drawn where the formula stands.
+
+    LibreOffice turns the formulas into Math objects, which the PDF holds as vector paths or glyphs that do not
+    come out as text, so the check looks at the pixels. Without the Math module the formula area is empty.
+    """
+    rows = equation_rows(doc)
+    found = [label for _, label, _ in rows]
+    assert found == labels, found
+    blank = [(page + 1, label) for page, label, area in rows if ink_pixels(doc[page], area) < MIN_FORMULA_INK_PIXELS]
+    assert not blank, f"the formula area is empty (page, number): {blank}"
+
+
+def test_markdown_formulas_are_drawn(markdown_pdf):
+    check_formulas_are_drawn(markdown_pdf, ["（2-1）", "（2-2）", "（2-3）"])
+    text = "".join(p.get_text("text") for p in markdown_pdf)
+    print("formula characters found as text:", [c for c in "∑μσα" if c in text])  # extra information, not asserted
 
 
 def test_word_page_numbers(word_pdf):
