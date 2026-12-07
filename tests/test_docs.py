@@ -18,7 +18,7 @@ def test_readme_has_the_sections_and_the_english_summary():
 def test_readme_links_point_at_files_that_exist():
     prose = re.sub(r"`[^`]*`", "", re.sub(r"```.*?```", "", README, flags=re.S))  # code samples are no links
     links = [m for m in re.findall(r"\]\(([^)]+)\)", prose) if not m.startswith(("http", "#"))]
-    assert {"skill/SKILL.md", "CONTRIBUTING.md", "LICENSE"} <= set(links)
+    assert {"SKILL.md", "CONTRIBUTING.md", "LICENSE"} <= set(links)
     for link in links:
         assert (ROOT / link).exists(), link
 

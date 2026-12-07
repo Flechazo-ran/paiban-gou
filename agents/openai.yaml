@@ -1,0 +1,7 @@
+# Optional metadata for Codex. Read from the Codex documentation (2026-12-06), not yet run in Codex.
+interface:
+  display_name: "排版狗"
+  short_description: "毕业论文丢给我：按学校格式排成 Word，再给你一份格式体检报告"
+  default_prompt: "使用 $paiban-gou 把我的论文初稿按学校格式排版，并给我一份格式检查报告。"
+policy:
+  allow_implicit_invocation: true

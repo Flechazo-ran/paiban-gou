@@ -1,6 +1,6 @@
 # paiban-gou
 
-把学位论文排成学校要求的 Word 格式，再检查一遍。输入可以是 Markdown，也可以是一份格式很乱的 Word 初稿；输出是一份新的 `.docx`，原文件不会被改。程序是确定的：同一份输入，每次输出一样，不受用的是哪个 AI 模型影响。AI agent 只负责识别结构、跟你确认（见 [skill/SKILL.md](skill/SKILL.md)）。
+把学位论文排成学校要求的 Word 格式，再检查一遍。输入可以是 Markdown，也可以是一份格式很乱的 Word 初稿；输出是一份新的 `.docx`，原文件不会被改。程序是确定的：同一份输入，每次输出一样，不受用的是哪个 AI 模型影响。AI agent 只负责识别结构、跟你确认（见 [SKILL.md](SKILL.md)）。
 
 目前支持：北京印刷学院（bigc）硕士学位论文（专业学位）。其他学校只要在现有功能范围内，贡献一份配置就能加进来，见下面「贡献新学校」。
 
@@ -82,10 +82,16 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 
 ## 给 AI agent 用
 
-[skill/SKILL.md](skill/SKILL.md) 写了 agent 的工作流程和硬性约束（不改原文件、不手改 XML、格式只以模板为准、不替你决定低置信度块的角色）。
+对 AI 助手说：
 
-- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/paiban-gou`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`skill/agents/openai.yaml`）是照官方文档写的，**未实测**。
+```text
+请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。
+```
+
+[SKILL.md](SKILL.md) 写了 agent 的工作流程和硬性约束（不改原文件、不手改 XML、格式只以模板为准、不替你决定低置信度块的角色）。助手必须能在你电脑上运行命令。下载成 skill 之后没有人替它装过命令，SKILL.md 开头要它先自举：确认能执行命令，找到 SKILL.md 所在的文件夹，优先用 `uv run --project <skill目录> paiban-gou …` 运行；没有 uv 就引导你安装（macOS 和 Linux：`curl -LsSf https://astral.sh/uv/install.sh | sh`），或者退而用 `python -m pip install <skill目录>`；最后先跑 `paiban-gou --version` 确认能用。
+
+- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml`）是照官方文档写的，**未实测**。
 
 ## 贡献新学校
 
@@ -123,7 +129,7 @@ uv run pytest -m render       # 渲染测试，需要 LibreOffice 和开源中�
 
 ## English
 
-`paiban-gou` formats a Chinese degree thesis into a school-compliant Word (`.docx`) file from Markdown or from a messy Word draft, and checks the result (formats, citations, figure/table/equation numbers, left-over placeholders, the declaration text). It never modifies the input file. The layout is produced by a deterministic program, so the output does not depend on which AI model drives it; an agent only identifies the structure and asks you to confirm uncertain parts (see `skill/SKILL.md`, which works with Claude Code and Codex). Only Beijing Institute of Graphic Communication (`bigc`, master's thesis, professional degree) is supported so far; another school needs a profile (`schools/<name>/profile.yaml`), see "贡献新学校" above. Requires Python 3.10+.
+`paiban-gou` formats a Chinese degree thesis into a school-compliant Word (`.docx`) file from Markdown or from a messy Word draft, and checks the result (formats, citations, figure/table/equation numbers, left-over placeholders, the declaration text). It never modifies the input file. The layout is produced by a deterministic program, so the output does not depend on which AI model drives it; an agent only identifies the structure and asks you to confirm uncertain parts (see `SKILL.md`, which works with Claude Code and Codex). Only Beijing Institute of Graphic Communication (`bigc`, master's thesis, professional degree) is supported so far; another school needs a profile (`schools/<name>/profile.yaml`), see "贡献新学校" above. Requires Python 3.10+.
 
 Quick start: `paiban-gou format thesis.md --school bigc`, or for a Word draft `paiban-gou analyze`, confirm the uncertain blocks in `structure.json`, then `paiban-gou build` and `paiban-gou check`. After formatting, open the file in WPS or Word and update the fields (select all, press F9) to fill in the table of contents.
 

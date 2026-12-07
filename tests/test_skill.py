@@ -5,8 +5,8 @@ import yaml
 
 from paiban_gou.cli import build_parser
 
-SKILL = Path(__file__).resolve().parents[1] / "skill"
-ROOT = SKILL.parent
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT  # SKILL.md and agents/openai.yaml sit in the repository root, so the repository itself is the skill
 
 
 def read_skill() -> tuple[dict, str]:
@@ -51,7 +51,7 @@ def test_every_command_the_skill_runs_exists():
 def test_the_workflow_steps_and_where_to_install_are_there():
     _, body = read_skill()
     for needle in ("修订", "批注", "低置信度", "--partial", "更新域", "续表", "红字", "需人工核对",
-                   "~/.claude/skills/paiban-gou", "~/.agents/skills", "AGENTS.md", "未实测"):
+                   "~/.claude/skills/paiban-gou", "~/.agents/skills/paiban-gou", "AGENTS.md", "未实测"):
         assert needle in body, needle
 
 
@@ -74,3 +74,37 @@ def test_every_exit_code_is_explained_in_the_skill_and_the_readme():
     for text in (body, readme):
         for code in ("退出码 0", "退出码 1", "退出码 2", "退出码 3", "退出码 4"):
             assert code in text, code
+
+
+def test_the_skill_is_in_the_root_and_the_old_directory_is_gone():
+    assert (ROOT / "SKILL.md").is_file() and (ROOT / "agents" / "openai.yaml").is_file()
+    assert not (ROOT / "skill").exists()
+
+
+def test_the_first_run_steps_are_in_the_skill_and_in_order():
+    """An agent that only downloaded the repository has no installed command, so the skill starts by bootstrapping."""
+    _, body = read_skill()
+    steps = ["确认你能在用户的电脑上执行命令", "这份 `SKILL.md` 所在的文件夹", "uv run --project <skill目录> paiban-gou",
+             "https://astral.sh/uv/install.sh", "python -m pip install <skill目录>", "paiban-gou --version"]
+    positions = [body.find(s) for s in steps]
+    assert -1 not in positions, [s for s, p in zip(steps, positions) if p == -1]
+    assert positions == sorted(positions)
+    assert "这个 skill 需要能在你电脑上运行命令的助手" in body
+    # the bootstrap comes before the workflow
+    assert positions[-1] < body.index("## 流程")
+    # --project keeps the working directory; --directory would break the relative paths of the user's files
+    assert "--directory" in body and "不变" in body
+
+
+def test_the_readme_gives_the_same_first_run_commands_as_the_skill():
+    _, body = read_skill()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needle in ("uv run --project", "https://astral.sh/uv/install.sh", "python -m pip install", "paiban-gou --version"):
+        assert needle in body and needle in readme, needle
+
+
+def test_the_codex_default_prompt_and_name():
+    data = yaml.safe_load((ROOT / "agents" / "openai.yaml").read_text(encoding="utf-8"))
+    assert data["interface"]["display_name"] == "排版狗"
+    assert "$paiban-gou" in data["interface"]["default_prompt"]
+    assert set(data["interface"]) == {"display_name", "short_description", "default_prompt"}  # no icon field is documented

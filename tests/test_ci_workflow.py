@@ -26,7 +26,7 @@ def test_the_matrix_covers_every_supported_python():
 
 
 def test_jobs_and_their_gates():
-    assert set(WORKFLOW["jobs"]) == {"test", "schema", "render-smoke", "render"}
+    assert set(WORKFLOW["jobs"]) == {"test", "schema", "skill", "render-smoke", "render"}
     assert WORKFLOW["jobs"]["render"]["needs"] == "render-smoke"
     # the assertions were checked against the PDFs of the first runs, so a red render job fails the workflow
     assert "continue-on-error" not in WORKFLOW["jobs"]["render"]
@@ -86,3 +86,9 @@ def test_the_font_mapping_names_the_two_school_fonts():
 def test_every_job_has_a_timeout():
     for name, job in WORKFLOW["jobs"].items():
         assert isinstance(job.get("timeout-minutes"), int) and 0 < job["timeout-minutes"] <= 60, name
+
+
+def test_the_skill_job_runs_the_validator_without_installing_anything():
+    runs = [s.get("run", "") for s in steps("skill")]
+    assert "python3 scripts/validate_skill.py" in runs
+    assert not any(run.startswith(("uv ", "pip ")) for run in runs)

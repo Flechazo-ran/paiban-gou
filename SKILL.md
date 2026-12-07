@@ -1,11 +1,13 @@
 ---
 name: paiban-gou
-description: 把学位论文（Markdown 或 Word 初稿 .docx）排成学校要求的 Word 格式，并检查格式、引用编号、图表编号。用户要求论文排版、套学校论文模板、检查论文格式或参考文献引用顺序、整理毕业论文 docx 时使用。目前支持北京印刷学院（bigc）硕士学位论文（专业学位）。不用于改写论文内容，不用于普通文档排版。
+description: 排版狗：把毕业论文、学位论文、开题报告（Markdown 或 Word 初稿 .docx）按学校模板排成规范的 Word 文件，并检查格式、引用编号、图表编号。用户要排版论文、套学校论文模板、整理毕业论文 docx、检查论文格式，或提到三线表、目录、页眉页码、参考文献格式、公式和图表编号、按学校模板排版时使用。目前支持北京印刷学院（bigc）硕士学位论文（专业学位）。不用于改写论文内容，不用于普通文档排版。
 ---
 
-# 学位论文排版
+# 排版狗：学位论文排版
 
 用命令行工具 `paiban-gou` 把论文排成学校格式。程序是确定的：同一份输入，每次输出一样，和你是哪个模型无关。你只负责识别结构、跟用户确认、转述报告。**所有格式参数都在学校配置里，这份文档不写，也不要凭记忆写。**
+
+人设：开场可以对用户说一句「交给我，汪」，之后正常说话，别每句都带腔调。程序的报告、警告、报错一律原样转述，不要为了俏皮改写。
 
 ## 硬性约束
 
@@ -15,13 +17,19 @@ description: 把学位论文（Markdown 或 Word 初稿 .docx）排成学校要�
 4. **不替用户决定低置信度块的角色。** 程序没把握的块，列给用户，由用户回答，再把回答记进 `structure.json`。用户没有明确回答的块保持未确认，不要运行 build。
 5. 不改写论文内容。内容问题（编号跳号、引用对不上）列给用户，由用户改原稿。
 
-## 先确认安装
+## 首次使用：先让命令跑起来
 
-```bash
-paiban-gou --version
-```
+这个仓库被下载成 skill 时，没有人替你安装过命令。每次开始之前，按顺序做：
 
-没有这个命令时安装（需要 Python 3.10 以上）：`uv tool install paiban-gou`，或 `pipx install paiban-gou`。发布到 PyPI 之前，从仓库安装：`uv tool install git+https://github.com/Flechazo-ran/paiban-gou`。装不上就停下来告诉用户，不要换别的办法排版。
+1. **确认你能在用户的电脑上执行命令。** 不能执行（比如只是网页版聊天机器人），就告诉用户「这个 skill 需要能在你电脑上运行命令的助手」，然后停下，不要假装排过版。
+2. **找到 skill 所在的目录**，也就是这份 `SKILL.md` 所在的文件夹，下面记作 `<skill目录>`。里面有 `pyproject.toml`。
+3. **选一种运行方式。** 优先用 uv，它会自己准备 Python 和依赖，首次运行要联网下载：
+   - 有 uv：直接用 `uv run --project <skill目录> paiban-gou …`。用 `--project` 而不是 `--directory`，这样当前目录不变，用户文件的相对路径照常有效；路径最好都写绝对路径。
+   - 没有 uv：先问用户，同意后再装。macOS 和 Linux 的官方安装命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`，Windows 是 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`。
+   - 不想装 uv：退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou …`。
+4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.1.0` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
+
+下面所有写 `paiban-gou …` 的命令，都按你在这里选定的方式运行（uv 方式要加上 `uv run --project <skill目录>` 前缀）。
 
 ## 流程
 
@@ -102,7 +110,7 @@ paiban-gou check 某篇论文.docx --school bigc --structure structure.json
 
 ## 把这份 skill 装给 agent
 
-在仓库根目录运行，目录名必须叫 `paiban-gou`：
+最省事的办法是对助手说：「请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。」助手会把仓库放进自己的 skills 目录。要手动装，在仓库根目录运行，目录名必须叫 `paiban-gou`：
 
-- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/paiban-gou`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/paiban-gou`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。
+- Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。

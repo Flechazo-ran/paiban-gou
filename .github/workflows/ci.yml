@@ -42,6 +42,14 @@ jobs:
           OOXML_XSD_DIR: ${{ runner.temp }}/ooxml-xsd
         run: uv run pytest -q
 
+  skill:
+    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that the repository installs as a skill (the runner's own python3, no packages)
+        run: python3 scripts/validate_skill.py
+
   render-smoke:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
