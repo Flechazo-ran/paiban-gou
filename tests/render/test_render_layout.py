@@ -1,0 +1,113 @@
+"""Layout assertions on the LibreOffice rendering (a regression baseline, not a stand-in for Word or WPS).
+
+Written without having seen LibreOffice's output: every threshold and every way of reading the PDF below is
+"to be confirmed on the first CI run". Open the uploaded PDFs next to a failing assertion before changing it.
+"""
+import re
+
+import pytest
+
+from pdf_helpers import footer_number, header_right, horizontal_rules, pages_with, title_tops
+
+pytestmark = pytest.mark.render
+
+LEFT = "北京印刷学院硕士学位论文"
+TITLE_TOLERANCE_PT = 2.5
+
+
+def squeeze(texts):
+    """Drop consecutive repeats: a part that spans several pages shows its header text once."""
+    out = []
+    for t in texts:
+        if not out or out[-1] != t:
+            out.append(t)
+    return out
+
+
+def check_page_numbers(doc):
+    numbers = [footer_number(page) for page in doc]
+    assert None not in numbers, f"pages without a readable page number: {[n + 1 for n, v in enumerate(numbers) if v is None]}"
+    kinds = [kind for kind, _ in numbers]
+    front = kinds.index("arabic")
+    assert set(kinds[:front]) == {"roman"} and set(kinds[front:]) == {"arabic"}, kinds
+    assert [v for _, v in numbers[:front]] == list(range(1, front + 1))  # I, II, III ...
+    assert [v for _, v in numbers[front:]] == list(range(1, len(numbers) - front + 1))  # 1, 2, 3 ...
+    return front
+
+
+def check_headers(doc, plans):
+    rights = [header_right(page, LEFT) for page in doc]
+    assert None not in rights, f"pages without the school header: {[n + 1 for n, v in enumerate(rights) if v is None]}"
+    assert squeeze(rights) == squeeze([plan.header_right.replace(" ", "") for plan in plans])
+
+
+def check_chapter_titles(doc, minimum):
+    tops = title_tops(doc)
+    assert len(tops) >= minimum, tops
+    assert len({page for page, _ in tops}) == len(tops)  # every chapter starts its own page
+    heights = [y for _, y in tops]
+    assert max(heights) - min(heights) <= TITLE_TOLERANCE_PT, tops
+
+
+def test_markdown_page_numbers(markdown_pdf):
+    front = check_page_numbers(markdown_pdf)
+    assert front >= 6  # abstract, abstract in English, contents, two lists, symbols
+    assert title_tops(markdown_pdf)[0][0] == front  # chapter 1 is the first page with an Arabic number
+
+
+def test_markdown_headers_follow_the_sections(markdown_pdf, markdown_plans):
+    check_headers(markdown_pdf, markdown_plans)
+
+
+def test_markdown_chapter_titles_start_at_the_same_height(markdown_pdf):
+    check_chapter_titles(markdown_pdf, 4)
+
+
+def test_markdown_contents_and_lists_are_filled(markdown_pdf):
+    contents = [p for p in markdown_pdf if header_right(p, LEFT) == "目录"]
+    text = "".join("".join(p.get_text("text").split()) for p in contents)
+    assert "请右键更新域以生成目录" not in text
+    assert "第1章" in text and "引言" in text and re.search(r"\d", text)
+    figures = "".join("".join(p.get_text("text").split()) for p in markdown_pdf if header_right(p, LEFT) == "图清单")
+    assert "请右键更新域以生成清单" not in figures and "图1-1" in figures
+
+
+def test_markdown_three_line_table_rules(markdown_pdf):
+    body = [n for n in pages_with(markdown_pdf, "表3-1数据集") if header_right(markdown_pdf[n], LEFT) == "实验与分析"]
+    assert body, "the caption of 表3-1 was not found on a page of the chapter"
+    page = markdown_pdf[body[0]]
+    caption_y = page.search_for("表3-1")[0].y0
+    below = [thickness for y, thickness in horizontal_rules(page) if y > caption_y]
+    assert len(below) >= 3
+    assert below[:3] == pytest.approx([1.5, 0.75, 1.5], abs=0.3)  # top, header and bottom rule
+
+
+def test_markdown_both_declarations_are_on_the_last_page(markdown_pdf):
+    last = "".join(markdown_pdf[-1].get_text("text").split())
+    assert "独创性声明" in last and "学位论文授权使用声明" in last and "导师签名" in last
+    assert pages_with(markdown_pdf, "导师签名") == [markdown_pdf.page_count - 1]
+
+
+def test_markdown_fonts_are_the_mapped_open_fonts(markdown_pdf):
+    names = {font[3] for page in markdown_pdf for font in page.get_fonts()}
+    for expected in ("NotoSerifCJK", "NotoSansCJK", "LiberationSerif"):
+        assert any(expected in name for name in names), (expected, sorted(names))
+
+
+def test_markdown_formulas_use_a_math_font(markdown_pdf):
+    """The formulas are set in Cambria Math, which ci/fonts.conf maps to Latin Modern Math. A text font in its place
+    (Liberation Serif, say) would set the formulas without the math tables and change their layout."""
+    names = {font[3].lower() for page in markdown_pdf for font in page.get_fonts()}
+    assert any("latinmodern" in name or "lmmath" in name for name in names), sorted(names)
+
+
+def test_word_page_numbers(word_pdf):
+    check_page_numbers(word_pdf)
+
+
+def test_word_headers_follow_the_sections(word_pdf, word_build):
+    check_headers(word_pdf, word_build.plans)
+
+
+def test_word_chapter_titles_start_at_the_same_height(word_pdf):
+    check_chapter_titles(word_pdf, 2)
