@@ -76,7 +76,7 @@ The assistant must be able to run commands on your computer.
 
 ## What it will not do
 
-It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. You copy the declaration-page text from the school template yourself (the repository holds only the structure, see the Chinese [README](README.md#声明页原文要自己从学校模板复制)). It does not make cover pages, handle tracked changes (it stops and asks you to accept or reject them), generate "(续表)" continuation marks, check the reference entry style, or read BibTeX or Zotero. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
+It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. You copy the declaration-page text from the school template yourself (the repository holds only the structure, see the Chinese [README](README.md#声明页原文要自己从学校模板复制)). It does not make cover pages: the cover at the start of a Word draft is dropped (analyze and build say which blocks), so make it from the school's cover template. It does not handle tracked changes (it stops and asks you to accept or reject them), generate "(续表)" continuation marks, check the reference entry style, or read BibTeX or Zotero. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
 
 ## Layout, changelog, license
 

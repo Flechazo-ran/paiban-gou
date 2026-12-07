@@ -28,7 +28,7 @@ from lxml import etree
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_analyzer import headings_without_parent
 from paiban_gou.analyze.docx_preflight import find_textboxes, open_docx, preflight
-from paiban_gou.analyze.docx_reader import BLOCK_TAGS, BODY_MARKER_TAGS, M, W, field_kinds, fields_of, in_textbox, para_text
+from paiban_gou.analyze.docx_reader import BLOCK_TAGS, BODY_MARKER_TAGS, M, W, field_kinds, fields_of, in_textbox, norm, para_text
 from paiban_gou.build import docx_blocks as blocks_
 from paiban_gou.build.docx_citations import has_citation, superscript_citations
 from paiban_gou.build.docx_clean import StyleMap, clean_note_part, clean_paragraph, fix_numbering, replace_styles
@@ -524,6 +524,24 @@ def _ranges(indexes: list[int]) -> str:
     return "第 " + "、".join(parts) + " 个块"
 
 
+def _cover_warnings(structure) -> list[BuildWarning]:
+    """The dropped blocks at the start of the draft, up to the abstract or the table of contents title: the cover and
+    the title page. The copy starts with the abstract, and a student who does not know that thinks the cover was lost
+    by mistake. The draft's own "摘要" or "目录" title is dropped too (the build writes its own) and is not counted."""
+    lead = []
+    for block in structure.blocks:
+        text = norm(block.text)
+        if block.role != "discard" or text in pat.ABSTRACT_TITLES or text.lower() in pat.ABSTRACT_EN_TITLES \
+                or text in pat.LIST_TITLES:
+            break
+        lead.append(block)
+    if not any(b.text.strip() for b in lead):
+        return []
+    return [BuildWarning("cover", "初稿开头的封面、题名页没有排进副本。"
+                                  "排版狗不生成封面和题名页，请用学校的封面模板另做，交稿时放在最前面",
+                         _ranges([b.index for b in lead]))]
+
+
 def _landscape_warnings(doc) -> list[BuildWarning]:
     """The build writes portrait pages only: the blocks of every landscape section of the draft are listed."""
     blocks, section, landscape = 0, [], []
@@ -730,6 +748,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
                  for i in find_textboxes(doc)]
 
     warnings += _landscape_warnings(doc)
+    warnings += _cover_warnings(structure)
     kept, dropped, trailing = _collect_items(structure, blocks, doc)
     _check_fields(blocks, {item.index for item in dropped})
     for item in dropped:
