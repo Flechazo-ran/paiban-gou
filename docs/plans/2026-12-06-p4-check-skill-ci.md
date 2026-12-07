@@ -12,7 +12,7 @@
 
 ## 范围
 
-P1～P3 在 main（16c8291）上已经完成：项目骨架、LaTeX 转 OMML、Markdown 路径、Word 初稿路径，949 个测试。这份计划是最后一份，对应设计文档 §8（检查）、§9（Agent 工作流程）、§10（渲染测试和 CI）、§11（仓库边界）、§13（版本）。
+P1～P3 在 main 上已经完成（写这份计划时 main 是 3227edc，其中包含对 `docx_renumber._field_names` 的一处修复）：项目骨架、LaTeX 转 OMML、Markdown 路径、Word 初稿路径，949 个测试。这份计划是最后一份，对应设计文档 §8（检查）、§9（Agent 工作流程）、§10（渲染测试和 CI）、§11（仓库边界）、§13（版本）。
 
 | 任务 | 做什么 |
 |---|---|
@@ -36,7 +36,9 @@ P1～P3 在 main（16c8291）上已经完成：项目骨架、LaTeX 转 OMML、M
 
 ## 这份计划验证过什么，没验证什么
 
-**验证过的：** 计划作者在临时克隆（从 main 16c8291 克隆，`uv sync`）里，把本计划里每个「写入」「追加」「替换」块和每条 Run 命令按顺序执行了一遍：写测试、确认测试失败、写实现、确认通过、提交。文件内容就是计划里的代码块（用脚本从计划里提取，没有重新敲）。最后从干净克隆完整重放了一次，全部通过。重放后 `uv run pytest -q` 是 1073 passed、16 skipped、13 deselected（deselected 是 13 个 `render` 测试，本机默认不选；skipped 是 P2、P3 就有的 schema 测试，设了 `OOXML_XSD_DIR` 就不 skip）；设了 `OOXML_XSD_DIR` 时 1089 passed。Python 3.10 和 3.13 各跑了全量测试，通过。重放过程中有一次 Python 3.10 的全量测试里 P3 的 `tests/word_draft/test_renumber.py::test_a_cross_reference_field_is_not_changed_and_is_warned` 失败了一次，原因不明（这条测试和本计划的代码无关）；之后单独跑 25 次、3.10 全量再跑 3 次都通过，没有复现。如果执行时遇到，先单独重跑。
+**验证过的：** 计划作者在临时克隆（从 main 3227edc 克隆，`uv sync`）里，把本计划里每个「写入」「追加」「替换」块和每条 Run 命令按顺序执行了一遍：写测试、确认测试失败、写实现、确认通过、提交。文件内容就是计划里的代码块（用脚本从计划里提取，没有重新敲）。最后从干净克隆完整重放了一次，全部通过。重放后 `uv run pytest -q` 是 1105 passed、16 skipped、14 deselected；设了 `OOXML_XSD_DIR` 时 1121 passed（没有 skipped）（deselected 是 `render` 标记的测试，本机默认不选；skipped 是 P2、P3 就有的 schema 测试，设了 `OOXML_XSD_DIR` 就不 skip）。Python 3.10 和 3.13 各跑了全量测试，通过。
+
+**审核后的改动（2026-12-07，对照审核记录）：** 解析器不再把缺省字号当 10 磅，加粗、斜体按切换属性处理，主题字体用真实的 theme XML 加 `w:lang` 解析并有测试（Task 2）；格式检查补了下划线、颜色、荧光笔、底纹、删除线、字符样式，符号表标题也检查（Task 4）；表格遇到条件样式只把受影响的属性标成未判定，直接写的边框照常检查（Task 2、5）；页眉检查补了右侧文字、下边框、右对齐制表位、每节自己的页眉、分节符类型（Task 5）；脚注被多处引用时只扫一次，全角连字符的引用范围有测试（Task 6）；问题样本逐条断言级别、code、位置和完整消息（Task 10）；声明页只比声明片段那么多段，多出来的段落单独给警告（Task 8）；CI 改成 `uv sync --locked`、action 锁定到提交 SHA、公式字体映射到 Latin Modern Math、写明 `render` 在去掉 `continue-on-error` 之前不是发布门禁（Task 14）；首次 CI 冒烟是硬门槛，真实初稿的步骤只在文件存在时执行，声明页方案 B 之后要重跑相关测试、打包测试和全量测试（Task 15、17）；打包测试在没有网络时跳过并说明原因，新学校的验收测试先检查配置兼容（Task 12、16）；`basedOn` 有环标未判定，罗马数字严格校验，`convert_plain` 用独立的临时 profile，`fetch_xsd.py` 按文件名找成员并校验必需的 XSD（Task 2、14、15）。上一版重放里 P3 的那条偶发失败（`test_a_cross_reference_field_is_not_changed_and_is_warned`）是 `docx_renumber._field_names` 用 `id()` 做 key 引起的，main 上的 3227edc 已经修了，这一版是基于它重放的。
 
 **没法在本机验证的（标「CI 首次运行时核实」）：**
 
@@ -56,7 +58,8 @@ P1～P3 在 main（16c8291）上已经完成：项目骨架、LaTeX 转 OMML、M
 2. **§10「合规样本经过 analyze、build、check 要求零错误」：P3 的合规样本做不到。** 它为了测试 build 而写，内容上引用了 [1]～[6] 但只列了 3 条参考文献，还有一句以「表A-1」开头却没有这张表的话。Task 10 在样本的副本上把这几处改对再测，不改 P3 的样本和测试。
 3. **§4 的仓库结构写的是 `checker/`，实际包名是 `check/`**（和 `analyze/`、`build/` 的命名一致）。
 4. **§10「页码格式（罗马数字转阿拉伯数字）」**：LibreOffice 的 PDF 不写页码标签，所以从页脚文字读，再把罗马数字转成数字。
-5. **§8 的格式比较只比 profile 里有的属性**：对齐、行距、段前段后、缩进、中西文字体、字号、加粗、整段斜体、三线表的线、页面设置、页眉文字、页码域和格式。颜色、下划线、荧光笔、底纹 profile 里没有，所以不查（build 会清掉它们，设计 §3.3 第 33、35 条）。
+5. **§8 的格式比较覆盖 profile 里有的属性和设计第 35 条要求清掉的格式**：对齐、行距、段前段后、缩进、中西文字体、字号、加粗、整段斜体、三线表的线、页面设置、页眉（文字、下边框、制表位、每节自己的页眉）、页码域和格式，以及下划线、颜色、荧光笔、底纹、删除线、字符样式（脚注引用和超链接这两个程序自己用的字符样式除外）。程序自己写的红字不报格式错误：占位文字（C00000）由占位检查报错，转不了的 LaTeX 公式（FF0000，以 `$` 开头）列进「需人工核对」。
+5a. **解析不了的不猜**：缺省字号、两层以上样式同时设了加粗或斜体、没有 `w:lang` 又没有 `ea` 字体名的主题字体、条件表格样式设的那几个属性、`basedOn` 有环，都标「未判定」。Word 在没有任何字号时用 10 磅、切换属性的异或细节，计划作者没有在规范原文里核实，所以走「未判定」。
 6. **P1～P3 留下的两个打包问题**在 Task 12、14 里修了：wheel 里没有 `schools/`（`pip install` 之后 `--school bigc` 会找不到配置）；`.gitignore` 里写 `build/` 会让 hatchling 把 `src/thesis_format/build/` 一起排除（测试抓到过，所以写成 `/build/`）。
 7. **§11「声明页原文能不能公开，要用户决定」**：做不了决定，Task 17 的检查点里给了两种做法，B 做法在临时克隆里试过。
 
@@ -269,7 +272,13 @@ git commit -q -m "feat(check): findings and the three-level Markdown report" -m 
 - Test: `tests/check/conftest.py`
 - Test: `tests/check/test_resolve.py`
 
-规则：直接格式 → 字符样式 → 段落样式（沿 `basedOn` 链）→ 表格样式 → `docDefaults`，每个属性单独合并，高优先级只盖住它自己设了的属性。主题字体（`asciiTheme` 等）从主题部件取字体名。解析不了的属性不猜：表格条件样式（`w:tblStylePr`）、来自自动编号的缩进，记进 `unresolved`，调用方标「未判定」。加粗、斜体在样式链上按普通覆盖处理，不做 Word 的异或（计划里写明，作为已知简化）。
+规则：直接格式 → 字符样式 → 段落样式（沿 `basedOn` 链）→ 表格样式 → `docDefaults`，每个属性单独合并，高优先级只盖住它自己设了的属性。解析不了的属性不猜，记进 `unresolved`，调用方标「未判定」：
+
+- **字号**：样式链、`docDefaults` 里都没有 `w:sz` 时，`size_pt` 是 `None`、标「size」未判定。（Word 在这种情况下用 10 磅，但计划作者没有在规范原文里核实这一条，所以不把 10 磅当作已知值；build 生成的文档总有 `docDefaults` 字号，不受影响。）
+- **加粗、斜体、删除线（切换属性）**：ECMA-376 17.7.3 规定这类属性在「表格样式、段落样式、字符样式」几层之间是切换（异或）的，同一类样式沿 `basedOn` 链则是最近的一层说了算。直接格式总是绝对值。实现：直接格式有就用它；否则收集 `docDefaults`、表格样式链、段落样式链、字符样式链各自「最近一层」的值，只有一层说了话，或者几层说的全是「关」，结果就确定；其余情况（两层以上，其中有「开」）是真正的切换，异或的细节没有在规范原文里逐条核实，标「bold」「italic」「strike」未判定，不猜。
+- **主题字体**：`asciiTheme`、`hAnsiTheme` 取主题部件里对应的 `latin` 字体；`eastAsiaTheme` 先取主题里 `ea` 的字体名，空的话按 `w:lang` 的 `eastAsia` 属性（`zh-CN` 对应 `Hans`，`zh-TW`、`zh-HK` 对应 `Hant`，`ja-JP` 对应 `Jpan`，`ko-KR` 对应 `Hang`）取 `<a:font script="…">`；**没有 `w:lang` 且 `ea` 是空的，就取不到，标未判定，不猜**。
+- **表格条件样式（`w:tblStylePr`）**：只把条件样式里写了的那几个属性标成未判定（比如它写了 `w:b`，只有「加粗」未判定），并且段落样式、字符样式、直接格式里写了的属性不受影响（它们优先级更高）。
+- 来自自动编号的缩进、以「行」为单位的段前段后、`basedOn` 有环：标未判定。
 
 - [ ] **Step 1: 写测试用的构造函数和失败的测试**
 
@@ -306,8 +315,13 @@ def doc_with():
 写入 `tests/check/test_resolve.py`：
 
 ```python
+from docx.opc.constants import CONTENT_TYPE as CT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+
 from thesis_format.analyze.docx_reader import W, body_blocks
-from thesis_format.check.resolve import Resolver
+from thesis_format.check.resolve import Resolver, parse_theme
 
 STYLES = """
 <w:docDefaults>
@@ -322,13 +336,36 @@ STYLES = """
   <w:pPr><w:spacing w:after="200"/><w:ind w:hanging="360"/></w:pPr></w:style>
 <w:style w:type="character" w:styleId="Big"><w:name w:val="Big"/><w:rPr><w:sz w:val="24"/><w:b/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Numbered"><w:name w:val="Numbered"/><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="BoldPara"><w:name w:val="BoldPara"/><w:rPr><w:b/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="BoldBase"><w:name w:val="BoldBase"/><w:rPr><w:b/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="UnboldChild"><w:name w:val="UnboldChild"/><w:basedOn w:val="BoldBase"/><w:rPr><w:b w:val="0"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="Unbold"><w:name w:val="Unbold"/><w:rPr><w:b w:val="0"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Loop1"><w:name w:val="Loop1"/><w:basedOn w:val="Loop2"/></w:style>
+<w:style w:type="paragraph" w:styleId="Loop2"><w:name w:val="Loop2"/><w:basedOn w:val="Loop1"/></w:style>
 <w:style w:type="table" w:styleId="Fancy"><w:name w:val="Fancy"/>
-  <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>
+  <w:tblStylePr w:type="firstRow"><w:pPr><w:jc w:val="right"/></w:pPr><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>
 """
+
+#: the fonts part of an Office theme, as Word writes it (the East Asian typeface is empty, scripts are listed)
+THEME = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office"><a:themeElements>
+<a:fontScheme name="Office">
+<a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/>
+<a:font script="Hans" typeface="等线 Light"/><a:font script="Jpan" typeface="游ゴシック Light"/></a:majorFont>
+<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/>
+<a:font script="Hans" typeface="等线"/><a:font script="Hant" typeface="新細明體"/><a:font script="Jpan" typeface="游明朝"/></a:minorFont>
+</a:fontScheme></a:themeElements></a:theme>""".encode("utf-8")
 
 
 def first(doc, tag="p"):
     return next(b for b in body_blocks(doc) if b.tag == W + tag)
+
+
+def run_of(doc_with, body, styles=STYLES, **kwargs):
+    """The format of the first run of the first paragraph of ``body``."""
+    doc = doc_with(styles, body)
+    p = first(doc)
+    return Resolver(doc, **kwargs).run_format(p.find(W + "r"), p)
 
 
 def test_paragraph_properties_merge_one_attribute_at_a_time(doc_with):
@@ -352,54 +389,146 @@ def test_default_paragraph_style_applies_without_pstyle(doc_with):
 def test_run_fonts_size_and_bold_come_from_every_level(doc_with):
     body = ('<w:p><w:pPr><w:pStyle w:val="A"/></w:pPr><w:r><w:rPr><w:rStyle w:val="Big"/>'
             '<w:rFonts w:eastAsia="楷体"/></w:rPr><w:t>x</w:t></w:r></w:p>')
-    doc = doc_with(STYLES, body)
-    p = first(doc)
-    fmt = Resolver(doc).run_format(p.find(W + "r"), p)
+    fmt = run_of(doc_with, body)
     assert fmt.east_asia == "楷体"  # direct
     assert fmt.ascii == "Arial"  # paragraph style A
-    assert fmt.size_pt == 12.0 and fmt.bold  # character style Big
-    assert not fmt.italic and not fmt.superscript
+    assert fmt.size_pt == 12.0 and fmt.bold is True  # character style Big; only one level says bold
+    assert fmt.italic is False and not fmt.superscript and fmt.char_style == "Big"
 
 
-def test_default_size_comes_from_doc_defaults(doc_with):
-    doc = doc_with(STYLES, "<w:p><w:r><w:t>x</w:t></w:r></w:p>")
+def test_size_comes_from_doc_defaults_and_is_unresolved_when_nothing_sets_it(doc_with):
+    assert run_of(doc_with, "<w:p><w:r><w:t>x</w:t></w:r></w:p>").size_pt == 10.5
+    bare = '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+    fmt = run_of(doc_with, "<w:p><w:r><w:t>x</w:t></w:r></w:p>", styles=bare)
+    assert fmt.size_pt is None and "size" in fmt.unresolved
+```
+
+追加到 `tests/check/test_resolve.py` 末尾：
+
+```python
+
+
+def theme_blob(ea_minor: str = "") -> bytes:
+    return THEME.replace('<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/>'.encode(),
+                         f'<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="{ea_minor}"/>'.encode())
+
+
+EA_RUN = ('<w:p><w:r><w:rPr><w:rFonts w:eastAsiaTheme="minorEastAsia" w:asciiTheme="minorHAnsi" w:ascii="Arial"/>{lang}'
+          '</w:rPr><w:t>x</w:t></w:r></w:p>')
+
+
+def test_parse_theme_reads_the_font_scheme():
+    theme = parse_theme(THEME)
+    assert (theme["minorHAnsi"], theme["minorEastAsia"], theme["minor:Hans"]) == ("Calibri", "", "等线")
+    assert (theme["majorAscii"], theme["minor:Jpan"], theme["minor:Hant"]) == ("Calibri Light", "游明朝", "新細明體")
+
+
+def test_theme_fonts_follow_the_language_of_the_run(doc_with):
+    theme = parse_theme(THEME)
+    zh = run_of(doc_with, EA_RUN.format(lang='<w:lang w:eastAsia="zh-CN"/>'), theme=theme)
+    assert (zh.east_asia, zh.ascii) == ("等线", "Calibri")  # a theme name beats the explicit Arial of the same element
+    for lang, expected in (("zh-TW", "新細明體"), ("ja-JP", "游明朝")):
+        assert run_of(doc_with, EA_RUN.format(lang=f'<w:lang w:eastAsia="{lang}"/>'), theme=theme).east_asia == expected
+
+
+def test_without_a_language_an_empty_east_asian_theme_font_is_not_guessed(doc_with):
+    fmt = run_of(doc_with, EA_RUN.format(lang=""), theme=parse_theme(THEME))
+    assert fmt.east_asia is None and "font" in fmt.unresolved
+    named = run_of(doc_with, EA_RUN.format(lang=""), theme=parse_theme(theme_blob("宋体")))  # the theme names the typeface itself
+    assert named.east_asia == "宋体" and "font" not in named.unresolved
+
+
+def test_the_theme_part_of_the_document_is_read(doc_with):
+    doc = doc_with(STYLES, EA_RUN.format(lang='<w:lang w:eastAsia="zh-CN"/>'))
+    doc.part.relate_to(Part(PackURI("/word/theme/theme1.xml"), CT.OFC_THEME, THEME, doc.part.package), RT.THEME)
     p = first(doc)
-    assert Resolver(doc).run_format(p.find(W + "r"), p).size_pt == 10.5
-
-
-def test_theme_fonts(doc_with):
-    body = ('<w:p><w:r><w:rPr><w:rFonts w:eastAsiaTheme="minorEastAsia" w:asciiTheme="minorHAnsi" w:ascii="Arial"/>'
-            '<w:lang w:eastAsia="zh-CN"/></w:rPr><w:t>x</w:t></w:r></w:p>')
-    doc = doc_with(STYLES, body)
-    p = first(doc)
-    theme = {"minorEastAsia": "", "minor:Hans": "宋体", "minorHAnsi": "Calibri"}
-    fmt = Resolver(doc, theme=theme).run_format(p.find(W + "r"), p)
-    assert (fmt.east_asia, fmt.ascii) == ("宋体", "Calibri")  # the theme name beats the explicit one
-    assert Resolver(doc, theme={}).run_format(p.find(W + "r"), p).east_asia is None  # not guessed
+    assert Resolver(doc).run_format(p.find(W + "r"), p).east_asia == "等线"
 
 
 def test_indent_from_numbering_is_unresolved_unless_set_directly(doc_with):
     body = ('<w:p><w:pPr><w:pStyle w:val="Numbered"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>'
             '<w:p><w:pPr><w:pStyle w:val="Numbered"/><w:ind w:left="0"/></w:pPr><w:r><w:t>y</w:t></w:r></w:p>')
     doc = doc_with(STYLES, body)
-    one, two = [b for b in body_blocks(doc)]
+    one, two = body_blocks(doc)
     resolver = Resolver(doc)
     assert "indent" in resolver.paragraph_format(one).unresolved
     assert "indent" not in resolver.paragraph_format(two).unresolved
 
 
-def test_table_conditional_style_is_unresolved(doc_with):
-    body = ('<w:tbl><w:tblPr><w:tblStyle w:val="Fancy"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p>'
-            '</w:tc></w:tr></w:tbl>')
+TABLE = '<w:tbl><w:tblPr><w:tblStyle w:val="Fancy"/></w:tblPr><w:tr><w:tc>{p}</w:tc></w:tr></w:tbl>'
+
+
+def test_a_conditional_table_style_only_makes_the_properties_it_sets_unresolved(doc_with):
+    doc = doc_with(STYLES, TABLE.format(p="<w:p><w:r><w:t>x</w:t></w:r></w:p>"))
+    p = next(first(doc, "tbl").iter(W + "p"))
+    resolver = Resolver(doc)
+    assert resolver.paragraph_format(p).unresolved == {"align"}  # the style sets jc and bold, nothing else
+    run = resolver.run_format(p.find(W + "r"), p)
+    assert run.unresolved == {"bold"} and run.bold is None and run.size_pt == 10.5
+
+
+def test_direct_formatting_beats_the_conditional_style(doc_with):
+    cell = '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>x</w:t></w:r></w:p>'
+    doc = doc_with(STYLES, TABLE.format(p=cell))
+    p = next(first(doc, "tbl").iter(W + "p"))
+    resolver = Resolver(doc)
+    run = resolver.run_format(p.find(W + "r"), p)
+    assert resolver.paragraph_format(p).unresolved == set() and run.unresolved == set() and run.bold is False
+
+
+def test_bold_toggles_between_style_types_but_not_along_a_basedon_chain(doc_with):
+    def bold(style, run_props=""):
+        body = f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:rPr>{run_props}</w:rPr><w:t>x</w:t></w:r></w:p>'
+        return run_of(doc_with, body)
+
+    assert bold("BoldPara").bold is True  # one level says bold
+    assert bold("UnboldChild").bold is False  # the nearest style of one basedOn chain wins
+    both = bold("BoldPara", '<w:rStyle w:val="Big"/>')  # paragraph style and character style: a real toggle
+    assert both.bold is None and "bold" in both.unresolved and both.size_pt == 12.0
+    off = bold("BoldPara", '<w:rStyle w:val="Unbold"/>')
+    assert off.bold is None and "bold" in off.unresolved
+    assert bold("BoldPara", '<w:rStyle w:val="Big"/><w:b w:val="0"/>').bold is False  # direct formatting is absolute
+    assert bold("A", '<w:rStyle w:val="Unbold"/>').bold is False  # nothing is bold
+
+
+def test_a_basedon_loop_is_unresolved(doc_with):
+    body = '<w:p><w:pPr><w:pStyle w:val="Loop1"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>'
     doc = doc_with(STYLES, body)
-    cell_p = next(first(doc, "tbl").iter(W + "p"))
-    assert "table_style" in Resolver(doc).paragraph_format(cell_p).unresolved
-    assert "table_style" in Resolver(doc).run_format(cell_p.find(W + "r"), cell_p).unresolved
+    p = first(doc)
+    assert "style_chain" in Resolver(doc).paragraph_format(p).unresolved
+    assert "style_chain" in Resolver(doc).run_format(p.find(W + "r"), p).unresolved
+
+
+def test_underline_colour_highlight_shading_strike_and_character_style(doc_with):
+    loud = ('<w:p><w:r><w:rPr><w:u w:val="single"/><w:color w:val="FF0000"/><w:highlight w:val="yellow"/>'
+            '<w:shd w:val="clear" w:fill="FFFF00"/><w:strike/></w:rPr><w:t>x</w:t></w:r></w:p>')
+    fmt = run_of(doc_with, loud)
+    assert (fmt.underline, fmt.color, fmt.highlight, fmt.shaded, fmt.strike) == (True, "FF0000", True, True, True)
+    quiet = ('<w:p><w:r><w:rPr><w:u w:val="none"/><w:color w:val="auto"/><w:highlight w:val="none"/>'
+             '<w:shd w:val="clear" w:fill="auto"/></w:rPr><w:t>x</w:t></w:r></w:p>')
+    fmt = run_of(doc_with, quiet)
+    assert (fmt.underline, fmt.color, fmt.highlight, fmt.shaded, fmt.strike) == (False, "auto", False, False, False)
+    plain = run_of(doc_with, "<w:p><w:r><w:t>x</w:t></w:r></w:p>")
+    assert (plain.underline, plain.color, plain.highlight, plain.shaded, plain.char_style) == (False, None, False, False, None)
+
+
+def test_paragraph_border_and_tab_stops_are_merged_and_cleared(doc_with):
+    header = ('<w:style w:type="paragraph" w:styleId="H"><w:name w:val="H"/><w:basedOn w:val="Normal"/><w:pPr>'
+              '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1"/></w:pBdr>'
+              '<w:tabs><w:tab w:val="center" w:pos="4320"/><w:tab w:val="right" w:pos="8504"/></w:tabs></w:pPr></w:style>')
+    body = ('<w:p><w:pPr><w:pStyle w:val="H"/><w:tabs><w:tab w:val="clear" w:pos="4320"/></w:tabs></w:pPr>'
+            '<w:r><w:t>x</w:t></w:r></w:p>')
+    doc = doc_with(STYLES + header, body)
+    fmt = Resolver(doc).paragraph_format(first(doc))
+    assert fmt.border_bottom == ("single", 4) and fmt.tabs == {8504: "right"}
 ```
-- [ ] **Step 2: 运行测试，确认失败**
 
 Run: `uv run pytest tests/check/test_resolve.py -q`
-Expected: FAIL，报 `ModuleNotFoundError: No module named 'thesis_format.check.resolve'`
+Expected: FAIL，输出含 `No module named 'thesis_format.check.resolve'`
+
+- [ ] **Step 2: 运行测试，确认失败**
+
+（Step 1 末尾的 Run 已经确认失败。）
 
 - [ ] **Step 3: 写实现**
 
@@ -413,10 +542,18 @@ style chain (``basedOn``, base first), for a run the character style chain, then
 Every attribute is merged on its own, so a style that sets only the size does not hide the font of the style
 below it.
 
-What is not resolved is said so (``unresolved``) and never guessed: the conditional formatting of a table
-style (``w:tblStylePr``), an indent that comes from a numbering level, spacing counted in lines, a theme font
-the theme part does not name. Toggle properties (bold, italic) are plain overrides along the style chain;
-Word XORs them, which only differs for styles that switch bold off again inside a bold style.
+What is not resolved is said so (``unresolved``) and never guessed:
+
+* a size that no level sets (Word falls back to 10 pt, which was not confirmed in the standard's text);
+* a toggle property (bold, italic, strike) set "on" by two of the style types ``docDefaults``, table style,
+  paragraph style, character style. ECMA-376 17.7.3 XORs the levels; the details were not confirmed, so the
+  answer is "unresolved". Along one ``basedOn`` chain the nearest style wins; direct formatting is absolute;
+* the conditional formatting of a table style (``w:tblStylePr``): only the properties it sets, and only where
+  no paragraph style, character style or direct formatting sets them again;
+* an indent that comes from a numbering level, spacing counted in lines, a ``basedOn`` loop;
+* a theme font the theme part does not name. The East Asian theme font is the ``ea`` typeface of the theme if
+  it has one, else the ``<a:font script=...>`` of the run's ``w:lang`` East Asian language; without a language
+  and without an ``ea`` typeface there is no answer.
 """
 from __future__ import annotations
 
@@ -433,6 +570,12 @@ A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _FIRST = ("firstLine", "firstLineChars", "hanging", "hangingChars")
 _SLOTS = (("ascii", "asciiTheme"), ("hAnsi", "hAnsiTheme"), ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme"))
 _SCRIPTS = {"zh-CN": "Hans", "zh-SG": "Hans", "zh-TW": "Hant", "zh-HK": "Hant", "ja-JP": "Jpan", "ko-KR": "Hang"}
+_TOGGLES = (("b", "bold"), ("i", "italic"), ("strike", "strike"))
+#: what a conditional table style can set -> the property that becomes unresolved
+_RUN_CONDITIONAL = {"rFonts": "font", "sz": "size", "b": "bold", "i": "italic", "strike": "strike", "u": "underline",
+                    "color": "color", "highlight": "highlight", "shd": "shading", "vertAlign": "superscript"}
+_PARA_CONDITIONAL = {"jc": ("align",), "spacing": ("line", "before", "after"), "ind": ("indent",),
+                     "pBdr": ("border",), "tabs": ("tabs",)}
 Edge = tuple[str, int]  # (w:val, w:sz in 1/8 pt) of one border
 
 
@@ -447,6 +590,8 @@ class ParaFormat:
     first_pt: Optional[float] = None  # the same in points
     left_chars: Optional[float] = None
     left_pt: Optional[float] = None
+    border_bottom: Optional[Edge] = None
+    tabs: dict = field(default_factory=dict)  # position in twips -> "left" | "center" | "right" ...
     unresolved: set = field(default_factory=set)
 
 
@@ -455,10 +600,16 @@ class RunFormat:
     ascii: Optional[str] = None
     hansi: Optional[str] = None
     east_asia: Optional[str] = None
-    size_pt: float = 10.0  # Word's default when nothing sets a size
-    bold: bool = False
-    italic: bool = False
+    size_pt: Optional[float] = None  # None: no level sets a size
+    bold: Optional[bool] = False  # None: unresolved
+    italic: Optional[bool] = False
+    strike: Optional[bool] = False
     superscript: bool = False
+    underline: bool = False
+    color: Optional[str] = None  # the w:val of w:color ("auto" when only a theme colour is given), None when not set
+    highlight: bool = False
+    shaded: bool = False
+    char_style: Optional[str] = None
     unresolved: set = field(default_factory=set)
 
 
@@ -517,9 +668,22 @@ def _merge_ppr(props: dict, ppr: Optional[etree._Element]) -> None:
     num = ppr.find(f"{W}numPr/{W}numId")
     if num is not None:
         props["numId"] = num.get(W + "val")
+    bottom = ppr.find(f"{W}pBdr/{W}bottom")
+    if bottom is not None:
+        props["bdr.bottom"] = (bottom.get(W + "val", "nil"), _int(bottom.get(W + "sz")) or 0)
+    tabs = props.setdefault("tabs", {})
+    for tab in ppr.findall(f"{W}tabs/{W}tab"):
+        pos = _int(tab.get(W + "pos"))
+        if pos is None:
+            continue
+        if tab.get(W + "val") == "clear":
+            tabs.pop(pos, None)
+        else:
+            tabs[pos] = tab.get(W + "val", "left")
 
 
 def _merge_rpr(slots: dict, props: dict, rpr: Optional[etree._Element]) -> None:
+    """Everything but the toggle properties (those are decided level by level, see ``_toggle``)."""
     if rpr is None:
         return
     fonts = rpr.find(W + "rFonts")
@@ -529,18 +693,47 @@ def _merge_rpr(slots: dict, props: dict, rpr: Optional[etree._Element]) -> None:
                 slots[slot] = ("theme", fonts.get(W + theme_attr))
             elif fonts.get(W + slot) is not None:
                 slots[slot] = ("font", fonts.get(W + slot))
-    for tag in ("b", "i"):
-        if rpr.find(W + tag) is not None:
-            props[tag] = is_on(rpr.find(W + tag))
     size = rpr.find(W + "sz")
     if size is not None and _int(size.get(W + "val")) is not None:
         props["sz"] = _int(size.get(W + "val"))
-    align = rpr.find(W + "vertAlign")
-    if align is not None:
-        props["vertAlign"] = align.get(W + "val")
+    for tag, key in (("vertAlign", "vertAlign"),):
+        if rpr.find(W + tag) is not None:
+            props[key] = rpr.find(W + tag).get(W + "val")
     lang = rpr.find(W + "lang")
     if lang is not None and lang.get(W + "eastAsia"):
         props["lang"] = lang.get(W + "eastAsia")
+    underline = rpr.find(W + "u")
+    if underline is not None:
+        props["u"] = underline.get(W + "val", "single") != "none"
+    color = rpr.find(W + "color")
+    if color is not None:
+        props["color"] = color.get(W + "val") or "auto"
+    highlight = rpr.find(W + "highlight")
+    if highlight is not None:
+        props["highlight"] = highlight.get(W + "val", "yellow") != "none"
+    shading = rpr.find(W + "shd")
+    if shading is not None:
+        props["shd"] = shading.get(W + "val") != "nil" and (shading.get(W + "fill") or "auto").lower() not in ("auto", "ffffff")
+
+
+def _nearest(rprs: list, tag: str) -> Optional[bool]:
+    """The value of a toggle property at the nearest level of one style chain (``rprs`` is base first)."""
+    for rpr in reversed(rprs):
+        if rpr is not None and rpr.find(W + tag) is not None:
+            return is_on(rpr.find(W + tag))
+    return None
+
+
+def _toggle(levels: list[list], direct: Optional[etree._Element], tag: str) -> Optional[bool]:
+    """A toggle property: direct formatting is absolute; one style level that says so decides; several levels
+    that all say "off" are off; any other mix is a real toggle (None, unresolved)."""
+    value = _nearest([direct], tag)
+    if value is not None:
+        return value
+    said = [v for v in (_nearest(rprs, tag) for rprs in levels) if v is not None]
+    if len(said) <= 1:
+        return said[0] if said else False
+    return False if set(said) == {False} else None
 
 
 def _merge_borders(out: dict[str, Edge], node: Optional[etree._Element]) -> None:
@@ -548,6 +741,10 @@ def _merge_borders(out: dict[str, Edge], node: Optional[etree._Element]) -> None
         return
     for edge in node:
         out[etree.QName(edge).localname] = (edge.get(W + "val", "nil"), _int(edge.get(W + "sz")) or 0)
+
+
+def _tags(node: Optional[etree._Element]) -> set[str]:
+    return {etree.QName(c).localname for c in node} if node is not None else set()
 
 
 class Resolver:
@@ -563,12 +760,17 @@ class Resolver:
             (sid for sid, s in self._styles.items()
              if s.get(W + "type") == "paragraph" and s.get(W + "default") in ("1", "true", "on")), None)
         self._theme = _doc_theme(doc) if theme is None else theme
+        self._cyclic: set = set()  # ids of styles whose basedOn chain loops
 
     def _chain(self, style_id: Optional[str]) -> list[etree._Element]:
         """The style and the styles it is based on, base first."""
         found: list[etree._Element] = []
         seen: set = set()
-        while style_id and style_id in self._styles and style_id not in seen:
+        start = style_id
+        while style_id and style_id in self._styles:
+            if style_id in seen:
+                self._cyclic.add(start)
+                break
             seen.add(style_id)
             style = self._styles[style_id]
             found.append(style)
@@ -576,31 +778,43 @@ class Resolver:
             style_id = based.get(W + "val") if based is not None else None
         return found[::-1]
 
-    def _table_chain(self, node: etree._Element) -> tuple[list[etree._Element], bool]:
-        """The style chain of the table ``node`` lies in, and whether that style has conditional formatting."""
+    def _table_chain(self, node: etree._Element) -> tuple[list[etree._Element], set[str], set[str], bool]:
+        """The style chain of the table ``node`` lies in; the pPr and rPr properties its conditional formatting sets;
+        whether the chain loops."""
         table = next(node.iterancestors(W + "tbl"), None) if node.tag != W + "tbl" else node
         if table is None:
-            return [], False
+            return [], set(), set(), False
         style = table.find(f"{W}tblPr/{W}tblStyle")
-        chain = self._chain(style.get(W + "val")) if style is not None else []
-        conditional = any(c.find(W + "pPr") is not None or c.find(W + "rPr") is not None
-                          for s in chain for c in s.findall(W + "tblStylePr"))
-        return chain, conditional
+        style_id = style.get(W + "val") if style is not None else None
+        chain = self._chain(style_id)
+        ptags: set[str] = set()
+        rtags: set[str] = set()
+        for s in chain:
+            for cond in s.findall(W + "tblStylePr"):
+                ptags |= _tags(cond.find(W + "pPr"))
+                rtags |= _tags(cond.find(W + "rPr"))
+        return chain, ptags, rtags, style_id in self._cyclic
 
     def paragraph_format(self, p: etree._Element) -> ParaFormat:
         props: dict = {}
         unresolved: set = set()
         _merge_ppr(props, self._ppr0)
-        chain, conditional = self._table_chain(p)
-        for style in chain:
+        table_chain, ptags, _, table_loops = self._table_chain(p)
+        for style in table_chain:
             _merge_ppr(props, style.find(W + "pPr"))
-        if conditional:
-            unresolved.add("table_style")
-        for style in self._chain(paragraph_style_id(p) or self._default_paragraph):
-            _merge_ppr(props, style.find(W + "pPr"))
+        style_id = paragraph_style_id(p) or self._default_paragraph
+        chain = self._chain(style_id)
+        if table_loops or style_id in self._cyclic:
+            unresolved.add("style_chain")
+        above = [s.find(W + "pPr") for s in chain]
+        for ppr in above:
+            _merge_ppr(props, ppr)
         direct = p.find(W + "pPr")
-        own_indent = direct is not None and direct.find(W + "ind") is not None
         _merge_ppr(props, direct)
+        above.append(direct)
+        for tag, names in _PARA_CONDITIONAL.items():  # a conditional table style that nothing above overrides
+            if tag in ptags and not any(ppr is not None and ppr.find(W + tag) is not None for ppr in above):
+                unresolved.update(names)
         fmt = ParaFormat(unresolved=unresolved)
         jc = props.get("jc") or "left"
         fmt.align = {"start": "left", "end": "right"}.get(jc, jc)
@@ -619,38 +833,57 @@ class Resolver:
                 unresolved.add(key)
             else:
                 setattr(fmt, attr, twips / 20)
+        own_indent = direct is not None and direct.find(W + "ind") is not None
         if props.get("numId") not in (None, "0") and not own_indent:
             unresolved.add("indent")
         else:
             _read_indent(props, fmt)
+        fmt.border_bottom = props.get("bdr.bottom")
+        fmt.tabs = dict(props.get("tabs", {}))
         return fmt
 
     def run_format(self, r: etree._Element, p: etree._Element) -> RunFormat:
         slots: dict = {}
         props: dict = {}
-        _merge_rpr(slots, props, self._rpr0)
-        chain, conditional = self._table_chain(p)
-        for style in chain:
-            _merge_rpr(slots, props, style.find(W + "rPr"))
-        for style in self._chain(paragraph_style_id(p) or self._default_paragraph):
-            _merge_rpr(slots, props, style.find(W + "rPr"))
-        char_style = r.find(f"{W}rPr/{W}rStyle")
-        if char_style is not None:
-            for style in self._chain(char_style.get(W + "val")):
-                _merge_rpr(slots, props, style.find(W + "rPr"))
-        _merge_rpr(slots, props, r.find(W + "rPr"))
+        unresolved: set = set()
+        table_chain, _, rtags, table_loops = self._table_chain(p)
+        style_id = paragraph_style_id(p) or self._default_paragraph
+        paragraph = self._chain(style_id)
+        char = r.find(f"{W}rPr/{W}rStyle")
+        char_id = char.get(W + "val") if char is not None else None
+        character = self._chain(char_id)
+        if table_loops or style_id in self._cyclic or (char_id is not None and char_id in self._cyclic):
+            unresolved.add("style_chain")
+        direct = r.find(W + "rPr")
+        levels = {"defaults": [self._rpr0], "table": [s.find(W + "rPr") for s in table_chain],
+                  "paragraph": [s.find(W + "rPr") for s in paragraph], "character": [s.find(W + "rPr") for s in character]}
+        for rprs in levels.values():
+            for rpr in rprs:
+                _merge_rpr(slots, props, rpr)
+        _merge_rpr(slots, props, direct)
+        above = levels["paragraph"] + levels["character"] + [direct]
+        for tag, name in _RUN_CONDITIONAL.items():  # a conditional table style that nothing above overrides
+            if tag in rtags and not any(rpr is not None and rpr.find(W + tag) is not None for rpr in above):
+                unresolved.add(name)
         lang = props.get("lang")
         fmt = RunFormat(
-            ascii=self._font(slots, "ascii", lang), hansi=self._font(slots, "hAnsi", lang),
-            east_asia=self._font(slots, "eastAsia", lang),
-            size_pt=props["sz"] / 2 if "sz" in props else 10.0,
-            bold=props.get("b", False), italic=props.get("i", False),
-            superscript=props.get("vertAlign") == "superscript")
-        if conditional:
-            fmt.unresolved.add("table_style")
+            ascii=self._font(slots, "ascii", lang, unresolved), hansi=self._font(slots, "hAnsi", lang, unresolved),
+            east_asia=self._font(slots, "eastAsia", lang, unresolved),
+            size_pt=props["sz"] / 2 if "sz" in props else None,
+            superscript=props.get("vertAlign") == "superscript", underline=props.get("u", False),
+            color=props.get("color"), highlight=props.get("highlight", False), shaded=props.get("shd", False),
+            char_style=char_id)
+        if fmt.size_pt is None:
+            unresolved.add("size")
+        for tag, name in _TOGGLES:
+            value = _toggle(list(levels.values()), direct, tag)
+            if value is None:
+                unresolved.add(name)
+            setattr(fmt, name, None if name in unresolved else value)
+        fmt.unresolved = unresolved
         return fmt
 
-    def _font(self, slots: dict, slot: str, lang: Optional[str]) -> Optional[str]:
+    def _font(self, slots: dict, slot: str, lang: Optional[str], unresolved: set) -> Optional[str]:
         if slot not in slots:
             return None
         kind, value = slots[slot]
@@ -661,19 +894,24 @@ class Resolver:
             return name
         script = _SCRIPTS.get(lang or "")
         if value.endswith("EastAsia") and script:  # the East Asian theme font is named per script
-            return self._theme.get(f"{value[:5]}:{script}") or None
+            name = self._theme.get(f"{value[:5]}:{script}")
+            if name:
+                return name
+        unresolved.add("font")
         return None
 
-    def table_borders(self, tbl: etree._Element) -> tuple[dict[str, Edge], bool]:
-        """The table-level borders by side ("top", "insideH"…), and whether a conditional style may change them."""
-        chain, _ = self._table_chain(tbl)
-        borders: dict[str, Edge] = {}
+    def table_borders(self, tbl: etree._Element) -> tuple[dict[str, Edge], dict[str, Edge], bool]:
+        """``(direct, styled, conditional)``: the borders written on the table, the borders its style chain gives it,
+        and whether a conditional part of the style may change borders as well."""
+        chain, _, _, _ = self._table_chain(tbl)
+        direct: dict[str, Edge] = {}
+        styled: dict[str, Edge] = {}
+        _merge_borders(direct, tbl.find(f"{W}tblPr/{W}tblBorders"))
         for style in chain:
-            _merge_borders(borders, style.find(f"{W}tblPr/{W}tblBorders"))
-        _merge_borders(borders, tbl.find(f"{W}tblPr/{W}tblBorders"))
+            _merge_borders(styled, style.find(f"{W}tblPr/{W}tblBorders"))
         conditional = any(c.find(f"{W}tblPr/{W}tblBorders") is not None or c.find(f"{W}tcPr/{W}tcBorders") is not None
                           for s in chain for c in s.findall(W + "tblStylePr"))
-        return borders, conditional
+        return direct, styled, conditional
 
 
 def _read_indent(props: dict, fmt: ParaFormat) -> None:
@@ -694,7 +932,7 @@ def _read_indent(props: dict, fmt: ParaFormat) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/check/test_resolve.py -q`
-Expected: PASS，输出含 `7 passed`
+Expected: PASS，输出含 `15 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -1090,11 +1328,14 @@ def edited(tmp_path, built_sample):
 
 ```python
 import json
+from types import SimpleNamespace
+
+import pytest
 
 from check_helpers import set_ppr, set_rpr
 from thesis_format.analyze.docx_analyzer import analyze_docx
 from thesis_format.check.report import ERROR, WARNING
-from thesis_format.check.rules_format import check_format
+from thesis_format.check.rules_format import _target, check_format
 
 
 def test_the_built_sample_has_no_format_finding(docx_path, apply_rule):
@@ -1179,6 +1420,53 @@ def test_table_text_size_must_be_one_of_the_two_allowed_sizes(edited, apply_rule
     report = apply_rule(edited(lambda d: set_rpr(d, 52, '<w:sz w:val="28"/>')), check_format)  # a cell of 表3-1
     assert report.codes() == ["format.size"]
     assert "表内文字字号是" in report.of(ERROR)[0].message
+
+
+@pytest.mark.parametrize("xml, code", [
+    ('<w:u w:val="single"/>', "format.underline"),
+    ("<w:strike/>", "format.strike"),
+    ('<w:color w:val="0000FF"/>', "format.color"),
+    ('<w:highlight w:val="yellow"/>', "format.highlight"),
+    ('<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>', "format.shading"),
+    ('<w:rStyle w:val="Strong"/>', "format.char_style"),
+])
+def test_formats_the_template_does_not_keep_are_reported(edited, apply_rule, xml, code):
+    report = apply_rule(edited(lambda d: set_rpr(d, 23, xml)), check_format)
+    assert report.codes() == [code]
+
+
+def test_paragraph_shading_is_reported(edited, apply_rule):
+    report = apply_rule(edited(lambda d: set_ppr(d, 23, '<w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>')), check_format)
+    assert report.codes() == ["format.shading"]
+
+
+def test_the_character_styles_the_program_writes_itself_are_allowed(edited, apply_rule):
+    report = apply_rule(edited(lambda d: set_rpr(d, 23, '<w:rStyle w:val="FootnoteReference"/>')), check_format)
+    assert report.findings == []
+
+
+CONDITIONAL = """
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="宋体"
+  w:cs="Times New Roman"/><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+<w:style w:type="table" w:styleId="Fancy"><w:name w:val="Fancy"/>
+  <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>
+"""
+
+
+def test_a_conditional_table_style_leaves_only_the_property_it_sets_open(doc_with, apply_rule, tmp_path):
+    cell = "<w:tc><w:p><w:r><w:t>甲乙 abc</w:t></w:r></w:p></w:tc>"
+    body = f'<w:tbl><w:tblPr><w:tblStyle w:val="Fancy"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cell}</w:tr></w:tbl>'
+    path = tmp_path / "conditional.docx"
+    doc_with(CONDITIONAL, body).save(str(path))
+    report = apply_rule(path, check_format)
+    assert report.findings == [] and set(report.undetermined) == {"加粗"}  # fonts and size are checked, bold is not
+
+
+def test_the_symbol_title_is_checked_when_analyze_discards_it(built_sample):
+    ctx = SimpleNamespace(profile=built_sample[1])
+    block = SimpleNamespace(role="discard", text="主要符号说明", in_appendix=False)
+    assert _target(ctx, block, {}) == ("heading_1", "部分标题")
 ```
 
 Run: `uv run pytest tests/check/test_rules_format.py -q`
@@ -1198,8 +1486,10 @@ from typing import Optional
 from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.docx_reader import M, W, norm, runs_of
 from thesis_format.check.context import Block, Context
-from thesis_format.check.report import ERROR, WARNING
+from thesis_format.check.report import ERROR, MANUAL, WARNING
 from thesis_format.check.resolve import ParaFormat
+from thesis_format.layout.styles import HYPERLINK_ID, STYLE_IDS
+from thesis_format.placeholders import PLACEHOLDER_COLOR, contains_placeholder
 from thesis_format.profile import FONT_SIZE_PT, Length, StyleSpec
 
 #: role -> (profile style key, what the messages call it)
@@ -1222,6 +1512,7 @@ _CANON = {"simsun": "宋体", "simhei": "黑体"}  # the English names of the tw
 _CJK = re.compile(r"[\u2e80-\u9fff\uff00-\uffef]")  # CJK letters, CJK punctuation and full-width forms
 _LATIN = re.compile(r"[A-Za-z0-9]")
 _CM = 72 / 2.54  # points per centimetre
+_LATEX_RED = "FF0000"  # the colour of a LaTeX formula that could not be converted (layout/equations.py)
 
 
 def size_name(pt: float) -> str:
@@ -1296,7 +1587,7 @@ def _target(ctx: Context, block: Block, declaration: dict[str, str]) -> Optional
         parts = ctx.profile.parts
         if text == norm(parts["toc"].title).lower():
             return "toc_title", "目录标题"
-        if text in {norm(parts[k].title).lower() for k in ("abstract", "abstract_en", "figures", "tables")}:
+        if text in {norm(parts[k].title).lower() for k in ("abstract", "abstract_en", "figures", "tables", "symbols")}:
             return "heading_1", "部分标题"
         if norm(block.text) in declaration:
             return declaration[norm(block.text)], "声明页"
@@ -1327,14 +1618,21 @@ def _check_paragraph(ctx: Context, block: Block, key: str, label: str, previous:
     spec = ctx.profile.styles[key]
     fmt = ctx.resolver.paragraph_format(block.element)
     emit = _Emit(ctx, block)
+    if "style_chain" in fmt.unresolved:
+        emit.undetermined("样式继承链有环")
+        return
     _paragraph_rules(ctx, block, key, spec, fmt, label, previous, emit, space_before)
+    if _shaded(block.element.find(f"{W}pPr/{W}shd")):
+        emit("format.shading", f"{label}有底纹，应为没有")
     _run_rules(ctx, block, block.element, spec, label, emit, {spec.size})
 
 
 def _paragraph_rules(ctx, block, key, spec: StyleSpec, fmt: ParaFormat, label, previous, emit,
                      space_before: Optional[float] = None) -> None:
     unresolved = fmt.unresolved
-    if fmt.align != _JC[spec.align]:
+    if "align" in unresolved:
+        emit.undetermined("对齐方式")
+    elif fmt.align != _JC[spec.align]:
         emit("format.align", f"{label}对齐方式是{_ALIGN_NAME.get(fmt.align, fmt.align)}，应为{_ALIGN_NAME[_JC[spec.align]]}")
     if "line" in unresolved:
         emit.undetermined("行距")
@@ -1382,56 +1680,106 @@ def _reference_indent(ctx: Context, block: Block, fmt: ParaFormat, emit) -> None
         emit("format.reference_tab", "参考文献条目的编号后面应该是制表符，不是空格")
 
 
+def _shaded(shd) -> bool:
+    """A ``w:shd`` that paints something (a fill other than automatic or white)."""
+    return shd is not None and shd.get(W + "val") != "nil" and (shd.get(W + "fill") or "auto").lower() not in ("auto", "ffffff")
+
+
 def _run_rules(ctx: Context, block: Block, paragraph, spec: StyleSpec, label: str, emit, sizes_ok: set) -> set:
-    """Fonts, size and bold of every text run of ``paragraph``; returns the sizes found."""
-    fonts = ctx.profile.fonts
+    """What the template keeps of a run, and nothing else: the two fonts, the size, no bold, no underline, no strike,
+    no colour, no highlight, no shading, no character style. Returns the sizes found.
+
+    The program's own red is not reported here: the red of a placeholder is the job of the placeholder check, and a
+    red LaTeX formula that could not be converted is listed for a person ("manual.latex_formula").
+    """
+    profile = ctx.profile
+    fonts = profile.fonts
     cjk = fonts.cjk_heading if spec.font == "heading" else fonts.cjk_body
-    sizes, total, italic = set(), 0, 0
+    allowed_styles = {HYPERLINK_ID} | {STYLE_IDS[k] for k, v in profile.styles.items() if v.kind == "character"}
+    sizes, total, italic, latex = set(), 0, 0, False
     for run in runs_of(paragraph):
         text = "".join(t.text or "" for t in run.iter(W + "t"))
         if not text.strip():
             continue
         fmt = ctx.resolver.run_format(run, paragraph)
+        un = fmt.unresolved
+        if "style_chain" in un:
+            emit.undetermined("样式继承链有环")
+            continue
         total += len(text)
         italic += len(text) if fmt.italic else 0
-        sizes.add(fmt.size_pt)
         if _CJK.search(text):
-            if fmt.east_asia is None:
+            if fmt.east_asia is None or "font" in un:
                 emit.undetermined("中文字体")
             elif not same_font(fmt.east_asia, cjk):
                 emit("format.font_cjk", f"{label}的中文字体是{fmt.east_asia}，应为{cjk}")
         if _LATIN.search(text):
             for actual in (fmt.ascii, fmt.hansi):
-                if actual is None:
+                if actual is None or "font" in un:
                     emit.undetermined("西文字体")
                 elif not same_font(actual, fonts.latin):
                     emit("format.font_latin", f"{label}的西文字体是{actual}，应为{fonts.latin}")
-        if not any(abs(fmt.size_pt - ok) < 0.01 for ok in sizes_ok):
-            emit("format.size", f"{label}字号是{size_name(fmt.size_pt)}，应为{' 或 '.join(size_name(s) for s in sorted(sizes_ok, reverse=True))}")
+        if fmt.size_pt is None or "size" in un:
+            emit.undetermined("字号")
+        else:
+            sizes.add(fmt.size_pt)
+            if not any(abs(fmt.size_pt - ok) < 0.01 for ok in sizes_ok):
+                emit("format.size", f"{label}字号是{size_name(fmt.size_pt)}，应为{' 或 '.join(size_name(s) for s in sorted(sizes_ok, reverse=True))}")
         lead = text.strip()  # the bold "关键词：" or "Keywords:" in front of the keywords
         is_label = block.role in ("keywords", "keywords_en") and len(lead) <= 12 and bool(
             pat.KEYWORDS_RE.match(lead) or pat.KEYWORDS_EN_RE.match(lead))
-        if fmt.bold and not spec.bold and not is_label:
+        if fmt.bold is None:
+            emit.undetermined("加粗")
+        elif fmt.bold and not spec.bold and not is_label:
             emit("format.bold", f"{label}里有加粗文字，应为不加粗")
         elif spec.bold and not fmt.bold:
             emit("format.bold", f"{label}应为加粗")
+        if fmt.strike is None:
+            emit.undetermined("删除线")
+        elif fmt.strike:
+            emit("format.strike", f"{label}里有删除线，应为没有")
+        if fmt.underline and "underline" not in un:
+            emit("format.underline", f"{label}里有下划线，应为没有")
+        if fmt.highlight and "highlight" not in un:
+            emit("format.highlight", f"{label}里有荧光笔标记，应为没有")
+        if fmt.shaded and "shading" not in un:
+            emit("format.shading", f"{label}里的文字有底纹，应为没有")
+        color = (fmt.color or "auto").upper()
+        if color not in ("AUTO", "000000") and "color" not in un:
+            if color == PLACEHOLDER_COLOR and contains_placeholder(text):
+                pass  # the red of a placeholder: the placeholder check reports it
+            elif color == _LATEX_RED and lead.startswith("$"):
+                latex = True
+            else:
+                emit("format.color", f"{label}里的文字有颜色 {color}，应为自动（黑色）")
+        if fmt.char_style is not None and fmt.char_style not in allowed_styles:
+            emit("format.char_style", f"{label}里的文字用了字符样式「{fmt.char_style}」，字符样式要清掉")
+    if latex:
+        ctx.report.add(MANUAL, "manual.latex_formula", "这里有程序没有转成公式的 LaTeX 原文（红字），要在 WPS 里手动输入", block.where)
     if total and italic == total:
         ctx.report.add(WARNING, "format.italic", f"{label}整段是斜体（只有物理量符号才用局部斜体）", block.where)
     return sizes
 
 
 def _check_table_text(ctx: Context, block: Block) -> None:
-    """Cell text: the fonts, 五号 or 小五 (the same size in the whole table) and single line spacing."""
+    """Cell text: the fonts, 五号 or 小五 (the same size in the whole table), single line spacing, no shading.
+
+    A conditional table style makes only the properties it sets unresolved; everything else is checked as usual.
+    """
     spec = ctx.profile.styles["table_text"]
     allowed = {spec.size, FONT_SIZE_PT["小五"]}
     emit = _Emit(ctx, block)
     sizes: set = set()
+    if _shaded(block.element.find(f"{W}tblPr/{W}shd")) or any(_shaded(c) for c in block.element.iter(W + "shd")):
+        emit("format.shading", "表格里有底纹，应为没有")
     for paragraph in block.paragraphs():
         fmt = ctx.resolver.paragraph_format(paragraph)
-        if "table_style" in fmt.unresolved:
-            emit.undetermined("表格条件样式（表内文字的字体、字号）")
-            return
-        if fmt.line_rule != "auto" or fmt.line != 240:
+        if "style_chain" in fmt.unresolved:
+            emit.undetermined("样式继承链有环")
+            continue
+        if "line" in fmt.unresolved:
+            emit.undetermined("行距")
+        elif fmt.line_rule != "auto" or fmt.line != 240:
             emit("format.line", f"表内文字行距是{_line_text(fmt.line_rule, fmt.line)}，应为单倍行距")
         sizes |= _run_rules(ctx, block, paragraph, spec, "表内文字", emit, allowed)
     if len(sizes) > 1:
@@ -1441,7 +1789,7 @@ def _check_table_text(ctx: Context, block: Block) -> None:
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/check/test_rules_format.py -q`
-Expected: PASS，输出含 `10 passed`
+Expected: PASS，输出含 `20 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -1548,7 +1896,7 @@ def test_borders_of_a_table_style_count(doc_with, apply_rule, tmp_path):
     assert "table.vertical" in codes and "table.top_rule" in codes and "table.bottom_rule" in codes
 
 
-def merged_table() -> str:
+def merged_table(style: str = "") -> str:
     """The shape the build writes for a first column that merges downwards: every cell of a merged block carries the
     top rule of the block's first row and the bottom rule of its last row."""
 
@@ -1567,7 +1915,8 @@ def merged_table() -> str:
         ("", [cell(0, 12, cont, ""), cell(0, 12)]),
     ]
     body = "".join(f"<w:tr>{pr}{''.join(cells)}</w:tr>" for pr, cells in rows)
-    return f'<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{body}</w:tbl>'
+    props = f'<w:tblStyle w:val="{style}"/>' if style else ""
+    return f'<w:tbl><w:tblPr>{props}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{body}</w:tbl>'
 
 
 def test_no_line_is_seen_inside_a_vertically_merged_cell(doc_with, apply_rule, tmp_path):
@@ -1577,18 +1926,35 @@ def test_no_line_is_seen_inside_a_vertically_merged_cell(doc_with, apply_rule, t
     assert apply_rule(path, check_tables).findings == []
 
 
+def test_direct_borders_are_checked_even_when_the_table_style_is_conditional(doc_with, apply_rule, tmp_path):
+    path = tmp_path / "direct.docx"
+    doc_with(FANCY, merged_table("Fancy")).save(str(path))
+    report = apply_rule(path, check_tables)
+    assert report.findings == [] and report.undetermined == {}  # every edge is written on the cells: nothing is open
+
+    bad = tmp_path / "bad.docx"
+    doc = doc_with(FANCY, merged_table("Fancy"))
+    for top in doc.element.body.find(qn("w:tbl")).find(qn("w:tr")).iter(qn("w:top")):
+        top.set(qn("w:sz"), "6")  # the top rule 1.5 pt -> 0.75 pt
+    doc.save(str(bad))
+    assert apply_rule(bad, check_tables).codes() == ["table.top_rule"]
+
+
 def test_conditional_table_style_is_undetermined_not_an_error(doc_with, apply_rule, tmp_path):
     doc = doc_with(FANCY, table("Fancy"))
     path = tmp_path / "fancy.docx"
     doc.save(str(path))
     report = apply_rule(path, check_tables)
-    assert report.findings == [] and "表格条件样式（边框）" in report.undetermined
+    assert report.codes() == [] and "表格条件样式（边框）" in report.undetermined  # only the header repeat warning is left
+    assert report.codes("warning") == ["table.header_repeat"]
 ```
 
 写入 `tests/check/test_rules_page.py`：
 
 ```python
-from docx.oxml.ns import qn
+from docx.enum.section import WD_SECTION
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Mm
 
 from thesis_format.check.report import MANUAL
@@ -1612,7 +1978,7 @@ def test_margin(edited, apply_rule):
 
 def test_header_text_and_footer_page_field(edited, apply_rule):
     def change(doc):
-        doc.sections[3].header.paragraphs[0].text = "别的页眉\t目录"
+        doc.sections[3].header.paragraphs[0].text = "别的页眉\t图清单"  # the right part is right for this section, the left part is not
         doc.sections[4].footer.paragraphs[0].text = ""
 
     assert sorted(apply_rule(edited(change), check_page).codes()) == ["page.header_text", "page.number_missing"]
@@ -1627,12 +1993,59 @@ def test_page_number_format_and_restart(edited, apply_rule):
     assert sorted(apply_rule(edited(change), check_page).codes()) == ["page.number_format", "page.number_restart"]
 
 
-def test_a_long_chapter_name_is_listed_for_a_person(edited, apply_rule):
+def test_a_long_chapter_name_is_listed_for_a_person(docx_path, apply_rule):
+    def short_limit(ctx):  # the sample's chapter names are short: lower the limit instead of inventing a long title
+        ctx.profile = ctx.profile.model_copy(update={"header": ctx.profile.header.model_copy(update={"max_right_chars": 4})})
+        check_page(ctx)
+
+    report = apply_rule(docx_path, short_limit)
+    assert report.codes() == [] and set(report.codes(MANUAL)) == {"manual.long_header"}
+    assert "超过 4 个字" in report.of(MANUAL)[0].message
+
+
+def header_paragraph(doc, n):
+    return doc.sections[n].header.paragraphs[0]._p
+
+
+def test_the_right_part_of_the_header_is_the_name_of_its_part(edited, apply_rule):
     def change(doc):
-        doc.sections[8].header.paragraphs[0].text = "北京印刷学院硕士学位论文\t一个特别特别特别特别特别特别特别特别特别长的章名超过二十五个字"
+        doc.sections[8].header.paragraphs[0].text = "北京印刷学院硕士学位论文\t别的章名"
 
     report = apply_rule(edited(change), check_page)
-    assert report.codes() == [] and report.codes(MANUAL) == ["manual.long_header"]
+    assert report.codes() == ["page.header_right_text"]
+    assert report.of("error")[0].message == "页眉右侧是「别的章名」，应为「实验与分析」"
+    assert report.of("error")[0].where == "第 9 节"
+
+
+def test_header_border_and_tab_stops(edited, apply_rule):
+    def no_border(doc):
+        header_paragraph(doc, 4).find(qn("w:pPr")).append(parse_xml(f'<w:pBdr {nsdecls("w")}><w:bottom w:val="nil"/></w:pBdr>'))
+
+    def no_right_tab(doc):
+        header_paragraph(doc, 5).find(qn("w:pPr")).append(
+            parse_xml(f'<w:tabs {nsdecls("w")}><w:tab w:val="clear" w:pos="8504"/></w:tabs>'))
+
+    def extra_tab(doc):
+        header_paragraph(doc, 6).find(qn("w:pPr")).append(
+            parse_xml(f'<w:tabs {nsdecls("w")}><w:tab w:val="center" w:pos="4252"/></w:tabs>'))
+
+    assert apply_rule(edited(no_border), check_page).codes() == ["page.header_border"]
+    assert apply_rule(edited(no_right_tab), check_page).codes() == ["page.header_tab"]
+    assert apply_rule(edited(extra_tab), check_page).codes() == ["page.header_tab"]
+
+
+def test_every_section_has_its_own_header_and_a_next_page_break(edited, apply_rule):
+    def linked(doc):
+        for ref in doc.sections[2]._sectPr.findall(qn("w:headerReference")):
+            ref.getparent().remove(ref)
+
+    def continuous(doc):
+        doc.sections[3].start_type = WD_SECTION.CONTINUOUS
+
+    report = apply_rule(edited(linked), check_page)
+    assert report.codes() == ["page.header_linked"] and report.of("error")[0].where == "第 3 节"
+    report = apply_rule(edited(continuous), check_page)
+    assert report.codes() == ["page.section_type"] and report.of("error")[0].where == "第 4 节"
 ```
 
 Run: `uv run pytest tests/check/test_rules_tables.py tests/check/test_rules_page.py -q`
@@ -1646,6 +2059,8 @@ Expected: FAIL，输出含 `No module named 'thesis_format.check.rules_tables'`
 """Three-line table check (spec 3.2 and 7): top, header and bottom rule, no other line."""
 from __future__ import annotations
 
+from typing import Optional
+
 from thesis_format.analyze.docx_reader import W
 from thesis_format.build.docx_blocks import header_row_count, marked_header_rows
 from thesis_format.check.context import Block, Context
@@ -1657,8 +2072,10 @@ _TABLE_SIDE = {"top": ("top", "insideH"), "bottom": ("bottom", "insideH"), "left
 _TOLERANCE = 1  # in 1/8 pt
 
 
-def _weight(edge: Edge) -> int:
-    """Line weight in 1/8 pt; 0 for no line (a line without ``w:sz`` has Word's default of 4)."""
+def _weight(edge: Optional[Edge]) -> Optional[int]:
+    """Line weight in 1/8 pt; 0 for no line (a line without ``w:sz`` has Word's default of 4); None when not known."""
+    if edge is None:
+        return None
     value, size = edge
     return 0 if value in ("nil", "none", "") else (size or 4)
 
@@ -1669,9 +2086,11 @@ def _continues(tc) -> bool:
     return merge is not None and merge.get(W + "val", "continue") != "restart"
 
 
-def _boundary(cells, edge, b: int) -> int:
-    """Weight of the horizontal line above row ``b``. Inside a vertically merged cell there is no line, whatever
-    the borders of its continuation cells say (the build writes the border of the whole block on each of them)."""
+def _boundary(cells, edge, b: int) -> Optional[int]:
+    """Weight of the horizontal line above row ``b``; None when the borders of this boundary are not known (a
+    conditional table style may set them) and nothing known shows a line. Inside a vertically merged cell there is no
+    line, whatever the borders of its continuation cells say (the build writes the border of the whole block on each
+    of them)."""
     n = len(cells)
     found = []
     if b < n:
@@ -1680,7 +2099,10 @@ def _boundary(cells, edge, b: int) -> int:
         below = cells[b] if b < n else []
         found += [_weight(edge(b - 1, c, "bottom")) for c in range(len(cells[b - 1]))
                   if not (c < len(below) and _continues(below[c]))]
-    return max(found, default=0)
+    known = [w for w in found if w is not None]
+    if len(known) < len(found) and not any(known):
+        return None
+    return max(known, default=0)
 
 
 def check_tables(ctx: Context) -> None:
@@ -1694,25 +2116,27 @@ def check_tables(ctx: Context) -> None:
 def _check_table(ctx: Context, block: Block) -> None:
     cfg = ctx.profile.table
     tbl = block.element
-    borders, conditional = ctx.resolver.table_borders(tbl)
-    if conditional:
-        ctx.report.mark_undetermined("表格条件样式（边框）")
-        return
+    direct, styled, conditional = ctx.resolver.table_borders(tbl)
     cells = [row.findall(W + "tc") for row in tbl.findall(W + "tr")]
     n = len(cells)
 
-    def edge(row: int, col: int, side: str) -> Edge:
+    def edge(row: int, col: int, side: str) -> Optional[Edge]:
+        """The border of one side of a cell: the cell's own, else the table's own, else (when the table style has no
+        conditional part that could change it) the table style's; None when it is not known."""
         node = cells[row][col].find(f"{W}tcPr/{W}tcBorders/{W}{side}")
         if node is not None:
             return node.get(W + "val", "nil"), int(node.get(W + "sz") or 0)
         outer, inner = _TABLE_SIDE[side]
         at_edge = {"top": row == 0, "bottom": row == n - 1, "left": col == 0, "right": col == len(cells[row]) - 1}[side]
-        return borders.get(outer if at_edge else inner, ("nil", 0))
+        key = outer if at_edge else inner
+        if key in direct:
+            return direct[key]
+        return None if conditional else styled.get(key, ("nil", 0))
 
     def add(code: str, message: str) -> None:
         ctx.report.add(ERROR, code, message, block.where)
 
-    if any(_weight(edge(r, c, side)) for r in range(n) for c in range(len(cells[r])) for side in ("left", "right")):
+    if any(_weight(edge(r, c, side)) for r in range(n) for c in range(len(cells[r])) for side in ("left", "right")):  # None: no line
         add("table.vertical", "三线表不应有竖线（左右边线和列间竖线都不要）")
     lines = [_boundary(cells, edge, b) for b in range(n + 1)]  # weight of the boundary above row b (b = n: under the last row)
     header = min(header_row_count(tbl), n - 1) if n > 1 else None
@@ -1720,10 +2144,12 @@ def _check_table(ctx: Context, block: Block) -> None:
     if header is not None:
         wanted[header] = ("header_rule", "表头线", cfg.header_rule.pt())
     for b, (code, name, pt) in wanted.items():
-        if abs(lines[b] - round(pt * 8)) > _TOLERANCE:
+        if lines[b] is None:
+            ctx.report.mark_undetermined("表格条件样式（边框）")
+        elif abs(lines[b] - round(pt * 8)) > _TOLERANCE:
             have = "没有" if lines[b] == 0 else f"是 {lines[b] / 8:g} 磅"
             add(f"table.{code}", f"三线表{name}{have}，应为 {pt:g} 磅")
-    extra = [b for b in range(1, n) if b not in wanted and lines[b]]
+    extra = [b for b in range(1, n) if b not in wanted and lines[b]]  # None counts as no line
     if extra:
         add("table.inner_rule", "三线表的表头线以外，表体里还有横线")
     if n >= 3 and marked_header_rows(tbl) == 0:
@@ -1735,7 +2161,7 @@ def _check_table(ctx: Context, block: Block) -> None:
 写入 `src/thesis_format/check/rules_page.py`：
 
 ```python
-"""Page set-up, headers, footers and page numbers of every section (spec 3.2)."""
+"""Page set-up, headers, footers and page numbers of every section (spec 3.2, 7)."""
 from __future__ import annotations
 
 from typing import Optional
@@ -1743,16 +2169,17 @@ from typing import Optional
 from docx.oxml.ns import qn
 
 from thesis_format.analyze import docx_patterns as pat
-from thesis_format.analyze.docx_reader import field_kinds
+from thesis_format.analyze.docx_reader import field_kinds, norm
 from thesis_format.check.context import Context
 from thesis_format.check.report import ERROR, MANUAL
 
 _FORMAT_NAME = {"upperRoman": "大写罗马数字", "lowerRoman": "小写罗马数字", "decimal": "阿拉伯数字"}
 _TOLERANCE_MM = 0.5
+_TOLERANCE_TWIPS = 20
 
 
 def _defined(sections, i: int, kind: str):
-    """The header or footer a section really shows: its own, else the nearest one before it."""
+    """The footer a section really shows: its own, else the nearest one before it."""
     for j in range(i, -1, -1):
         part = getattr(sections[j], kind)
         if not part.is_linked_to_previous:
@@ -1760,15 +2187,53 @@ def _defined(sections, i: int, kind: str):
     return None
 
 
+def expected_header_texts(ctx: Context) -> dict[int, str]:
+    """Section number -> what the right-hand header text of that section has to be, from the first block of the
+    section that names its part: a part title, a chapter title (without "第N章"), the conclusion, the references,
+    the acknowledgement, an appendix (its title). Same rule as ``part_header`` of the build. Sections without
+    such a block are not in the result."""
+    if not ctx.has_roles:
+        return {}
+    profile = ctx.profile
+    parts = profile.parts
+    titles = {norm(parts[k].title).lower(): k for k in ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")}
+    declaration = {norm(f.text).lower() for f in (profile.declaration.fragments if profile.declaration else [])
+                   if f.kind == "title"}
+    wanted: dict[int, str] = {}
+    for pos, block in enumerate(ctx.blocks):
+        if block.section in wanted or block.is_table:
+            continue
+        key, text = norm(block.text).lower(), None
+        if block.role in ("discard", "heading_1") and key in titles:
+            text = profile.part_header(titles[key])
+        elif block.role == "discard" and key in declaration:
+            text = profile.part_header("declaration")
+        elif block.role == "heading_1" and pat.CHAPTER_RE.match(block.text.strip()):
+            text = pat.strip_heading_number(block.text, 1)[1].strip()
+        elif block.role in ("conclusion", "references_heading", "acknowledgement"):
+            text = profile.part_header({"references_heading": "references"}.get(block.role, block.role))
+        elif block.role == "appendix_heading":
+            found = pat.APPENDIX_RE.match(block.text.strip())
+            rest = found.group(2).strip() if found else ""
+            following = ctx.blocks[pos + 1] if pos + 1 < len(ctx.blocks) else None
+            if not rest and following is not None and following.role == "appendix_title":
+                rest = following.text.strip()  # "附录A" stands alone, the title is the next line
+            text = rest or block.text.strip()
+        if text is not None:
+            wanted[block.section] = text
+    return wanted
+
+
 def check_page(ctx: Context) -> None:
     sections = ctx.doc.sections
-    page, header_cfg = ctx.profile.page, ctx.profile.header
+    page = ctx.profile.page
     first_chapter: Optional[int] = None
     if ctx.has_roles:
         first_chapter = next((b.section for b in ctx.blocks
                               if b.role == "heading_1" and pat.CHAPTER_RE.match(b.text.strip())), None)
     if first_chapter is None:
         ctx.report.mark_undetermined("页码格式（找不到第一章所在的节）")
+    expected = expected_header_texts(ctx)
     for n, section in enumerate(sections, start=1):
         where = f"第 {n} 节"
         measures = (
@@ -1783,7 +2248,11 @@ def check_page(ctx: Context) -> None:
                 ctx.report.mark_undetermined(name)
             elif abs(actual.mm - wanted.mm()) > _TOLERANCE_MM:
                 ctx.report.add(ERROR, code, f"{name}是 {actual.mm:.1f} mm，应为 {wanted.mm():.1f} mm", where)
-        _check_header(ctx, sections, n - 1, where, header_cfg)
+        kind = section._sectPr.find(qn("w:type"))
+        section_type = kind.get(qn("w:val")) if kind is not None else "nextPage"  # the default of the schema
+        if section_type != "nextPage":
+            ctx.report.add(ERROR, "page.section_type", f"分节符的类型是 {section_type}，应为下一页（nextPage）", where)
+        _check_header(ctx, section, where, expected.get(n))
         footer = _defined(sections, n - 1, "footer")
         if footer is None or not any("PAGE" in field_kinds(p._p) for p in footer.paragraphs):
             ctx.report.add(ERROR, "page.number_missing", "页脚里没有页码（PAGE 域）", where)
@@ -1791,20 +2260,38 @@ def check_page(ctx: Context) -> None:
             _check_number(ctx, section, n, first_chapter, where)
 
 
-def _check_header(ctx: Context, sections, i: int, where: str, cfg) -> None:
-    header = _defined(sections, i, "header")
-    text = next((p.text for p in header.paragraphs if p.text.strip()), "") if header is not None else ""
-    if not text:
+def _check_header(ctx: Context, section, where: str, expected: Optional[str]) -> None:
+    """Own header, left text, right text, a bottom border and one right tab stop at the right edge of the text."""
+    cfg = ctx.profile.header
+    if section.header.is_linked_to_previous:
+        ctx.report.add(ERROR, "page.header_linked", "这一节没有自己的页眉（没有 headerReference，会沿用前一节），每一节要写自己的页眉", where)
+        return
+    paragraphs = [p for p in section.header.paragraphs if p.text.strip()]
+    if not paragraphs:
         ctx.report.add(ERROR, "page.header_missing", f"没有页眉（应为「{cfg.left_text}」加右侧章名）", where)
         return
-    left, _, right = text.partition("\t")
+    left, _, right = paragraphs[0].text.partition("\t")
     if left.strip() != cfg.left_text:
         ctx.report.add(ERROR, "page.header_text", f"页眉左侧不是「{cfg.left_text}」", where)
-    if not right.strip():
+    right = right.strip()
+    if not right:
         ctx.report.add(ERROR, "page.header_right", "页眉右侧没有写章名", where)
-    elif len(right.strip()) > cfg.max_right_chars:
-        ctx.report.add(MANUAL, "manual.long_header",
-                       f"页眉右侧「{right.strip()}」有 {len(right.strip())} 个字，超过 {cfg.max_right_chars} 个字，一行可能放不下", where)
+    else:
+        if expected is not None and norm(right) != norm(expected):
+            ctx.report.add(ERROR, "page.header_right_text", f"页眉右侧是「{right}」，应为「{expected}」", where)
+        if len(right) > cfg.max_right_chars:
+            ctx.report.add(MANUAL, "manual.long_header",
+                           f"页眉右侧「{right}」有 {len(right)} 个字，超过 {cfg.max_right_chars} 个字，一行可能放不下", where)
+    fmt = ctx.resolver.paragraph_format(paragraphs[0]._p)
+    border = fmt.border_bottom
+    if border is None or border[0] in ("nil", "none") or abs(border[1] - round(cfg.border.pt() * 8)) > 1:
+        ctx.report.add(ERROR, "page.header_border", f"页眉下面没有 {cfg.border.pt():g} 磅的下边框", where)
+    want = cfg.right_tab.twips()
+    right_tab = [pos for pos, kind in fmt.tabs.items() if kind == "right" and abs(pos - want) <= _TOLERANCE_TWIPS]
+    if not right_tab:
+        ctx.report.add(ERROR, "page.header_tab", f"页眉里没有对齐到版心右边界（{cfg.right_tab.mm():g} mm）的右对齐制表位", where)
+    elif len(fmt.tabs) > len(right_tab):
+        ctx.report.add(ERROR, "page.header_tab", "页眉里还有别的制表位（比如样式带来的居中制表位），右侧文字会跑偏", where)
 
 
 def _check_number(ctx: Context, section, n: int, first_chapter: int, where: str) -> None:
@@ -1826,7 +2313,7 @@ def _check_number(ctx: Context, section, n: int, first_chapter: int, where: str)
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `uv run pytest tests/check/test_rules_tables.py tests/check/test_rules_page.py -q`
-Expected: PASS，输出含 `12 passed`
+Expected: PASS，输出含 `16 passed`
 
 - [ ] **Step 5: 提交**
 
@@ -1850,6 +2337,18 @@ git commit -q -m "feat(check): three-line table rules, page set-up, headers, foo
 跳号只报一次：第一次出现的编号比「前面出现过的最大编号 + 1」还大，报跳号，之后以这个编号为新的最大值继续；比最大编号小但还没出现过的，报「晚于」。
 
 - [ ] **Step 1: 写失败的测试**
+
+在 `src/thesis_format/layout/citations.py` 中，把：
+
+```python
+_DASH = "-–—~～"
+```
+
+替换为（加上全角连字符「－」和横线「―」，写成 [1－3] 的人不少）：
+
+```python
+_DASH = "-–—―－~～"
+```
 
 在 `src/thesis_format/layout/citations.py` 中，把：
 
@@ -1915,24 +2414,34 @@ def set_run_xml(doc, text: str, xml: str) -> None:
     raise AssertionError(f"no run with the text {text!r}")
 
 
-def append_run(doc, index: int, text: str, superscript: bool = False) -> None:
+def append_run(doc, index: int, text: str, superscript: bool = False, color: str | None = None) -> None:
     """Append a run at the end of a paragraph block."""
-    rpr = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>' if superscript else ""
+    props = ('<w:vertAlign w:val="superscript"/>' if superscript else "") + (f'<w:color w:val="{color}"/>' if color else "")
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
     block(doc, index).append(parse_xml(f'<w:r {nsdecls("w")}>{rpr}<w:t>{text}</w:t></w:r>'))
 ```
 
 写入 `tests/check/test_rules_citations.py`：
 
 ```python
-from check_helpers import append_run, replace_text, set_run_xml
+from check_helpers import append_run, block, replace_text, set_run_xml
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
+from lxml import etree
+
+from thesis_format.analyze.docx_reader import W
 from thesis_format.check.report import ERROR
 from thesis_format.check.rules_citations import check_citations
-from thesis_format.layout.citations import citation_numbers, is_reversed_range
+from thesis_format.layout.citations import CITATION_RE, citation_numbers, is_reversed_range
 
 
 def test_citation_numbers():
     assert citation_numbers("[1,3-5]") == [1, 3, 4, 5]
     assert citation_numbers("[2，4–6]") == [2, 4, 5, 6]
+    for dash in "-–—―－~～":  # hyphen, en dash, em dash, horizontal bar, full-width hyphen-minus, tilde, full-width tilde
+        assert citation_numbers(f"[1{dash}3]") == [1, 2, 3], dash
+        assert CITATION_RE.fullmatch(f"[1{dash}3]") and CITATION_RE.fullmatch(f"[1,3{dash}5]"), dash
+    assert CITATION_RE.fullmatch("[1]15-19") and CITATION_RE.fullmatch("[1]15–19")  # the pages after the bracket
     assert citation_numbers("[1]15-19") == [1]
     assert is_reversed_range("[3-1]") and not is_reversed_range("[1-3]")
 
@@ -1970,6 +2479,21 @@ def test_a_citation_that_is_not_superscript(edited, apply_rule):
     assert report.codes() == ["citation.not_superscript"]
 
 
+def test_a_footnote_that_is_cited_twice_is_scanned_once(edited, apply_rule):
+    def change(doc):
+        part = next(p for p in doc.part.package.iter_parts() if str(p.partname) == "/word/footnotes.xml")
+        root = etree.fromstring(part.blob)
+        note = next(n for n in root.findall(W + "footnote") if n.get(W + "id") == "1")
+        note.findall(W + "p")[-1].append(parse_xml(f'<w:r {nsdecls("w")}><w:t>[2]</w:t></w:r>'))  # not a superscript
+        part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+        reference = next(r for r in block(doc, 47).iter(qn("w:r")) if r.find(qn("w:footnoteReference")) is not None)
+        block(doc, 55).append(etree.fromstring(etree.tostring(reference)))  # the same footnote again, further down
+
+    report = apply_rule(edited(change), check_citations)
+    assert report.codes() == ["citation.not_superscript"]
+    assert report.of(ERROR)[0].where.startswith("第 47 块")
+
+
 def test_reference_list_numbering_and_entries(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "[5]", "[6]")), check_citations)
     assert sorted(report.codes()) == ["citation.missing_entry", "reference.numbering"]
@@ -2002,12 +2526,16 @@ _HEADINGS = {"heading_1", "heading_2", "heading_3", "conclusion", "references_he
 _SCANNED = {"body", "list_item", "abstract", "abstract_en", "figure_caption", "table_caption", "table", "symbol_table"}
 
 
-def _paragraphs(ctx: Context, block: Block) -> Iterator[etree._Element]:
-    """The paragraphs of a block, each followed by the footnotes it refers to."""
+def _paragraphs(ctx: Context, block: Block, scanned: set) -> Iterator[etree._Element]:
+    """The paragraphs of a block, each followed by the footnotes it refers to (a footnote is scanned once, where it is
+    first referred to: its citations count once and are reported once)."""
     for p in block.paragraphs():
         yield p
         for ref in p.iter(W + "footnoteReference"):
-            yield from ctx.footnote_paragraphs(ref.get(W + "id"))
+            note_id = ref.get(W + "id")
+            if note_id not in scanned:
+                scanned.add(note_id)
+                yield from ctx.footnote_paragraphs(note_id)
 
 
 def _marks(p: etree._Element) -> Iterator[tuple[str, list[etree._Element]]]:
@@ -2025,6 +2553,7 @@ def check_citations(ctx: Context) -> None:
     report = ctx.report
     cited: dict[int, str] = {}  # reference number -> where it is first cited
     biggest = 0
+    scanned: set = set()  # ids of the footnotes already scanned
     for block in ctx.blocks:
         if block.role in _HEADINGS:
             for p in block.paragraphs():
@@ -2033,7 +2562,7 @@ def check_citations(ctx: Context) -> None:
             continue
         if block.role not in _SCANNED:
             continue
-        for p in _paragraphs(ctx, block):
+        for p in _paragraphs(ctx, block, scanned):
             for mark, runs in _marks(p):
                 if is_reversed_range(mark):
                     report.add(ERROR, "citation.reversed_range", f"引用 {mark} 的范围写反了", block.where)
@@ -2084,7 +2613,7 @@ def _check_list(ctx: Context, cited: dict[int, str]) -> None:
 - [ ] **Step 3: 运行测试，确认通过**
 
 Run: `uv run pytest tests/check/test_rules_citations.py -q`
-Expected: PASS，输出含 `8 passed`
+Expected: PASS，输出含 `9 passed`
 
 - [ ] **Step 4: 提交**
 
@@ -2343,7 +2872,7 @@ git commit -q -m "feat(check): figure, table and formula numbering, references a
 四件事放在一个文件里，每件都很短：
 
 - **残留占位**：用 P3 的 `placeholders.contains_placeholder` 的同一张表 `PLACEHOLDERS`，文档里还有占位文字就报错（设计第 38 条）。
-- **声明页**：找到以「独创性声明」为全文的段落，其后的非空段落逐段和 `profile.declaration` 的原文比，比较时去掉所有空白（含全角空格和制表符），不一致的指出第一处差异。
+- **声明页**：找到以「独创性声明」为全文的段落，其后的非空段落逐段和 `profile.declaration` 的原文比，只比声明片段的个数那么多段，比较时去掉所有空白（含全角空格和制表符），不一致的指出第一处差异。声明页后面多出来的段落不算声明的差异，另外给一条警告。
 - **本机字体**：`installed_fonts()` 在 macOS 用 `system_profiler SPFontsDataType`，其他系统和 macOS 的后备用 `fc-list : family`；读不出来或没有宋体、黑体，给警告（docx 本身不受影响）。探测函数作为参数传入，测试里换成假的，不依赖本机。
 - **需人工核对**：续表（12 行以上的表，这个阈值是估计值，不是规范）、物理量斜体、术语统一、目录更新后的效果（目录域还是占位文字时明说）、页眉章名一行放不放得下、两个声明是否同页（只有渲染才看得出，见 Task 15）、MathType 对象的宽度、文本框里的文字。
 
@@ -2357,6 +2886,7 @@ from types import SimpleNamespace
 
 from check_helpers import append_run, replace_text
 from thesis_format.check.report import ERROR, MANUAL, WARNING
+from thesis_format.check.rules_format import check_format
 from thesis_format.check.rules_misc import (add_manual_items, check_declaration, check_environment, check_placeholders,
                                             installed_fonts)
 from thesis_format.placeholders import PLACEHOLDERS
@@ -2376,6 +2906,24 @@ def test_declaration_text_must_match_the_school_text(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "特此声明。", "特此申明。")), check_declaration)
     assert report.codes() == ["declaration.mismatch"]
     assert "声明页第 4 段" in report.of(ERROR)[0].message and "特此申明" in report.of(ERROR)[0].message
+
+
+def test_what_follows_the_declaration_page_is_not_compared_with_it(edited, apply_rule):
+    report = apply_rule(edited(lambda d: d.add_paragraph("声明页后面多出来的一段")), check_declaration)
+    assert report.codes() == [] and report.codes(WARNING) == ["declaration.extra"]
+    assert "后面还有 1 段内容" in report.of(WARNING)[0].message
+
+
+def test_the_red_of_a_placeholder_is_reported_once_by_the_placeholder_check(edited, apply_rule):
+    path = edited(lambda d: append_run(d, 83, PLACEHOLDERS["conclusion"], color="C00000"))
+    assert apply_rule(path, check_format, check_placeholders).codes() == ["placeholder.left"]
+
+
+def test_a_red_latex_formula_is_listed_for_a_person_other_red_text_is_an_error(edited, apply_rule):
+    latex = apply_rule(edited(lambda d: append_run(d, 83, "$x^{2}$", color="FF0000")), check_format)
+    assert latex.codes() == [] and latex.codes(MANUAL) == ["manual.latex_formula"]
+    other = apply_rule(edited(lambda d: append_run(d, 83, "红字", color="FF0000")), check_format)
+    assert other.codes() == ["format.color"]
 
 
 def test_a_missing_declaration_page(edited, apply_rule):
@@ -2488,6 +3036,9 @@ def check_declaration(ctx: Context) -> None:
         ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
         return
     actual = [(b, norm(b.text)) for b in paragraphs[start:] if norm(b.text)]
+    if len(actual) > len(wanted):  # the page is the last one: what comes after it is not part of it
+        ctx.report.add(WARNING, "declaration.extra", f"声明页后面还有 {len(actual) - len(wanted)} 段内容，声明页应该是文档的最后一部分",
+                       actual[len(wanted)][0].where)
     for k, text in enumerate(wanted, start=1):
         if k > len(actual):
             ctx.report.add(ERROR, "declaration.missing_part", f"声明页缺少第 {k} 段：「{text[:12]}…」")
@@ -2553,7 +3104,7 @@ def add_manual_items(ctx: Context) -> None:
 - [ ] **Step 3: 运行测试，确认通过**
 
 Run: `uv run pytest tests/check/test_rules_misc.py -q`
-Expected: PASS，输出含 `8 passed`
+Expected: PASS，输出含 `11 passed`
 
 - [ ] **Step 4: 提交**
 
@@ -2764,7 +3315,7 @@ git commit -q -m "feat(check): run_check and the check command" -m "Co-Authored-
 这一步不写新代码，只验证设计 §10 的验收标准：
 
 1. Markdown 示例论文和 Word 合规样本经过 build 之后，`check` **零错误**（警告和需人工核对可以有）。
-2. 问题样本（在 build 的结果上只改一处）必须报出预先指定的那几条，次数对，没有别的错误。
+2. 问题样本（在 build 的结果上只改一处）必须报出预先指定的那几条：级别、code、位置（第几块或第几节）、完整消息逐条相等，条数相等，没有别的错误或警告，需人工核对的条数也不变。规则以后如果重复报同一处，这些测试会失败。
 3. 默认模式补了红字占位的文件，`check` 报 `placeholder.left`；`--partial` 的文件不报。
 4. 没经过 build 的原始初稿也能检查：不崩溃，报出格式错误；给了对得上的 `structure.json` 就用它的角色。
 
@@ -2775,12 +3326,14 @@ git commit -q -m "feat(check): run_check and the check command" -m "Co-Authored-
 写入 `tests/check/test_e2e_markdown.py`：
 
 ```python
+import re
+
 import pytest
 
 from check_helpers import append_run, replace_text, set_ppr, set_rpr
 from docx.oxml.ns import qn
 from docx.shared import Mm
-from thesis_format.check.report import ERROR
+from thesis_format.check.report import ERROR, MANUAL, WARNING
 from thesis_format.check.runner import run_check
 
 
@@ -2800,25 +3353,44 @@ def vertical_line(doc):
     left.set(qn("w:sz"), "4")
 
 
+#: name -> (the change, every error and warning that must come out: (level, code, where, message), nothing else)
 PROBLEMS = {
-    "body size": (lambda d: set_rpr(d, 23, '<w:sz w:val="21"/>'), ["format.size"]),
-    "line spacing": (lambda d: set_ppr(d, 23, '<w:spacing w:line="360" w:lineRule="auto"/>'), ["format.line"]),
-    "uncited reference": (lambda d: replace_text(d, "[12]", "[11]"), ["citation.uncited"]),
-    "number beyond the list": (lambda d: append_run(d, 83, "[13]", superscript=True), ["citation.out_of_range"]),
-    "citation in a heading": (lambda d: append_run(d, 22, "[1]", superscript=True), ["citation.in_heading"]),
-    "dangling figure reference": (lambda d: replace_text(d, "图3-1", "图3-2"), ["numbering.missing_target"]),
-    "left-over placeholder": (lambda d: append_run(d, 83, "【此处缺少结论，请补写】"), ["placeholder.left"]),
-    "declaration text": (lambda d: replace_text(d, "特此声明。", "特此申明。"), ["declaration.mismatch"]),
-    "left margin of one section": (lambda d: setattr(d.sections[2], "left_margin", Mm(20)), ["page.margin"]),
-    "vertical table line": (vertical_line, ["table.vertical"]),
+    "body size": (lambda d: set_rpr(d, 23, '<w:sz w:val="21"/>'),
+                  [("error", "format.size", "第 23 块", "正文字号是五号（10.5 磅），应为小四（12 磅）")]),
+    "line spacing": (lambda d: set_ppr(d, 23, '<w:spacing w:line="360" w:lineRule="auto"/>'),
+                     [("error", "format.line", "第 23 块", "正文行距是1.5 倍行距，应为固定值 20 磅")]),
+    "uncited reference": (lambda d: replace_text(d, "[12]", "[11]"),
+                          [("error", "citation.uncited", "第 75 块", "参考文献 [12] 没有在正文里被引用")]),
+    "number beyond the list": (lambda d: append_run(d, 83, "[13]", superscript=True),
+                               [("error", "citation.out_of_range", "第 83 块", "引用编号 [13] 超出文献条数（共 12 条）")]),
+    "citation in a heading": (lambda d: append_run(d, 22, "[1]", superscript=True),
+                              [("error", "citation.in_heading", "第 22 块", "标题里不能有引用：[1]")]),
+    "dangling figure reference": (lambda d: replace_text(d, "图3-1", "图3-2"),
+                                  [("error", "numbering.missing_target", "第 58 块", "正文里引用了「图3-2」，文档里没有这个编号"),
+                                   ("warning", "numbering.no_hint", "第 60 块", "图3-1 出现之前，正文里没有提到它（例如「如图3-1所示」）")]),
+    "left-over placeholder": (lambda d: append_run(d, 83, "【此处缺少结论，请补写】"),
+                              [("error", "placeholder.left", "第 83 块", "还留着占位文字 【此处缺少结论，请补写】，补写内容后重新排版")]),
+    "declaration text": (lambda d: replace_text(d, "特此声明。", "特此申明。"),
+                         [("error", "declaration.mismatch", "第 87 块", "声明页第 4 段和学校原文不一致：实际是「…特此申明。…」，原文是「…特此声明。…」")]),
+    "left margin of one section": (lambda d: setattr(d.sections[2], "left_margin", Mm(20)),
+                                   [("error", "page.margin", "第 3 节", "左边距是 20.0 mm，应为 25.0 mm")]),
+    "vertical table line": (vertical_line,
+                            [("error", "table.vertical", "第 52 块", "三线表不应有竖线（左右边线和列间竖线都不要）")]),
 }
 
 
+def signature(report) -> list[tuple[str, str, str, str]]:
+    """Every error and warning as (level, code, where, message); ``where`` is cut after "第 N 块" or "第 N 节"."""
+    return [(f.severity, f.code, re.match(r"第 \d+ [块节]", f.where).group(0), f.message)
+            for f in report.findings if f.severity in (ERROR, WARNING)]
+
+
 @pytest.mark.parametrize("name", PROBLEMS)
-def test_each_problem_is_reported_exactly_once_and_nothing_else(name, edited, built_sample):
+def test_each_problem_is_reported_exactly_and_nothing_else(name, edited, built_sample):
     change, expected = PROBLEMS[name]
     report = run_check(edited(change), built_sample[1])
-    assert sorted(report.codes()) == expected, report.markdown()
+    assert signature(report) == expected, report.markdown()
+    assert len(report.of(MANUAL)) == 5  # the five standing items, nothing added
 ```
 
 Run: `uv run pytest tests/check/test_e2e_markdown.py -q`
@@ -3175,12 +3747,24 @@ import zipfile
 import pytest
 
 pytestmark = pytest.mark.skipif(shutil.which("uv") is None, reason="uv builds the wheel")
+_NETWORK = ("failed to fetch", "dns error", "error sending request", "connection", "timed out", "network", "offline")
+
+
+def run_uv(*args, **kwargs):
+    """Run uv. Building and installing download packages: without a network the test is skipped with that reason
+    (and uv's last line), any other failure fails the test with uv's whole message."""
+    done = subprocess.run(["uv", *args], capture_output=True, text=True, **kwargs)
+    if done.returncode != 0:
+        if any(word in done.stderr.lower() for word in _NETWORK):
+            pytest.skip(f"uv could not reach the package index (no network?): {done.stderr.strip().splitlines()[-1]}")
+        pytest.fail(f"uv {' '.join(args)} failed:\n{done.stderr}")
+    return done
 
 
 @pytest.fixture(scope="module")
 def wheel(tmp_path_factory, root):
     out = tmp_path_factory.mktemp("wheel")
-    subprocess.run(["uv", "build", "--wheel", "--out-dir", str(out)], cwd=root, check=True, capture_output=True)
+    run_uv("build", "--wheel", "--out-dir", str(out), cwd=root)
     return next(out.glob("*.whl"))
 
 
@@ -3200,9 +3784,9 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
 def test_an_installed_wheel_checks_a_document(wheel, tmp_path, built_sample):
     docx_path = built_sample[0] / "thesis.docx"
     venv = tmp_path / "venv"
-    subprocess.run(["uv", "venv", "--python", sys.executable, str(venv)], check=True, capture_output=True)
+    run_uv("venv", "--python", sys.executable, str(venv))
     bin_dir = venv / ("Scripts" if sys.platform == "win32" else "bin")
-    subprocess.run(["uv", "pip", "install", "--python", str(bin_dir / "python"), str(wheel)], check=True, capture_output=True)
+    run_uv("pip", "install", "--python", str(bin_dir / "python"), str(wheel))
     done = subprocess.run([str(bin_dir / "thesis-format"), "check", str(docx_path), "--school", "bigc"],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
@@ -3431,7 +4015,7 @@ def test_every_command_the_skill_runs_exists():
 def test_the_workflow_steps_and_where_to_install_are_there():
     _, body = read_skill()
     for needle in ("修订", "批注", "低置信度", "--partial", "更新域", "续表", "红字", "需人工核对",
-                   "~/.claude/skills/thesis-format", "~/.agents/skills", "AGENTS.md"):
+                   "~/.claude/skills/thesis-format", "~/.agents/skills", "AGENTS.md", "未实测"):
         assert needle in body, needle
 
 
@@ -3539,7 +4123,7 @@ thesis-format check 某篇论文.docx --school bigc --structure structure.json
 在仓库根目录运行，目录名必须叫 `thesis-format`：
 
 - Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/thesis-format`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这部分是照官方文档写的，还没有实测，第一次使用时请核实。
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。
 ````
 
 写入 `skill/agents/openai.yaml`：
@@ -3575,6 +4159,7 @@ git commit -q -m "docs(skill): workflow and hard constraints for agents (Claude 
 - Create: `.github/workflows/ci.yml`
 - Modify: `pyproject.toml`（pytest 标记 `render`，开发依赖加 `pymupdf`）
 - Test: `tests/test_ci_workflow.py`
+- Test: `tests/test_fetch_xsd.py`
 
 这个任务只写**工作流和它用到的文件**，渲染测试本身在 Task 15。
 
@@ -3588,10 +4173,11 @@ git commit -q -m "docs(skill): workflow and hard constraints for agents (Claude 
 **LibreOffice 和字体（读文档的结论，没有在本机跑过，本机没有 LibreOffice）**：
 
 - Ubuntu 24.04 的 apt 包：`libreoffice-writer`（24.2.x）、`python3-uno`、`fonts-noto-cjk`（含 `Noto Serif CJK SC`、`Noto Sans CJK SC`）、`fonts-liberation`（`Liberation Serif`，和 Times New Roman 度量兼容）。思源宋体、思源黑体就是 Noto CJK 的同一套字体，没有单独的 apt 包。
-- `ci/fonts.conf` 用 `<alias binding="same"><family>宋体</family><prefer>…` 的写法，把宋体、SimSun 映射到 Noto Serif CJK SC，黑体、SimHei 映射到 Noto Sans CJK SC，Times New Roman 映射到 Liberation Serif。这份文件的语法用本机 fontconfig 2.17 加解压后的 Noto 字体验证过：`fc-match 宋体` 得到 Noto Serif CJK SC，`fc-match 黑体` 得到 Noto Sans CJK SC，`fc-match "Times New Roman"` 得到 Liberation Serif。LibreOffice 在 Linux 上的字体回退会调用 fontconfig（读源码得知），但它自己的字体替换表和 fontconfig 谁先生效没有从源码确认，所以渲染测试里要断言 PDF 里嵌入的字体名，不能只信映射。
+- `ci/fonts.conf` 用 `<alias binding="same"><family>宋体</family><prefer>…` 的写法，把宋体、SimSun 映射到 Noto Serif CJK SC，黑体、SimHei 映射到 Noto Sans CJK SC，Times New Roman 映射到 Liberation Serif。**公式字体 Cambria Math 映射到 Latin Modern Math**（不能映射到 Liberation Serif：公式用的数学符号、上下限、根号需要有数学表的字体）。Ubuntu 24.04 的 `fonts-lmodern` 包带 `latinmodern-math.otf`，并带一份把它所在目录加进 fontconfig 的配置（用 packages.ubuntu.com 上的文件列表核实，没有在 24.04 上装过）；渲染测试断言 PDF 里嵌入的字体名含 Latin Modern。这份文件的语法用本机 fontconfig 2.17 加解压后的 Noto 字体验证过：`fc-match 宋体` 得到 Noto Serif CJK SC，`fc-match 黑体` 得到 Noto Sans CJK SC，`fc-match "Times New Roman"` 得到 Liberation Serif。LibreOffice 在 Linux 上的字体回退会调用 fontconfig（读源码得知），但它自己的字体替换表和 fontconfig 谁先生效没有从源码确认，所以渲染测试里要断言 PDF 里嵌入的字体名，不能只信映射。
 - **`w:updateFields` 对 LibreOffice 没有效果**（源码里没有处理它），所以不能指望转换时更新目录；要用 Python-UNO 脚本在导出前调用 `getDocumentIndexes()[i].update()`，见 Task 15。UNO 脚本必须用系统的 `/usr/bin/python3`（`python3-uno` 装在系统 Python 里，uv 的解释器看不到 `uno`）。
 - 工作流用 `ubuntu-24.04`，不用 `ubuntu-latest`（现在指向 26.04，LibreOffice 版本和字体包都会变）。
-- Action 版本（2026-12-06 用 GitHub API 核对过存在）：`actions/checkout@v7`、`actions/upload-artifact@v7`、`astral-sh/setup-uv@v10.4.2`（这个 action 没有浮动的主版本 tag，只能写完整版本）。
+- Action 都锁定到提交的 SHA，版本号写在同一行的注释里（2026-12-07 用 `git ls-remote` 从各仓库的 tag 查到的）：`actions/checkout` v7.0.1 是 `3d3c42e5…`，`actions/upload-artifact` v7.0.2 是 `cf430e03…`，`astral-sh/setup-uv` v10.4.2 是 `36300bab…`（和它 README 里写的 SHA 一致）。升级时重新查 SHA，不要只改注释。依赖用 `uv sync --locked`：`uv.lock` 和 `pyproject.toml` 对不上时 CI 直接失败，不会悄悄换版本。
+- **带 `continue-on-error: true` 的 `render` job 不能当发布门禁**：它红了整个工作流也是绿的。去掉这一行之前必须先完成 Task 17 的首次 CI 核实（`render-smoke` 绿、`render` 的每条断言对着上传的 PDF 核对过）。工作流里这一行上方的注释写明了这一点。
 - **这个工作流用 actionlint 做了语法检查；它不能证明 action 的行为，也不能证明 LibreOffice 那部分能跑通。凡是写着「CI 首次运行时核实」的地方，第一次推送后要看实际结果。**
 
 - [ ] **Step 1: 写失败的测试**
@@ -3634,13 +4220,22 @@ def test_jobs_and_their_gates():
     assert "continue-on-error" not in WORKFLOW["jobs"]["render-smoke"]
 
 
-def test_every_action_is_pinned_and_the_render_jobs_use_the_ubuntu_that_was_researched():
-    for name, job in WORKFLOW["jobs"].items():
-        for step in job["steps"]:
-            if "uses" in step:
-                assert re.fullmatch(r"[\w./-]+@v\d+(\.\d+\.\d+)?", step["uses"]), step["uses"]
+def test_every_action_is_pinned_to_a_commit_and_the_dependencies_are_locked():
+    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    uses = re.findall(r"^\s*(?:- )?uses: (\S+)(.*)$", text, flags=re.M)
+    assert len(uses) >= 8
+    for action, comment in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
+        assert re.fullmatch(r" # v\d+\.\d+\.\d+", comment), (action, comment)  # the version the SHA stands for
+    syncs = [s["run"] for job in WORKFLOW["jobs"].values() for s in job["steps"] if s.get("run", "").startswith("uv sync")]
+    assert syncs and all(run == "uv sync --locked" for run in syncs)
     for name in ("render-smoke", "render"):
         assert WORKFLOW["jobs"][name]["runs-on"] == "ubuntu-24.04"
+
+
+def test_the_render_job_says_it_is_not_a_release_gate():
+    text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "NOT a release gate" in text.split("continue-on-error: true")[0]
 
 
 def test_the_render_marker_is_off_by_default_and_the_render_jobs_switch_it_on():
@@ -3656,6 +4251,7 @@ def test_the_render_marker_is_off_by_default_and_the_render_jobs_switch_it_on():
 def test_the_schema_job_downloads_and_verifies_the_schemas():
     text = " ".join(s.get("run", "") for s in steps("schema")) + str(steps("schema"))
     assert "scripts/fetch_xsd.py" in text and "OOXML_XSD_DIR" in text
+    assert "fonts-lmodern" in " ".join(s.get("run", "") for s in steps("render"))  # the math font
 
 
 def test_the_fetch_script_pins_the_download():
@@ -3666,8 +4262,11 @@ def test_the_fetch_script_pins_the_download():
 
 def test_the_font_mapping_names_the_two_school_fonts():
     text = (ROOT / "ci/fonts.conf").read_text(encoding="utf-8")
-    for family in ("宋体", "SimSun", "黑体", "SimHei", "Times New Roman", "Noto Serif CJK SC", "Noto Sans CJK SC", "Liberation Serif"):
+    for family in ("宋体", "SimSun", "黑体", "SimHei", "Times New Roman", "Cambria Math", "Noto Serif CJK SC",
+                   "Noto Sans CJK SC", "Liberation Serif", "Latin Modern Math"):
         assert f"<family>{family}</family>" in text, family
+    cambria = text.split("<family>Cambria Math</family>")[1].split("</alias>")[0]
+    assert "Latin Modern Math" in cambria and "Liberation" not in cambria  # a text font is no math font
 ```
 
 Run: `uv run pytest tests/test_ci_workflow.py -q`
@@ -3700,6 +4299,9 @@ URL = "https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_
 SHA256 = "bd25da1109f73762356596918bf5ff8b74a1331642dba5f1c1d1dfc6bed34ecd"
 INNER = "OfficeOpenXML-XMLSchema-Transitional.zip"
 IMPORT = '<xsd:import namespace="http://www.w3.org/XML/1998/namespace"/>'
+#: wml.xsd and the schemas it imports; a download that lacks one of them is refused
+REQUIRED = ("wml.xsd", "shared-math.xsd", "shared-commonSimpleTypes.xsd", "shared-relationshipReference.xsd",
+            "shared-customXmlSchemaProperties.xsd", "dml-wordprocessingDrawing.xsd", "dml-main.xsd")
 #: wml.xsd imports the xml: namespace without a schemaLocation; this stands in for https://www.w3.org/2001/xml.xsd
 XML_XSD = """<?xml version="1.0"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.w3.org/XML/1998/namespace" xml:lang="en">
@@ -3735,12 +4337,20 @@ def main(argv: list[str]) -> int:
         print(f"SHA-256 of the download is {digest}, expected {SHA256}", file=sys.stderr)
         return 1
     with zipfile.ZipFile(io.BytesIO(data)) as outer:
-        inner = zipfile.ZipFile(io.BytesIO(outer.read(INNER)))
+        member = next((n for n in outer.namelist() if Path(n).name == INNER), None)  # wherever the archive keeps it
+        if member is None:
+            print(f"{INNER} is not in the download", file=sys.stderr)
+            return 1
+        inner = zipfile.ZipFile(io.BytesIO(outer.read(member)))
     target.mkdir(parents=True, exist_ok=True)
     for info in inner.infolist():
         name = Path(info.filename).name  # flat, and never a path that leaves the folder
         if name.endswith(".xsd"):
             (target / name).write_bytes(inner.read(info))
+    missing = [name for name in REQUIRED if not (target / name).is_file()]
+    if missing:
+        print(f"the schemas {missing} are not in the download", file=sys.stderr)
+        return 1
     (target / "xml.xsd").write_text(XML_XSD, encoding="utf-8")
     wml = target / "wml.xsd"
     text = wml.read_text(encoding="utf-8")
@@ -3762,6 +4372,71 @@ Expected: PASS，输出含 `schemas written to <临时目录>/ooxml-xsd-p4`
 Run: `OOXML_XSD_DIR=<临时目录>/ooxml-xsd-p4 uv run pytest tests/test_schema_validation.py -q`
 Expected: PASS，输出含 `passed`
 
+下面的测试不联网：用自己造的 zip 代替下载。
+
+写入 `tests/test_fetch_xsd.py`：
+
+```python
+import importlib.util
+import io
+import zipfile
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "fetch_xsd.py"
+WML = '<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">\n  <xsd:import namespace="http://www.w3.org/XML/1998/namespace"/>\n</xsd:schema>'
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("fetch_xsd", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def archive(module, names, nested="sub/folder/") -> bytes:
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as z:
+        for name in names:
+            z.writestr(f"schemas/{name}", WML if name == "wml.xsd" else "<xsd:schema xmlns:xsd='http://www.w3.org/2001/XMLSchema'/>")
+    outer = io.BytesIO()
+    with zipfile.ZipFile(outer, "w") as z:
+        z.writestr(f"{nested}{module.INNER}", inner.getvalue())
+    return outer.getvalue()
+
+
+def run(monkeypatch, module, data, target):
+    import hashlib
+
+    monkeypatch.setattr(module, "download", lambda url, tries=3: data)
+    monkeypatch.setattr(module, "SHA256", hashlib.sha256(data).hexdigest())
+    return module.main(["fetch_xsd.py", str(target)])
+
+
+def test_the_members_are_found_by_name_and_the_xml_import_is_patched(monkeypatch, tmp_path):
+    module = load()
+    assert run(monkeypatch, module, archive(module, module.REQUIRED), tmp_path / "xsd") == 0
+    assert sorted(p.name for p in (tmp_path / "xsd").iterdir()) == sorted([*module.REQUIRED, "xml.xsd"])
+    assert 'schemaLocation="xml.xsd"' in (tmp_path / "xsd" / "wml.xsd").read_text(encoding="utf-8")
+
+
+def test_a_download_without_a_required_schema_is_refused(monkeypatch, tmp_path, capsys):
+    module = load()
+    assert run(monkeypatch, module, archive(module, module.REQUIRED[:-1]), tmp_path / "xsd") == 1
+    assert "dml-main.xsd" in capsys.readouterr().err
+
+
+def test_a_changed_download_is_refused(monkeypatch, tmp_path, capsys):
+    module = load()
+    monkeypatch.setattr(module, "download", lambda url, tries=3: b"not the pinned file")
+    assert module.main(["fetch_xsd.py", str(tmp_path / "xsd")]) == 1
+    assert "SHA-256" in capsys.readouterr().err
+```
+
+Run: `uv run pytest tests/test_fetch_xsd.py -q`
+Expected: PASS，输出含 `3 passed`
+
 - [ ] **Step 3: 写 `ci/fonts.conf` 和工作流**
 
 写入 `ci/fonts.conf`：
@@ -3777,7 +4452,7 @@ Expected: PASS，输出含 `passed`
   <alias binding="same"><family>黑体</family><prefer><family>Noto Sans CJK SC</family></prefer></alias>
   <alias binding="same"><family>SimHei</family><prefer><family>Noto Sans CJK SC</family></prefer></alias>
   <alias binding="same"><family>Times New Roman</family><prefer><family>Liberation Serif</family></prefer></alias>
-  <alias binding="same"><family>Cambria Math</family><prefer><family>Liberation Serif</family></prefer></alias>
+  <alias binding="same"><family>Cambria Math</family><prefer><family>Latin Modern Math</family></prefer></alias>
 </fontconfig>
 ```
 
@@ -3802,23 +4477,23 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-      - run: uv sync
+      - run: uv sync --locked
       - run: uv run pytest -q
 
   schema:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
-      - run: uv sync
+      - run: uv sync --locked
       - name: Download the ECMA-376 Transitional schemas
         run: python3 scripts/fetch_xsd.py "$RUNNER_TEMP/ooxml-xsd"
       - name: Validate the generated parts against the schemas
@@ -3829,25 +4504,26 @@ jobs:
   render-smoke:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
       - name: Install LibreOffice and the open-source CJK fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation
+          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
           mkdir -p ~/.config/fontconfig
           cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-cache -f
           fc-match 宋体
           fc-match 黑体
+          fc-match "Cambria Math"
           soffice --version
-      - run: uv sync
+      - run: uv sync --locked
       - name: Smoke test, the documents convert and have text
         run: uv run pytest -q -m render -k smoke
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: render-smoke-pdf
@@ -3856,26 +4532,28 @@ jobs:
 
   render:
     needs: render-smoke
-    # The assertions are written without having seen LibreOffice's output. Remove this line once the first run is green.
+    # NOT a release gate while this line is here: a red "render" job does not fail the workflow. The assertions were written
+    # without having seen LibreOffice's output. Remove these two lines only after the first run on GitHub was checked
+    # against the uploaded PDFs (see Task 17).
     continue-on-error: true
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
       - name: Install LibreOffice and the open-source CJK fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation
+          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
           mkdir -p ~/.config/fontconfig
           cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
           fc-cache -f
-      - run: uv sync
+      - run: uv sync --locked
       - name: Render tests, page numbers, headers, chapter titles, contents, table rules, declarations
         run: uv run pytest -q -m render
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: render-pdf
@@ -3928,8 +4606,14 @@ addopts = "-m 'not render'"
 
 - [ ] **Step 4: 运行测试，确认通过，并用 actionlint 检查工作流**
 
+Run: `uv lock`
+Expected: PASS，开发依赖加了 pymupdf 和 tomli，锁文件要跟着更新
+
+Run: `uv lock --check`
+Expected: PASS，退出码 0（锁文件和 pyproject 一致，uv sync --locked 才不会在 CI 里失败）
+
 Run: `uv run pytest tests/test_ci_workflow.py -q`
-Expected: PASS，输出含 `7 passed`
+Expected: PASS，输出含 `8 passed`
 
 Run: `actionlint .github/workflows/ci.yml`
 Expected: PASS，没有输出，退出码 0。没有 actionlint 时先安装（macOS 用 brew，其他系统从 https://github.com/rhysd/actionlint/releases 下载）；计划作者用 1.7.12 跑过
@@ -3939,7 +4623,7 @@ Expected: PASS，没有输出，退出码 0。没有 actionlint 时先安装（m
 提交：
 
 ```bash
-git add scripts ci .github pyproject.toml uv.lock .gitignore tests/test_ci_workflow.py
+git add scripts ci .github pyproject.toml uv.lock .gitignore tests/test_ci_workflow.py tests/test_fetch_xsd.py
 git commit -q -m "ci: test matrix, schema validation with a pinned download, LibreOffice render jobs" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
@@ -3960,8 +4644,8 @@ git commit -q -m "ci: test matrix, schema validation with a pinned download, Lib
 |---|---|---|
 | `pdf_helpers.py`（读页脚页码、页眉、章标题位置、线宽） | **能**，用 PyMuPDF 自己造的 PDF | `test_pdf_helpers.py` 不带 `render` 标记，和普通测试一起跑，CI 的每个 Python 版本都跑 |
 | `ci/docx_to_pdf_uno.py`（Python-UNO 更新目录再导出 PDF） | **不能**，本机没有 LibreOffice，也没有 `uno` 模块。只能做语法检查 | API 名都在 LibreOffice 的 API 文档里核实过（见 Task 14 的调研）；先在 CI 上只跑冒烟测试，通过了再看断言 |
-| `test_render_smoke.py` | **不能**（没有 `soffice` 时整体 skip） | 只断言「能转出 PDF、有文字、页数够」，是第一批要在 CI 上看到绿的测试 |
-| `test_render_layout.py`（页码、页眉、章标题位置、目录、三线表线宽、声明同页、嵌入字体） | **不能** | 工作流里它是独立的 job，`continue-on-error: true`。第一次运行后用下载的 PDF 核对每条断言，再去掉这一行 |
+| `test_render_smoke.py` | **不能**（没有 `soffice` 时整体 skip） | 只断言「能转出 PDF、有文字、页数够、UNO 脚本能更新目录」。**推送后第一次 CI 里 `render-smoke` 必须是绿的，这是硬门槛**（Task 17 的检查点把它写成了必须项） |
+| `test_render_layout.py`（页码、页眉、章标题位置、目录、三线表线宽、声明同页、嵌入字体、公式用数学字体） | **不能** | 工作流里它是独立的 job，`continue-on-error: true`，**在这一行去掉之前它不是发布门禁**。第一次运行后必须对着 artifact 里的 PDF 把每条断言核对完，才能去掉这一行 |
 
 LibreOffice 的渲染只是回归基线，**不能代替 Word 和 WPS 的人工验收**：LibreOffice 的排版和 Word、WPS 不完全一样，字体也换成了开源字体。这一点要写进 README 和最后的汇报里（Task 16、17）。
 
@@ -3993,6 +4677,8 @@ def text(page, xy, string, size=10.5):
 def test_roman_numbers():
     assert [roman_to_int(s) for s in ("I", "IV", "IX", "XIV", "XL")] == [1, 4, 9, 14, 40]
     assert roman_to_int("") is None and roman_to_int("ABC") is None
+    for wrong in ("IIII", "IC", "VX", "IIV", "XXXX", "VV"):  # only the strict forms are page numbers
+        assert roman_to_int(wrong) is None, wrong
 
 
 def test_footer_number_reads_roman_arabic_and_nothing():
@@ -4071,8 +4757,12 @@ MM = 72 / 25.4  # points per millimetre
 _ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
 
 
+_STRICT_ROMAN = re.compile(r"M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})")
+
+
 def roman_to_int(text: str) -> Optional[int]:
-    if not text or any(c not in _ROMAN for c in text):
+    """The value of an upper-case Roman numeral in its one standard form; None for "", "IIII", "IC" and the like."""
+    if not text or not _STRICT_ROMAN.fullmatch(text):
         return None
     total = 0
     for c, following in zip(text, text[1:] + " "):
@@ -4276,6 +4966,7 @@ Expected: PASS（只检查语法，import uno 在这里不会执行）
 ```python
 """Converting a .docx to a PDF with LibreOffice; the PDFs go to build/render/ where the CI jobs pick them up."""
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -4285,11 +4976,14 @@ SYSTEM_PYTHON = "/usr/bin/python3"  # the one that has python3-uno
 
 
 def convert_plain(soffice: str, docx: Path, pdf: Path) -> Path:
-    """``soffice --convert-to pdf``: no index is updated. Used by the smoke tests, which need nothing else."""
+    """``soffice --convert-to pdf``: no index is updated. Used by the smoke tests, which need nothing else.
+
+    Every call gets its own LibreOffice profile in a temporary folder: a profile that a former run left locked, or that
+    a parallel run uses, would make soffice exit without writing anything."""
     pdf.parent.mkdir(parents=True, exist_ok=True)
-    profile = pdf.parent / "lo-profile"
-    subprocess.run([soffice, "--headless", f"-env:UserInstallation={profile.resolve().as_uri()}", "--convert-to", "pdf",
-                    "--outdir", str(pdf.parent), str(docx)], check=True, capture_output=True, timeout=300)
+    with tempfile.TemporaryDirectory() as profile:
+        subprocess.run([soffice, "--headless", f"-env:UserInstallation={Path(profile).as_uri()}", "--convert-to", "pdf",
+                        "--outdir", str(pdf.parent), str(docx)], check=True, capture_output=True, timeout=300)
     produced = pdf.parent / (docx.stem + ".pdf")
     if produced != pdf:
         produced.replace(pdf)
@@ -4513,6 +5207,13 @@ def test_markdown_fonts_are_the_mapped_open_fonts(markdown_pdf):
         assert any(expected in name for name in names), (expected, sorted(names))
 
 
+def test_markdown_formulas_use_a_math_font(markdown_pdf):
+    """The formulas are set in Cambria Math, which ci/fonts.conf maps to Latin Modern Math. A text font in its place
+    (Liberation Serif, say) would set the formulas without the math tables and change their layout."""
+    names = {font[3].lower() for page in markdown_pdf for font in page.get_fonts()}
+    assert any("latinmodern" in name or "lmmath" in name for name in names), sorted(names)
+
+
 def test_word_page_numbers(word_pdf):
     check_page_numbers(word_pdf)
 
@@ -4549,7 +5250,7 @@ git commit -q -m "test(render): LibreOffice smoke tests and layout assertions on
 - Modify: `tests/test_packaging.py`（加一条断言）
 - Test: `tests/test_docs.py`
 
-设计 §5 说「新学校的贡献流程：复制 `schools/bigc/`，改配置，跑 `pytest`。测试会用通用的示例论文为每份配置生成文档，再做一次检查，要求零错误」。这个测试到现在还没有写，这里补上：对 `schools/` 下每一份配置，用示例论文 build 一份文档，再用同一份配置 `check`，错误数必须是 0。
+设计 §5 说「新学校的贡献流程：复制 `schools/bigc/`，改配置，跑 `pytest`。测试会用通用的示例论文为每份配置生成文档，再做一次检查，要求零错误」。这个测试到现在还没有写，这里补上：对 `schools/` 下每一份配置，用示例论文 build 一份文档，再用同一份配置 `check`，错误数必须是 0；另有一条先检查配置结构和示例、`check` 的依赖是否兼容（编号格式要同时有章号和序号、章名格式要能被 `check` 认出来、清单和声明页的结构），不兼容时报出具体是哪个字段，而不是在 build 里报一个看不懂的错。
 
 - [ ] **Step 1: 写测试**
 
@@ -4561,6 +5262,7 @@ from pathlib import Path
 
 import pytest
 
+from thesis_format.analyze import docx_patterns as pat
 from thesis_format.analyze.markdown_analyzer import analyze_markdown
 from thesis_format.build.from_markdown import build_from_markdown
 from thesis_format.check.runner import run_check
@@ -4580,6 +5282,27 @@ def test_the_sample_thesis_built_with_a_profile_checks_without_errors(school, tm
     assert result.problems == []
     report = run_check(tmp_path / "out.docx", profile)
     assert report.errors == 0, report.markdown()
+
+
+@pytest.mark.parametrize("school", SCHOOLS, ids=lambda p: p.name)
+def test_the_profile_has_what_the_sample_and_the_check_depend_on(school):
+    """The configuration the sample thesis and ``check`` rely on, with a message that names the field.
+
+    The sample uses an abstract and keywords in two languages, a symbol list, figure and table lists, equations,
+    footnotes, an appendix and the declaration page. ``check`` finds the chapters by the pattern "第N章": a school whose
+    chapter format is different (an English "Chapter N") is not covered, because the page number, the header and the
+    numbering checks would not find the first chapter; ``analyze`` and ``build`` do not have that limit.
+    """
+    profile = load_profile(school / "profile.yaml")
+    for key in ("figure", "table", "equation"):
+        fmt = getattr(profile.numbering, key)
+        assert "{chapter}" in fmt and "{n}" in fmt, f"numbering.{key} = {fmt!r}: the sample numbers per chapter, use {{chapter}} and {{n}}"
+    assert "{letter}" in profile.numbering.appendix, "numbering.appendix needs {letter}"
+    assert pat.CHAPTER_RE.match(profile.numbering.chapter.format(n=1)), (
+        f"numbering.chapter = {profile.numbering.chapter!r}: check recognizes chapters as 第N章 only (thesis_format/analyze/docx_patterns.py)")
+    assert {"symbols", "figures", "tables"} <= set(profile.front_order), "front_order has to list symbols, figures and tables"
+    assert profile.declaration is not None and profile.declaration.fragments[0].kind == "title", (
+        "the declaration has to start with a title")
 
 
 def test_there_is_at_least_the_first_school():
@@ -4671,7 +5394,7 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 [skill/SKILL.md](skill/SKILL.md) 写了 agent 的工作流程和硬性约束（不改原文件、不手改 XML、格式只以模板为准、不替你决定低置信度块的角色）。
 
 - Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)/skill" ~/.claude/skills/thesis-format`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这一部分是照官方文档写的，还没有实测。
+- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)/skill" ~/.agents/skills/thesis-format`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/thesis-format/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`skill/agents/openai.yaml`）是照官方文档写的，**未实测**。
 
 ## 贡献新学校
 
@@ -4772,6 +5495,7 @@ def test_readme_has_the_sections_and_the_english_summary():
         assert heading in README, heading
     assert "不能代替 Word 和 WPS 的人工验收" in README
     assert "没有在 Word 里验证过" in README
+    assert "未实测" in README  # the Codex part
 
 
 def test_readme_links_point_at_files_that_exist():
@@ -4835,15 +5559,19 @@ Expected: PASS，输出含 `passed`
 
 （3.11、3.12 由 CI 的矩阵覆盖；`uv run --python` 第一次用某个版本时会下载解释器，需要网络。）
 
-- [ ] **Step 2: 用真实初稿跑一遍 check（私人文件，只在本机，不进仓库）**
+- [ ] **Step 2: 用真实初稿跑一遍 check（只在 `trial/draft.docx` 存在时做；私人文件，只在本机，不进仓库）**
 
-`trial/` 在 `.gitignore` 里，下面所有输出都放在 `/tmp`，报告里有初稿的内容，**不要提交、不要贴进任何仓库文件**。
+`trial/` 是用户本机的私人目录，在 `.gitignore` 里，别人的克隆里没有。下面的命令先判断文件在不在，不在就跳过这一步，不算失败。所有输出放在 `/tmp`，报告里有初稿的内容，**不要提交、不要贴进任何仓库文件**。
 
 ```bash
-cp trial/draft.docx <临时目录>/p4-draft.docx
-uv run thesis-format check <临时目录>/p4-draft.docx --school bigc --structure trial/structure.json -o <临时目录>/p4-draft.check.md
-uv run thesis-format build trial/structure.json --school bigc -o <临时目录>/p4-built.docx
-uv run thesis-format check <临时目录>/p4-built.docx --school bigc -o <临时目录>/p4-built.check.md
+if [ -f trial/draft.docx ] && [ -f trial/structure.json ]; then
+  cp trial/draft.docx <临时目录>/p4-draft.docx
+  uv run thesis-format check <临时目录>/p4-draft.docx --school bigc --structure trial/structure.json -o <临时目录>/p4-draft.check.md
+  uv run thesis-format build trial/structure.json --school bigc -o <临时目录>/p4-built.docx
+  uv run thesis-format check <临时目录>/p4-built.docx --school bigc -o <临时目录>/p4-built.check.md
+else
+  echo "trial/draft.docx 或 trial/structure.json 不存在：没有用户提供的真实初稿，跳过这一步"
+fi
 ```
 
 预期（取决于初稿，不是断言）：
@@ -4859,7 +5587,10 @@ Expected: PASS，没有输出，退出码 0
 
 - [ ] **Step 4: 人工检查点（停下来等用户，四件事）**
 
-下面四项都由用户决定，没有用户的答复不要往下做。**不要推送。**
+下面四项都由用户决定，没有用户的答复不要往下做。**不要推送。** 另外有两条**门槛**（写在这里，是因为它们决定「发布」这个词能不能用）：
+
+- **门槛一：推送后的第一次 CI 里，`render-smoke` 必须是绿的。** 它是渲染这一块能不能信的最低证据：LibreOffice 能转、文字没有变成方块、UNO 脚本能连上并更新目录。它红了，先修它，不要往下看别的。
+- **门槛二：`render` 的版式断言要对着 artifact 里的 PDF 逐条核对完，才能去掉 `continue-on-error`。** 在那之前，`render` 的结果（红或绿）都不能当发布门禁，也不能写成「CI 验证了版式」。
 
 **① 核对 check 的误报和漏报**（用户在 WPS 里，对着 Step 2 的两份报告和 `<临时目录>/p4-built.docx`）：
 
@@ -4904,7 +5635,16 @@ Expected: PASS，没有输出，退出码 0
   3. 改测试里写死的文件名和原文（五处）：`tests/test_profile.py` 里所有 `"declaration.yaml"` 换成 `"declaration.example.yaml"`；`tests/test_packaging.py` 里的 `schools/bigc/declaration.yaml` 换成 `schools/bigc/declaration.example.yaml`；`tests/word_draft/test_build_docx.py` 里的 `assert "这是一段测试用的声明文字" in everything` 换成 `assert "请用学校提供的声明原文替换这一段" in everything`。
   4. 用户自己的用法（写进 README 的「快速上手」前面）：从学校拿到声明原文后，复制 `schools/bigc/` 到自己的目录，把原文填进 `declaration.yaml`（可以从 `declaration.example.yaml` 复制改名，保留 `kind`、`tabs`、`space_before`），把 `profile.yaml` 里的 `declaration_file` 改成 `declaration.yaml`，之后每条命令用 `--school 自己的目录/profile.yaml`。计划作者用这个办法试过 `format`，结果是「错误 0 条」。
   5. `README.md` 的「已知限制」最后一条改成：「仓库里的声明页只有结构，原文要自己从学校拿并填进配置（见快速上手）；没有填的话生成的声明页里是占位句。」
-  6. 已经提交过的原文仍在 git 历史里。真要从历史里删，要重写历史（`git filter-repo`），那是破坏性操作，由用户决定，做之前先备份；如果仓库还没有推送过，最简单的是推送前从当前内容重新做一次初始提交。
+  6. 改完重新跑相关测试、打包测试和全量测试，**都要通过**，再往下走：
+
+     ```bash
+     uv run pytest tests/test_profile.py tests/test_packaging.py tests/test_school_profiles.py tests/test_docs.py tests/word_draft/test_build_docx.py -q
+     uv run pytest -q
+     OOXML_XSD_DIR=<临时目录>/ooxml-xsd-p4 uv run pytest -q
+     ```
+
+     打包测试会把改后的 wheel 装进临时虚拟环境再跑一次 `check`，并检查 wheel 里有 `schools/bigc/declaration.example.yaml`。
+  7. 已经提交过的原文仍在 git 历史里。真要从历史里删，要重写历史（`git filter-repo`），那是破坏性操作，由用户决定，做之前先备份；如果仓库还没有推送过，最简单的是推送前从当前内容重新做一次初始提交。
 
 **③ 用户确认 README**：把 `README.md` 从头读一遍，看「已知限制」、安装地址、命令说明，要改的地方直接告诉我。
 
@@ -4913,15 +5653,17 @@ Expected: PASS，没有输出，退出码 0
 - 仓库名和地址：`pyproject.toml` 里是占位的 `https://github.com/Flechazo-ran/thesis-format`，`README.md`、`skill/SKILL.md` 里的安装命令也用了它。用户定了仓库名之后，三处一起改。
 - 发布前再确认一次：`docs/` 里要不要一起发布。`docs/reports/p3-manual-check.md` 里写了用户私人初稿的文件名，如果 `docs/` 要发布，先把那两处改成泛称；`docs/plans/` 和 `docs/specs/` 是内部的设计和计划，是否公开由用户定。
 - 版本号：`pyproject.toml` 里现在是 `0.1.0`。
+- **Codex 的两处没有实测**：`skill/agents/openai.yaml` 能不能被 Codex 加载、符号链接放进 `~/.agents/skills/` 能不能被识别。SKILL.md 和 README 里都写了「未实测」；发布前要么在 Codex 里试一次，要么保留这个说明，不要把它写成已确认的行为。
+- `ci.yml` 里 action 的 SHA 对应的版本（checkout v7.0.1、upload-artifact v7.0.2、setup-uv v10.4.2）是 2026-12-07 查的，推送前用 `git ls-remote` 再看一眼有没有更新的安全版本。
 
 用户答复完以上四项，再决定要不要推送。
 
 - [ ] **Step 5: 推送之后第一次 CI 运行，要看什么（用户推送以后才做）**
 
-1. `test`（Python 3.10～3.13 矩阵）、`schema` 应该直接是绿的；`schema` 失败先看 `fetch_xsd.py` 的输出（下载失败、SHA-256 不一致）。
-2. `render-smoke` 是第一个要看的：没绿就看它的日志和上传的 PDF。三条冒烟测试分别验证「LibreOffice 能转」「字体映射没把中文变成方块」「UNO 脚本能连上 soffice 并更新目录」。最容易出问题的是 UNO 脚本（`/usr/bin/python3` 里 `import uno`、`--accept=pipe` 的连接、`getDocumentIndexes()`）。
-3. `render-smoke` 绿了以后看 `render`（它允许失败）：下载 `render-pdf` 这个 artifact，对着每条失败的断言看 PDF，再决定是改断言还是 build 真有问题。三个没法提前确认的地方：页脚页码能不能读出来、三线表的线在 PDF 里是描边还是填充矩形、目录更新两遍后页数是否稳定。
-4. `render` 连续通过以后，删掉 `.github/workflows/ci.yml` 里 `render` job 的 `continue-on-error: true` 那两行（含注释），同时改 `tests/test_ci_workflow.py` 里 `test_jobs_and_their_gates` 对应的那一条断言。
+1. `test`（Python 3.10～3.13 矩阵）、`schema` 应该直接是绿的；`schema` 失败先看 `fetch_xsd.py` 的输出（下载失败、SHA-256 不一致）；`uv sync --locked` 失败说明 `uv.lock` 过期了，运行 `uv lock` 再提交。
+2. **`render-smoke` 必须是绿的（门槛一）**：没绿就看它的日志和上传的 PDF。三条冒烟测试分别验证「LibreOffice 能转」「文字没有变成方块」「UNO 脚本能连上 soffice 并更新目录」。最容易出问题的是 UNO 脚本（`/usr/bin/python3` 里 `import uno`、`--accept=pipe` 的连接、`getDocumentIndexes()`）。
+3. `render-smoke` 绿了以后看 `render`（它允许失败）：下载 `render-pdf` 这个 artifact，**对着每条断言看 PDF**（门槛二），再决定是改断言还是 build 真有问题。没法提前确认的地方：页脚页码能不能读出来、三线表的线在 PDF 里是描边还是填充矩形、目录更新两遍后页数是否稳定、`Cambria Math` 有没有变成 Latin Modern Math、嵌入的字体名。
+4. 每条断言都核对过、`render` 连续通过以后，才删掉 `.github/workflows/ci.yml` 里 `render` job 的 `continue-on-error: true` 和它上面的注释，同时改 `tests/test_ci_workflow.py` 里 `test_jobs_and_their_gates` 对应的那一条断言。在这之前，不要把 `render` 加进分支保护的必需检查。
 
 ---
 
