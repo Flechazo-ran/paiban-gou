@@ -33,6 +33,8 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
         meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode("utf-8")
     assert "paiban_gou/schools/bigc/profile.yaml" in names
     assert "paiban_gou/schools/bigc/declaration.example.yaml" in names
+    assert "paiban_gou/schools/bigc-phd/profile.yaml" in names
+    assert "paiban_gou/schools/bigc-phd/declaration.example.yaml" in names
     assert "paiban_gou/check/runner.py" in names
     assert "paiban_gou/build/from_docx.py" in names  # a .gitignore line such as "build/" would silently drop this package
     assert not any(n.startswith(("trial", "北京印刷学院")) or n.endswith((".docx", ".pdf")) for n in names)

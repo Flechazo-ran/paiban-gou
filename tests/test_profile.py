@@ -89,9 +89,10 @@ def test_error_names_key_and_line(tmp_path):
     with pytest.raises(ProfileError) as info:
         load_profile(path)
     issue = info.value.issues[0]
+    line = path.read_text(encoding="utf-8").splitlines().index("  margin_top: 30") + 1
     assert issue.key == "page.margin_top"
-    assert issue.line == 10
-    assert "profile.yaml:10: page.margin_top" in str(info.value)
+    assert issue.line == line
+    assert f"profile.yaml:{line}: page.margin_top" in str(info.value)
 
 
 def test_error_on_bad_font_size(tmp_path):
