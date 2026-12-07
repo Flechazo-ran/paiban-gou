@@ -13,9 +13,11 @@ examples/bigc-sample/out/
 # Office/WPS lock files
 .~*
 ~$*
-# user drafts, school templates and trial outputs: no Office or PDF file anywhere (the tests build their documents in
-# code; if one is ever needed, add a "!path/file.docx" line below and say why)
+# user drafts, school templates and trial outputs: no Office or PDF file anywhere except the allow-listed lines below (the tests
+# build their documents in code; if one is ever needed, add a "!path/file.docx" line and say why)
 *.docx
 *.doc
 *.pdf
+# the one tracked docx: the demo draft (made by examples/demo/make_demo.py, tests/test_demo.py checks it is the script's output)
+!examples/demo/示例初稿.docx
 /trial/
