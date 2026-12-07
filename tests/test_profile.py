@@ -75,7 +75,7 @@ def test_load_bigc():
 
 def _write_variant(tmp_path: Path, old: str, new: str) -> Path:
     src = schools_dir() / "bigc"
-    for f in ("profile.yaml", "declaration.yaml"):
+    for f in ("profile.yaml", "declaration.example.yaml"):
         text = (src / f).read_text(encoding="utf-8")
         if f == "profile.yaml":
             assert old in text
@@ -130,10 +130,10 @@ def test_numbering_placeholder_check(tmp_path):
 def test_declaration_title_cannot_use_both_toc_entry_and_in_toc(tmp_path):
     src = schools_dir() / "bigc"
     (tmp_path / "profile.yaml").write_text((src / "profile.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-    text = (src / "declaration.yaml").read_text(encoding="utf-8")
+    text = (src / "declaration.example.yaml").read_text(encoding="utf-8")
     old = "{kind: title, text: 独创性声明, toc_entry: 独创性声明和学位论文授权使用声明}"
     assert old in text
-    (tmp_path / "declaration.yaml").write_text(text.replace(old, old[:-1] + ", in_toc: true}"), encoding="utf-8")
+    (tmp_path / "declaration.example.yaml").write_text(text.replace(old, old[:-1] + ", in_toc: true}"), encoding="utf-8")
     with pytest.raises(ProfileError, match="只能选一个"):
         load_profile(tmp_path / "profile.yaml")
 

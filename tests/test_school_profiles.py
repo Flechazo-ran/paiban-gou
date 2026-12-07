@@ -13,11 +13,13 @@ SCHOOLS = sorted(p.parent for p in (Path(__file__).resolve().parents[1] / "schoo
 
 
 @pytest.mark.parametrize("school", SCHOOLS, ids=lambda p: p.name)
-def test_the_sample_thesis_built_with_a_profile_checks_without_errors(school, tmp_path, root, make_figures):
-    """What a contributor of a new school has to make pass: build the sample with the profile, check with the profile."""
+def test_the_sample_thesis_built_with_a_profile_checks_without_errors(school, tmp_path, root, make_figures,
+                                                                       school_with_fake_declaration):
+    """What a contributor of a new school has to make pass: build the sample with the profile, check with the profile.
+    The declaration page is written with made-up text: the shipped file only has placeholders for the school's wording."""
     shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
     make_figures(tmp_path / "figures")
-    profile = load_profile(school / "profile.yaml")
+    profile = load_profile(school_with_fake_declaration(school, tmp_path / "school"))
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     result = build_from_markdown(tmp_path / "structure.json", profile, tmp_path / "out.docx")
     assert result.problems == []
@@ -48,3 +50,30 @@ def test_the_profile_has_what_the_sample_and_the_check_depend_on(school):
 
 def test_there_is_at_least_the_first_school():
     assert "bigc" in [p.name for p in SCHOOLS]
+
+
+def test_the_shipped_declaration_has_placeholders_instead_of_the_school_text(tmp_path, root, make_figures):
+    """Without the user's own declaration file: build writes the red placeholders and warns, check reports them as errors."""
+    from thesis_format.check.report import ERROR
+
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    profile = load_profile(root / "schools" / "bigc" / "profile.yaml")
+    analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
+    result = build_from_markdown(tmp_path / "structure.json", profile, tmp_path / "out.docx")
+    assert [w.kind for w in result.warnings if w.kind == "declaration"] == ["declaration"]
+    assert "README" in next(w.message for w in result.warnings if w.kind == "declaration")
+    report = run_check(tmp_path / "out.docx", profile)
+    left = [f for f in report.of(ERROR) if f.code == "placeholder.left"]
+    assert len(left) == 3 and all("声明页还留着占位文字" in f.message for f in left)
+    assert not [f for f in report.of(ERROR) if f.code.startswith("declaration.")]  # the structure itself matches
+
+
+def test_a_user_declaration_file_replaces_the_placeholders(tmp_path, root, make_figures, school_with_fake_declaration):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    profile = load_profile(school_with_fake_declaration(root / "schools" / "bigc", tmp_path / "mine"))
+    analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
+    result = build_from_markdown(tmp_path / "structure.json", profile, tmp_path / "out.docx")
+    assert not [w for w in result.warnings if w.kind == "declaration"]
+    assert run_check(tmp_path / "out.docx", profile).errors == 0

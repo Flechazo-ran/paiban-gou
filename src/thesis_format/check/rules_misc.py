@@ -12,7 +12,7 @@ from thesis_format.analyze.docx_reader import W, is_formula_object, norm
 from thesis_format.check.context import Context
 from thesis_format.check.fontnames import scan_font_families
 from thesis_format.check.report import ERROR, MANUAL, WARNING
-from thesis_format.placeholders import PLACEHOLDERS
+from thesis_format.placeholders import DECLARATION_PLACEHOLDER_RE, PLACEHOLDERS
 
 #: a table with this many rows or more may break across pages; the number is an estimate, not a rule of the school
 LONG_TABLE_ROWS = 12
@@ -25,6 +25,9 @@ def check_placeholders(ctx: Context) -> None:
         for text in dict.fromkeys(PLACEHOLDERS.values()):
             if text in block.text:
                 ctx.report.add(ERROR, "placeholder.left", f"还留着占位文字 {text}，补写内容后重新排版", block.where)
+        for found in DECLARATION_PLACEHOLDER_RE.findall(block.text):
+            ctx.report.add(ERROR, "placeholder.left",
+                           f"声明页还留着占位文字 {found}，请从学校模板复制原文填进自己的 declaration.yaml（见 README）后重新排版", block.where)
 
 
 def _first_difference(got: str, wanted: str) -> str:

@@ -1,6 +1,7 @@
 """Placeholders for the parts a complete thesis must have and the draft lacks."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from lxml import etree
@@ -21,6 +22,10 @@ PLACEHOLDERS: dict[str, str] = {
     "references": "【此处缺少参考文献，请补写】",
     "acknowledgement": "【此处缺少致谢，请补写】",
 }
+
+#: The declaration page: the school's wording is not shipped with this repository (the user copies it from the school
+#: template, see the README). A paragraph that still holds one of these is a placeholder, in red like the others.
+DECLARATION_PLACEHOLDER_RE = re.compile(r"【请从学校模板复制[^】]*见 README】")
 
 #: parts that get a placeholder, in the order of the thesis
 _ORDER = ("abstract", "abstract_en", "conclusion", "references", "acknowledgement")
@@ -67,7 +72,13 @@ def summary(names: list[str]) -> str:
 
 def contains_placeholder(text: str) -> bool:
     """Whether ``text`` holds one of the placeholders anywhere (what a check for leftovers looks for)."""
-    return any(p in text for p in PLACEHOLDERS.values())
+    return any(p in text for p in PLACEHOLDERS.values()) or DECLARATION_PLACEHOLDER_RE.search(text) is not None
+
+
+def declaration_placeholders(profile: Profile) -> list[str]:
+    """The declaration paragraphs of the profile that are still placeholders (the user did not provide the wording)."""
+    fragments = profile.declaration.fragments if profile.declaration else []
+    return [f.text for f in fragments if f.kind == "para" and DECLARATION_PLACEHOLDER_RE.fullmatch(f.text.strip())]
 
 
 def is_placeholder(text: str) -> bool:

@@ -6,10 +6,19 @@ from docx.document import Document
 from thesis_format.layout.fields import tc_field
 from thesis_format.layout.styles import style_id
 from thesis_format.layout.xmlutil import add_to_ppr, append_to_body, el, new_paragraph, tab_run, text_run
+from thesis_format.placeholders import PLACEHOLDER_COLOR, declaration_placeholders
 from thesis_format.profile import DeclLine, DeclPara, DeclTitle, Profile
+from thesis_format.report import BuildWarning
 
 
-def add_declaration(doc: Document, profile: Profile) -> None:
+def add_declaration(doc: Document, profile: Profile, warnings: list[BuildWarning] | None = None) -> None:
+    """Write the declaration page. A paragraph whose wording the user has not provided (a placeholder of the
+    example file) is written in red and reported as a warning."""
+    left = declaration_placeholders(profile)
+    if left and warnings is not None:
+        warnings.append(BuildWarning(
+            "declaration", f"声明页有 {len(left)} 段是占位文字（学校的声明原文不随仓库发布），已用红字写入。"
+            "请从学校模板复制原文填进自己的 declaration.yaml（见 README），再重新排版"))
     for fragment in profile.declaration.fragments:
         if isinstance(fragment, DeclTitle):
             # normally both titles have no outline level and the TOC entry comes from a TC field;
@@ -21,7 +30,7 @@ def add_declaration(doc: Document, profile: Profile) -> None:
                     p.append(run)
         elif isinstance(fragment, DeclPara):
             p = new_paragraph(style_id("decl_body"))
-            p.append(text_run(fragment.text))
+            p.append(text_run(fragment.text, color=PLACEHOLDER_COLOR if fragment.text in left else None))
         else:
             assert isinstance(fragment, DeclLine)
             p = new_paragraph(style_id("decl_line"))

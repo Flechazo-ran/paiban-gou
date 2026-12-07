@@ -5632,7 +5632,7 @@ Expected: PASS，没有输出，退出码 0
 
      标题、签名行、「特此声明。」这类短句和排版结构原样保留，所以声明页的版式、目录里的合并条目、「两个声明同页」都不变。
   2. `schools/bigc/profile.yaml` 里 `declaration_file: declaration.yaml` 改成 `declaration_file: declaration.example.yaml`。
-  3. 改测试里写死的文件名和原文（五处）：`tests/test_profile.py` 里所有 `"declaration.yaml"` 换成 `"declaration.example.yaml"`；`tests/test_packaging.py` 里的 `schools/bigc/declaration.yaml` 换成 `schools/bigc/declaration.example.yaml`；`tests/word_draft/test_build_docx.py` 里的 `assert "这是一段测试用的声明文字" in everything` 换成 `assert "请用学校提供的声明原文替换这一段" in everything`。
+  3. 改测试里写死的文件名和原文（五处）：`tests/test_profile.py` 里所有 `"declaration.yaml"` 换成 `"declaration.example.yaml"`；`tests/test_packaging.py` 里的 `schools/bigc/declaration.yaml` 换成 `schools/bigc/declaration.example.yaml`；`tests/word_draft/test_build_docx.py` 里的 `assert` 声明原文开头的那一句改成断言测试里生成的假原文。
   4. 用户自己的用法（写进 README 的「快速上手」前面）：从学校拿到声明原文后，复制 `schools/bigc/` 到自己的目录，把原文填进 `declaration.yaml`（可以从 `declaration.example.yaml` 复制改名，保留 `kind`、`tabs`、`space_before`），把 `profile.yaml` 里的 `declaration_file` 改成 `declaration.yaml`，之后每条命令用 `--school 自己的目录/profile.yaml`。计划作者用这个办法试过 `format`，结果是「错误 0 条」。
   5. `README.md` 的「已知限制」最后一条改成：「仓库里的声明页只有结构，原文要自己从学校拿并填进配置（见快速上手）；没有填的话生成的声明页里是占位句。」
   6. 改完重新跑相关测试、打包测试和全量测试，**都要通过**，再往下走：

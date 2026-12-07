@@ -32,7 +32,7 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
         names = z.namelist()
         meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode("utf-8")
     assert "thesis_format/schools/bigc/profile.yaml" in names
-    assert "thesis_format/schools/bigc/declaration.yaml" in names
+    assert "thesis_format/schools/bigc/declaration.example.yaml" in names
     assert "thesis_format/check/runner.py" in names
     assert "thesis_format/build/from_docx.py" in names  # a .gitignore line such as "build/" would silently drop this package
     assert not any(n.startswith(("trial", "北京印刷学院")) or n.endswith((".docx", ".pdf")) for n in names)
@@ -41,13 +41,13 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
     assert "Requires-Python: >=3.10" in meta
 
 
-def test_an_installed_wheel_checks_a_document(wheel, tmp_path, built_sample):
+def test_an_installed_wheel_checks_a_document(wheel, tmp_path, built_sample, fake_school_profile):
     docx_path = built_sample[0] / "thesis.docx"
     venv = tmp_path / "venv"
     run_uv("venv", "--python", sys.executable, str(venv))
     bin_dir = venv / ("Scripts" if sys.platform == "win32" else "bin")
     run_uv("pip", "install", "--python", str(bin_dir / "python"), str(wheel))
-    done = subprocess.run([str(bin_dir / "thesis-format"), "check", str(docx_path), "--school", "bigc"],
+    done = subprocess.run([str(bin_dir / "thesis-format"), "check", str(docx_path), "--school", str(fake_school_profile)],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "## 错误（0）" in done.stdout

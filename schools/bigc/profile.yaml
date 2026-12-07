@@ -122,4 +122,4 @@ toc:
   list_placeholder: 请右键更新域以生成清单
   update_fields_on_open: true
 
-declaration_file: declaration.yaml
+declaration_file: declaration.example.yaml

@@ -13,14 +13,27 @@
 
 ## 安装
 
-需要 Python 3.10 以上。还没有发布到 PyPI，先从仓库安装（仓库地址待确认）：
+需要 Python 3.10 以上。还没有发布到 PyPI，先从仓库安装：
 
 ```bash
 uv tool install git+https://github.com/Flechazo-ran/thesis-format
 thesis-format --version
 ```
 
+## 声明页原文：要自己从学校模板复制
+
+仓库里的声明页只有结构（标题、段落位置、签名行、日期行的对齐和空白），**没有学校声明的原文**。原文要你自己从学校的论文模板里复制，做一次就行：
+
+1. 取得仓库里的 `schools/bigc/` 文件夹（克隆仓库，或从 GitHub 下载），复制到你自己的位置，比如 `~/thesis/bigc/`。
+2. 在这个副本里，把 `declaration.example.yaml` 复制成 `declaration.yaml`。文件是 YAML：三个 `text:` 后面的【请从学校模板复制……见 README】分别换成独创性声明的第一段、第二段和学位论文授权使用声明的正文，逐字照学校模板，不要改写。标题、签名行、`kind`、`tabs`、`space_before` 不要动。
+3. 打开副本里的 `profile.yaml`，把最后一行 `declaration_file: declaration.example.yaml` 改成 `declaration_file: declaration.yaml`。
+4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`，不要再写 `--school bigc`（`bigc` 指的是随程序安装的那份，里面只有占位）。
+
+没有提供原文就排版时：`build`（和 `format`）照常生成，声明页里那三段是红字占位，并给一条警告；`check` 把留着的占位当作错误报告（和其他红字占位一样），所以这样的文档不会通过检查。
+
 ## 快速上手
+
+下面的 `--school bigc` 在你按上一节准备好自己的声明页之后，要换成 `--school 你的副本/profile.yaml`。
 
 ### 路径一：Markdown
 
@@ -79,7 +92,7 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 一所学校、一种学位类型对应一份配置，不需要改代码（超出现有功能范围的，比如奇偶页不同页眉、双语目录，要加代码）。
 
 1. 复制 `schools/bigc/` 为 `schools/<学校名>/`。
-2. 改 `profile.yaml`（页面、字体、各种样式、编号格式、目录、页眉页码）和 `declaration.yaml`（声明页原文）。字号可以写号数（小四）或磅，长度可以写 mm、cm、pt、字符；写错的键会报错并指出行号。
+2. 改 `profile.yaml`（页面、字体、各种样式、编号格式、目录、页眉页码）和声明页的结构文件。仓库里只放 `declaration.example.yaml`（原文处是占位，见「声明页原文」一节）；原文不要提交到仓库，学校的声明有版权，由使用者自己提供。字号可以写号数（小四）或磅，长度可以写 mm、cm、pt、字符；写错的键会报错并指出行号。
 3. 运行 `uv run pytest`：测试会用示例论文按你的配置生成文档，再用同一份配置检查，要求零错误。
 4. 提交说明和规矩见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -91,7 +104,7 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 - 目录是域生成的，条目照抄正文标题，所以编号和标题之间是两个空格；学校模板的目录是手打的，只空一格。
 - `check` 解析格式时，加粗、斜体在文档默认、表格样式、段落样式、字符样式里有两个以上层级同时打开的，Word 按异或算，程序没有把握，标「未判定」；表格条件样式、自动编号带来的缩进也读不出来，同样标「未判定」，都不算错误。
 - 「续表」程序不生成。LaTeX 公式转不了的，保留原文并标红。
-- 声明页原文来自学校模板，能否公开见仓库发布前的确认（待定）。
+- 仓库里的声明页只有结构，原文要自己从学校拿并填进配置（见「声明页原文」一节）；没有填的话，生成的声明页里是红字占位，`check` 报错。
 
 ## 开发
 

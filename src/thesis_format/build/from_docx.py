@@ -628,7 +628,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
             if "acknowledgement" in builder.fill:
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
-            parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile)))
+            parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile, builder.warnings)))
     return parts
 
 
