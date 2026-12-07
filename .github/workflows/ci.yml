@@ -1,0 +1,100 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  schema:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Download the ECMA-376 Transitional schemas
+        run: python3 scripts/fetch_xsd.py "$RUNNER_TEMP/ooxml-xsd"
+      - name: Validate the generated parts against the schemas
+        env:
+          OOXML_XSD_DIR: ${{ runner.temp }}/ooxml-xsd
+        run: uv run pytest -q
+
+  render-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install LibreOffice and the open-source CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
+          mkdir -p ~/.config/fontconfig
+          cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
+          fc-cache -f
+          fc-match 宋体
+          fc-match 黑体
+          fc-match "Cambria Math"
+          soffice --version
+      - run: uv sync --locked
+      - name: Smoke test, the documents convert and have text
+        run: uv run pytest -q -m render -k smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: render-smoke-pdf
+          path: build/render/*.pdf
+          if-no-files-found: ignore
+
+  render:
+    needs: render-smoke
+    # NOT a release gate while this line is here: a red "render" job does not fail the workflow. The assertions were written
+    # without having seen LibreOffice's output. Remove these two lines only after the first run on GitHub was checked
+    # against the uploaded PDFs (see Task 17).
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install LibreOffice and the open-source CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno fonts-noto-cjk fonts-liberation fonts-lmodern
+          mkdir -p ~/.config/fontconfig
+          cp ci/fonts.conf ~/.config/fontconfig/fonts.conf
+          fc-cache -f
+      - run: uv sync --locked
+      - name: Render tests, page numbers, headers, chapter titles, contents, table rules, declarations
+        run: uv run pytest -q -m render
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: render-pdf
+          path: build/render/*.pdf
+          if-no-files-found: ignore

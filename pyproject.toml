@@ -42,7 +42,7 @@ Repository = "https://github.com/Flechazo-ran/thesis-format"
 Issues = "https://github.com/Flechazo-ran/thesis-format/issues"
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest", "pymupdf", "tomli>=2; python_version < '3.11'"]
 
 [build-system]
 requires = ["hatchling"]
@@ -57,3 +57,5 @@ packages = ["src/thesis_format"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["render: converts documents with LibreOffice and reads the PDF; needs LibreOffice and CJK fonts, so it runs on CI only (pytest -m render)"]
+addopts = "-m 'not render'"

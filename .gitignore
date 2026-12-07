@@ -6,6 +6,7 @@ __pycache__/
 *.egg-info/
 dist/
 .pytest_cache/
+/build/
 math_preview.docx
 examples/bigc-sample/figures/
 examples/bigc-sample/out/
