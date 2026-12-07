@@ -3873,7 +3873,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Flechazo-ran" }]
+authors = [{ name = "Flechazo-ran", email = "103153784+Flechazo-ran@users.noreply.github.com" }]
 keywords = ["thesis", "docx", "word", "formatting", "chinese", "markdown"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -3904,7 +3904,6 @@ thesis-format = "thesis_format.cli:main"
 [project.scripts]
 thesis-format = "thesis_format.cli:main"
 
-# The GitHub address is a placeholder until the repository exists (Task 17 asks the user for the real one).
 [project.urls]
 Homepage = "https://github.com/Flechazo-ran/thesis-format"
 Repository = "https://github.com/Flechazo-ran/thesis-format"
@@ -4057,7 +4056,7 @@ description: 把学位论文（Markdown 或 Word 初稿 .docx）排成学校要�
 thesis-format --version
 ```
 
-没有这个命令时安装（需要 Python 3.10 以上）：`uv tool install thesis-format`，或 `pipx install thesis-format`。发布到 PyPI 之前，从仓库安装：`uv tool install git+https://github.com/Flechazo-ran/thesis-format`（地址待确认）。装不上就停下来告诉用户，不要换别的办法排版。
+没有这个命令时安装（需要 Python 3.10 以上）：`uv tool install thesis-format`，或 `pipx install thesis-format`。发布到 PyPI 之前，从仓库安装：`uv tool install git+https://github.com/Flechazo-ran/thesis-format`。装不上就停下来告诉用户，不要换别的办法排版。
 
 ## 流程
 
@@ -5345,7 +5344,7 @@ Expected: PASS，输出含 `passed`
 
 ## 安装
 
-需要 Python 3.10 以上。还没有发布到 PyPI，先从仓库安装（仓库地址待确认）：
+需要 Python 3.10 以上。还没有发布到 PyPI，先从仓库安装：
 
 ```bash
 uv tool install git+https://github.com/Flechazo-ran/thesis-format
@@ -5413,7 +5412,7 @@ thesis-format check 初稿_排版.docx --school bigc -o 报告.md
 - 目录是域生成的，条目照抄正文标题，所以编号和标题之间是两个空格；学校模板的目录是手打的，只空一格。
 - `check` 解析格式时，加粗、斜体在样式链上按普通覆盖处理（Word 是异或）；表格条件样式、自动编号带来的缩进读不出来，报告里标「未判定」，不算错误。
 - 「续表」程序不生成。LaTeX 公式转不了的，保留原文并标红。
-- 声明页原文来自学校模板，能否公开见仓库发布前的确认（待定）。
+- 仓库里的声明页只有结构，原文要自己从学校拿并填进配置（见「声明页原文」一节）；没有填的话，生成的声明页里是红字占位，`check` 报错。
 
 ## 开发
 
@@ -5650,7 +5649,7 @@ Expected: PASS，没有输出，退出码 0
 
 **④ 推送的时机和仓库名**：
 
-- 仓库名和地址：`pyproject.toml` 里是占位的 `https://github.com/Flechazo-ran/thesis-format`，`README.md`、`skill/SKILL.md` 里的安装命令也用了它。用户定了仓库名之后，三处一起改。
+- 仓库名和地址：仓库地址已定为 `https://github.com/Flechazo-ran/thesis-format`，`pyproject.toml`、`README.md`、`skill/SKILL.md` 都用它。
 - 发布前再确认一次：`docs/` 里要不要一起发布。`docs/reports/p3-manual-check.md` 里写了用户私人初稿的文件名，如果 `docs/` 要发布，先把那两处改成泛称；`docs/plans/` 和 `docs/specs/` 是内部的设计和计划，是否公开由用户定。
 - 版本号：`pyproject.toml` 里现在是 `0.1.0`。
 - **Codex 的两处没有实测**：`skill/agents/openai.yaml` 能不能被 Codex 加载、符号链接放进 `~/.agents/skills/` 能不能被识别。SKILL.md 和 README 里都写了「未实测」；发布前要么在 Codex 里试一次，要么保留这个说明，不要把它写成已确认的行为。
@@ -5697,7 +5696,7 @@ Expected: PASS，没有输出，退出码 0
 - `format` 在 build 之后检查生成的文件，不把 `structure.json` 传给 `check`（它对不上生成的文件）。
 - 「长章名」只按 profile 里的 `max_right_chars` 判断，不测量渲染后的宽度（宽度只有渲染后才知道，已放进需人工核对）。
 
-**占位符扫描：** 计划里没有「TBD」「TODO」「以后再写」；每个代码步骤都有完整代码，每个命令都有预期结果。README 里的「待确认」「待定」是写给读者的内容（仓库地址和声明页原文的处理），不是计划的占位。
+**占位符扫描：** 计划里没有「TBD」「TODO」「以后再写」；每个代码步骤都有完整代码，每个命令都有预期结果。
 
 **类型和名称一致性：** `Finding`、`Report.add/of/codes/errors/mark_undetermined/summary/markdown`（Task 1）在后面所有规则里同名使用；`Context`、`Block`（`index`、`role`、`text`、`where`、`low_confidence`、`in_appendix`、`section`、`paragraphs()`）（Task 3）、`Resolver.paragraph_format/run_format/table_borders`（Task 2）、`run_check(path, profile, structure_path=None, fonts_probe=None)`（Task 9）在后面任务里的调用和定义一致。这一点由重放保证：每个任务的测试都用到前面任务的代码，全部通过。
 

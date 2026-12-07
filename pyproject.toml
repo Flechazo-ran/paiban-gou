@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Flechazo-ran" }]
+authors = [{ name = "Flechazo-ran", email = "103153784+Flechazo-ran@users.noreply.github.com" }]
 keywords = ["thesis", "docx", "word", "formatting", "chinese", "markdown"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -35,7 +35,6 @@ dependencies = [
 [project.scripts]
 thesis-format = "thesis_format.cli:main"
 
-# The GitHub address is a placeholder until the repository exists (Task 17 asks the user for the real one).
 [project.urls]
 Homepage = "https://github.com/Flechazo-ran/thesis-format"
 Repository = "https://github.com/Flechazo-ran/thesis-format"
