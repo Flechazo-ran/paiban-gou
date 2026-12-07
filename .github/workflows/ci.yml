@@ -75,10 +75,7 @@ jobs:
   render:
     timeout-minutes: 30
     needs: render-smoke
-    # NOT a release gate while this line is here: a red "render" job does not fail the workflow. The assertions were written
-    # without having seen LibreOffice's output. Remove these two lines only after the first run on GitHub was checked
-    # against the uploaded PDFs (see Task 17).
-    continue-on-error: true
+    # A release gate: every assertion was checked against the PDFs of CI run 47739977216, and a red job fails the workflow.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

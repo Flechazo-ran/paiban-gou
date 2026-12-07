@@ -45,7 +45,7 @@ P1～P3 在 main 上已经完成（写这份计划时 main 是 3227edc，其中�
 | 部分 | 为什么没法验证 | 怎么降低风险 |
 |---|---|---|
 | `ci/docx_to_pdf_uno.py` | 本机没有 LibreOffice 和 `uno` 模块，只做了语法检查 | API 名按 LibreOffice 的 API 文档核实；`render-smoke` 里有一条测试专门验证它能更新目录；它失败时先看这里 |
-| `tests/render/test_render_smoke.py`、`test_render_layout.py` | 同上，本机 `-m render` 全部 skip，只证明导入和 fixture 没错 | 冒烟和版式分成两个 job：`render-smoke` 必须绿，`render` 允许失败，第一次运行后对着 PDF 核对每条断言再去掉 `continue-on-error` |
+| `tests/render/test_render_smoke.py`、`test_render_layout.py` | 同上，本机 `-m render` 全部 skip，只证明导入和 fixture 没错 | 冒烟和版式分成两个 job：`render-smoke` 必须绿，`render` 起初允许失败；首次 CI（run 47739977216）后，对着 artifact 的 PDF 核对了每条断言，`render` 已转为发布门禁，`continue-on-error` 已去掉 |
 | `ci/fonts.conf` 对 LibreOffice 是否生效 | fontconfig 的语法在本机用 fontconfig 2.17 加解压的 Noto 字体验证过（`fc-match` 输出符合预期）；LibreOffice 是否采用，没法验证 | `test_markdown_fonts_are_the_mapped_open_fonts` 断言 PDF 里嵌入的字体名 |
 | 工作流里 action 的行为 | `actionlint` 1.7.12 只检查语法和表达式；各 action 的 tag 用 GitHub API 查过存在 | 第一次推送后看日志 |
 | 三线表线宽在 PDF 里怎么表示、页脚页码读不读得出 | 没有真实的 LibreOffice 输出 | `pdf_helpers.py` 两种线都认；页脚按文字读（LibreOffice 不写 `/PageLabels`，是读源码得到的结论） |
@@ -4176,7 +4176,7 @@ git commit -q -m "docs(skill): workflow and hard constraints for agents (Claude 
 - **`w:updateFields` 对 LibreOffice 没有效果**（源码里没有处理它），所以不能指望转换时更新目录；要用 Python-UNO 脚本在导出前调用 `getDocumentIndexes()[i].update()`，见 Task 15。UNO 脚本必须用系统的 `/usr/bin/python3`（`python3-uno` 装在系统 Python 里，uv 的解释器看不到 `uno`）。
 - 工作流用 `ubuntu-24.04`，不用 `ubuntu-latest`（现在指向 26.04，LibreOffice 版本和字体包都会变）。
 - Action 都锁定到提交的 SHA，版本号写在同一行的注释里（2026-12-07 用 `git ls-remote` 从各仓库的 tag 查到的）：`actions/checkout` v7.0.1 是 `3d3c42e5…`，`actions/upload-artifact` v7.0.2 是 `cf430e03…`，`astral-sh/setup-uv` v10.4.2 是 `36300bab…`（和它 README 里写的 SHA 一致）。升级时重新查 SHA，不要只改注释。依赖用 `uv sync --locked`：`uv.lock` 和 `pyproject.toml` 对不上时 CI 直接失败，不会悄悄换版本。
-- **带 `continue-on-error: true` 的 `render` job 不能当发布门禁**：它红了整个工作流也是绿的。去掉这一行之前必须先完成 Task 17 的首次 CI 核实（`render-smoke` 绿、`render` 的每条断言对着上传的 PDF 核对过）。工作流里这一行上方的注释写明了这一点。
+- **`render` job 起初带 `continue-on-error: true`，那时不能当发布门禁**，去掉这一行之前必须先完成 Task 17 的首次 CI 核实。首次 CI（run 47739977216）后，对着 artifact 的 PDF 核对了每条断言，`render` 已转为发布门禁（核对中发现 CI 没装 `libreoffice-math`，公式整块空白，补装后重跑，公式显示正常）。
 - **这个工作流用 actionlint 做了语法检查；它不能证明 action 的行为，也不能证明 LibreOffice 那部分能跑通。凡是写着「CI 首次运行时核实」的地方，第一次推送后要看实际结果。**
 
 - [ ] **Step 1: 写失败的测试**
@@ -4215,7 +4215,7 @@ def test_jobs_and_their_gates():
     assert set(WORKFLOW["jobs"]) == {"test", "schema", "render-smoke", "render"}
     assert WORKFLOW["jobs"]["render"]["needs"] == "render-smoke"
     # the assertion stage may fail without blocking until the first run on GitHub showed what LibreOffice does
-    assert WORKFLOW["jobs"]["render"]["continue-on-error"] is True
+    assert "continue-on-error" not in WORKFLOW["jobs"]["render"]  # 已核对 artifact，转为门禁
     assert "continue-on-error" not in WORKFLOW["jobs"]["render-smoke"]
 
 
@@ -4232,9 +4232,9 @@ def test_every_action_is_pinned_to_a_commit_and_the_dependencies_are_locked():
         assert WORKFLOW["jobs"][name]["runs-on"] == "ubuntu-24.04"
 
 
-def test_the_render_job_says_it_is_not_a_release_gate():
+def test_no_job_is_allowed_to_fail():
     text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "NOT a release gate" in text.split("continue-on-error: true")[0]
+    assert "NOT a release gate" not in text
 
 
 def test_the_render_marker_is_off_by_default_and_the_render_jobs_switch_it_on():
@@ -4531,10 +4531,7 @@ jobs:
 
   render:
     needs: render-smoke
-    # NOT a release gate while this line is here: a red "render" job does not fail the workflow. The assertions were written
-    # without having seen LibreOffice's output. Remove these two lines only after the first run on GitHub was checked
-    # against the uploaded PDFs (see Task 17).
-    continue-on-error: true
+    # A release gate: the assertions were checked against the PDFs of CI run 47739977216.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -4644,7 +4641,7 @@ git commit -q -m "ci: test matrix, schema validation with a pinned download, Lib
 | `pdf_helpers.py`（读页脚页码、页眉、章标题位置、线宽） | **能**，用 PyMuPDF 自己造的 PDF | `test_pdf_helpers.py` 不带 `render` 标记，和普通测试一起跑，CI 的每个 Python 版本都跑 |
 | `ci/docx_to_pdf_uno.py`（Python-UNO 更新目录再导出 PDF） | **不能**，本机没有 LibreOffice，也没有 `uno` 模块。只能做语法检查 | API 名都在 LibreOffice 的 API 文档里核实过（见 Task 14 的调研）；先在 CI 上只跑冒烟测试，通过了再看断言 |
 | `test_render_smoke.py` | **不能**（没有 `soffice` 时整体 skip） | 只断言「能转出 PDF、有文字、页数够、UNO 脚本能更新目录」。**推送后第一次 CI 里 `render-smoke` 必须是绿的，这是硬门槛**（Task 17 的检查点把它写成了必须项） |
-| `test_render_layout.py`（页码、页眉、章标题位置、目录、三线表线宽、声明同页、嵌入字体、公式用数学字体） | **不能** | 工作流里它是独立的 job，`continue-on-error: true`，**在这一行去掉之前它不是发布门禁**。第一次运行后必须对着 artifact 里的 PDF 把每条断言核对完，才能去掉这一行 |
+| `test_render_layout.py`（页码、页眉、章标题位置、目录、三线表线宽、声明同页、嵌入字体、公式画出来了） | **能（已转正）** | 工作流里它是独立的 job；起初带 `continue-on-error: true`，首次 CI（run 47739977216）后，对着 artifact 的 PDF 核对了每条断言，`render` 已转为发布门禁 |
 
 LibreOffice 的渲染只是回归基线，**不能代替 Word 和 WPS 的人工验收**：LibreOffice 的排版和 Word、WPS 不完全一样，字体也换成了开源字体。这一点要写进 README 和最后的汇报里（Task 16、17）。
 
@@ -5589,7 +5586,7 @@ Expected: PASS，没有输出，退出码 0
 下面四项都由用户决定，没有用户的答复不要往下做。**不要推送。** 另外有两条**门槛**（写在这里，是因为它们决定「发布」这个词能不能用）：
 
 - **门槛一：推送后的第一次 CI 里，`render-smoke` 必须是绿的。** 它是渲染这一块能不能信的最低证据：LibreOffice 能转、文字没有变成方块、UNO 脚本能连上并更新目录。它红了，先修它，不要往下看别的。
-- **门槛二：`render` 的版式断言要对着 artifact 里的 PDF 逐条核对完，才能去掉 `continue-on-error`。** 在那之前，`render` 的结果（红或绿）都不能当发布门禁，也不能写成「CI 验证了版式」。
+- **门槛二（已满足）：`render` 的版式断言要对着 artifact 里的 PDF 逐条核对完，才能去掉 `continue-on-error`。** 首次 CI（run 47739977216）后，对着 artifact 的 PDF 核对了每条断言，`render` 已转为发布门禁。
 
 **① 核对 check 的误报和漏报**（用户在 WPS 里，对着 Step 2 的两份报告和 `<临时目录>/p4-built.docx`）：
 
@@ -5662,7 +5659,7 @@ Expected: PASS，没有输出，退出码 0
 1. `test`（Python 3.10～3.13 矩阵）、`schema` 应该直接是绿的；`schema` 失败先看 `fetch_xsd.py` 的输出（下载失败、SHA-256 不一致）；`uv sync --locked` 失败说明 `uv.lock` 过期了，运行 `uv lock` 再提交。
 2. **`render-smoke` 必须是绿的（门槛一）**：没绿就看它的日志和上传的 PDF。三条冒烟测试分别验证「LibreOffice 能转」「文字没有变成方块」「UNO 脚本能连上 soffice 并更新目录」。最容易出问题的是 UNO 脚本（`/usr/bin/python3` 里 `import uno`、`--accept=pipe` 的连接、`getDocumentIndexes()`）。
 3. `render-smoke` 绿了以后看 `render`（它允许失败）：下载 `render-pdf` 这个 artifact，**对着每条断言看 PDF**（门槛二），再决定是改断言还是 build 真有问题。没法提前确认的地方：页脚页码能不能读出来、三线表的线在 PDF 里是描边还是填充矩形、目录更新两遍后页数是否稳定、`Cambria Math` 有没有变成 Latin Modern Math、嵌入的字体名。
-4. 每条断言都核对过、`render` 连续通过以后，才删掉 `.github/workflows/ci.yml` 里 `render` job 的 `continue-on-error: true` 和它上面的注释，同时改 `tests/test_ci_workflow.py` 里 `test_jobs_and_their_gates` 对应的那一条断言。在这之前，不要把 `render` 加进分支保护的必需检查。
+4. （已完成，2026-12-07）每条断言都核对过、`render` 通过以后，已删掉 `.github/workflows/ci.yml` 里 `render` job 的 `continue-on-error: true` 和它上面的注释，同时改 `tests/test_ci_workflow.py` 里 `test_jobs_and_their_gates` 对应的那一条断言。在这之前，不要把 `render` 加进分支保护的必需检查。
 
 ---
 

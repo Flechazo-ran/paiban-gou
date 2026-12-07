@@ -28,8 +28,8 @@ def test_the_matrix_covers_every_supported_python():
 def test_jobs_and_their_gates():
     assert set(WORKFLOW["jobs"]) == {"test", "schema", "render-smoke", "render"}
     assert WORKFLOW["jobs"]["render"]["needs"] == "render-smoke"
-    # the assertion stage may fail without blocking until the first run on GitHub showed what LibreOffice does
-    assert WORKFLOW["jobs"]["render"]["continue-on-error"] is True
+    # the assertions were checked against the PDFs of the first runs, so a red render job fails the workflow
+    assert "continue-on-error" not in WORKFLOW["jobs"]["render"]
     assert "continue-on-error" not in WORKFLOW["jobs"]["render-smoke"]
 
 
@@ -46,9 +46,10 @@ def test_every_action_is_pinned_to_a_commit_and_the_dependencies_are_locked():
         assert WORKFLOW["jobs"][name]["runs-on"] == "ubuntu-24.04"
 
 
-def test_the_render_job_says_it_is_not_a_release_gate():
+def test_no_job_is_allowed_to_fail():
     text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "NOT a release gate" in text.split("continue-on-error: true")[0]
+    assert "continue-on-error" not in text
+    assert "NOT a release gate" not in text
 
 
 def test_the_render_marker_is_off_by_default_and_the_render_jobs_switch_it_on():
