@@ -106,3 +106,38 @@ def equation_rows(doc, pattern: str = r"（\d+-\d+）") -> list[tuple[int, str, 
                 if re.fullmatch(pattern, text) and x0 > page.rect.width / 2:
                     rows.append((number, text, pymupdf.Rect(72.0, y0, x0 - 4, y1)))
     return rows
+
+
+def ink_extent(page, rect, dpi: int = 300, threshold: int = 128) -> Optional[tuple[float, float]]:
+    """``(left, right)`` in points of the dark pixels inside ``rect``, or None when the area is blank."""
+    pixmap = page.get_pixmap(clip=pymupdf.Rect(*rect), dpi=dpi, colorspace=pymupdf.csGRAY)
+    width, height, samples = pixmap.width, pixmap.height, pixmap.samples
+    dark = [x for x in range(width) if any(samples[y * width + x] < threshold for y in range(height))]
+    if not dark:
+        return None
+    scale = 72 / dpi
+    return rect[0] + dark[0] * scale, rect[0] + (dark[-1] + 1) * scale
+
+
+def formula_clipping(doc, column_right_mm: dict[str, float], tolerance_mm: float = 1.0) -> list[str]:
+    """What is wrong with the formulas of ``equation_rows``, as messages (empty when all is well).
+
+    ``column_right_mm``: the label of a formula set in a table -> where the right edge of its formula column is
+    (distance from the left edge of the page). For each equation row the ink of the formula must exist, end left of
+    the number, and (table formulas) not end within ``tolerance_mm`` of the column edge: LibreOffice cuts a formula
+    object that is wider than its cell, so the ink then ends exactly at the cell border.
+    """
+    problems = []
+    for number, label, area in equation_rows(doc):
+        number_left = area.x1 + 4  # equation_rows stops 4 pt short of the number
+        extent = ink_extent(doc[number], pymupdf.Rect(0, area.y0, number_left - 0.2, area.y1))
+        if extent is None:
+            problems.append(f"{label}: no formula ink on page {number + 1}")
+            continue
+        if extent[1] > number_left - 1:
+            problems.append(f"{label}: the formula ink ends at {extent[1] / MM:.1f} mm, not left of the number ({number_left / MM:.1f} mm)")
+        edge = column_right_mm.get(label)
+        if edge is not None and extent[1] / MM > edge - tolerance_mm:
+            problems.append(f"{label}: the formula ink ends at {extent[1] / MM:.1f} mm, within {tolerance_mm:g} mm of the "
+                            f"formula column edge ({edge:.1f} mm): the formula is cut off")
+    return problems

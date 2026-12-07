@@ -73,3 +73,32 @@ def test_pages_with():
     for words in ("目录", "第1章  引言", "第1章  引言 结论"):
         text(doc.new_page(width=595, height=842), (70, 100), words)
     assert pages_with(doc, "引言") == [1, 2] and pages_with(doc, "没有") == []
+
+
+def test_ink_extent_finds_the_dark_columns_and_none_for_a_blank_area():
+    from pdf_helpers import ink_extent
+
+    doc = new_pdf()
+    page = doc.new_page(width=595, height=842)
+    page.draw_rect(pymupdf.Rect(100, 200, 250, 215), color=None, fill=(0, 0, 0))
+    left, right = ink_extent(page, pymupdf.Rect(50, 190, 400, 230))
+    assert left == pytest.approx(100, abs=0.5) and right == pytest.approx(250, abs=0.5)
+    assert ink_extent(page, pymupdf.Rect(300, 190, 400, 230)) is None
+
+
+def test_formula_clipping_reports_blank_cut_and_overlapping_formulas():
+    from pdf_helpers import MM, formula_clipping
+
+    doc = new_pdf()
+    for ink_right, label in ((300, "（2-1）"), (330, "（2-2）"), (None, "（2-3）")):
+        page = doc.new_page(width=595, height=842)
+        if ink_right:
+            page.draw_rect(pymupdf.Rect(150, 200, ink_right, 215), color=None, fill=(0, 0, 0))
+        text(page, (480, 212), label, size=12)
+    edge = 330 / MM  # the second formula ends exactly at the edge of its column
+    problems = formula_clipping(doc, {"（2-1）": edge, "（2-2）": edge})
+    assert len(problems) == 2
+    assert "（2-2）" in problems[0] and "cut off" in problems[0]
+    assert "（2-3）" in problems[1] and "no formula ink" in problems[1]
+    assert formula_clipping(doc, {"（2-1）": edge}) != []  # the blank one fails without a column edge too
+    assert not [p for p in formula_clipping(doc, {"（2-1）": edge}) if "（2-1）" in p]

@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from pdf_helpers import equation_rows, footer_number, header_right, horizontal_rules, ink_pixels, pages_with, title_tops
+from pdf_helpers import MM, equation_rows, footer_number, formula_clipping, header_right, horizontal_rules, ink_pixels, pages_with, title_tops
 
 pytestmark = pytest.mark.render
 
@@ -114,6 +114,32 @@ def test_markdown_formulas_are_drawn(markdown_pdf):
     check_formulas_are_drawn(markdown_pdf, ["（2-1）", "（2-2）", "（2-3）"])
     text = "".join(p.get_text("text") for p in markdown_pdf)
     print("formula characters found as text:", [c for c in "∑μσα" if c in text])  # extra information, not asserted
+
+
+def formula_column_edges(docx_path, profile) -> dict[str, float]:
+    """Number -> right edge (mm from the page's left edge) of the formula column, for each formula set in a table."""
+    from docx import Document
+    from docx.oxml.ns import qn
+    from thesis_format.layout.xmlutil import text_of
+
+    left = profile.page.margin_left.mm() + profile.page.gutter.mm()
+    edges = {}
+    for table in Document(str(docx_path)).element.body.findall(qn("w:tbl")):
+        cells = table.findall(".//" + qn("w:tc"))
+        if not table.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']"):
+            continue
+        widths = [int(g.get(qn("w:w"))) * 25.4 / 1440 for g in table.find(qn("w:tblGrid"))]
+        edges[text_of(cells[2]).strip()] = left + widths[0] + widths[1]
+    return edges
+
+
+def test_markdown_formulas_are_not_cut_off(markdown_pdf, markdown_docx):
+    from thesis_format.profile import load_profile
+
+    edges = formula_column_edges(markdown_docx, load_profile("bigc"))
+    assert list(edges) == ["（2-2）"], edges  # the sample's wide formula is the one set in a table
+    problems = formula_clipping(markdown_pdf, edges)
+    assert not problems, problems
 
 
 def test_word_page_numbers(word_pdf):
