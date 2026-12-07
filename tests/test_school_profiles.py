@@ -52,6 +52,22 @@ def test_there_is_at_least_the_first_school():
     assert "bigc" in [p.name for p in SCHOOLS]
 
 
+def test_the_bigc_doctoral_profile_differs_from_the_master_one_only_in_its_name_and_header():
+    """The school's master and doctoral templates share the style sheet and the section settings; only the header's left
+    text says 硕士 or 博士. ``schools/bigc-phd`` is a copy of ``schools/bigc``: a change to one has to go into both."""
+    import yaml
+
+    schools = Path(__file__).resolve().parents[1] / "schools"
+    master, phd = (yaml.safe_load((schools / name / "profile.yaml").read_text(encoding="utf-8")) for name in ("bigc", "bigc-phd"))
+    assert phd["school"] == "bigc-phd" and "博士" in phd["name"]
+    assert (master["header"]["left_text"], phd["header"]["left_text"]) == ("北京印刷学院硕士学位论文", "北京印刷学院博士学位论文")
+    for data in (master, phd):
+        del data["school"], data["name"], data["header"]["left_text"]
+    assert master == phd, "schools/bigc/profile.yaml and schools/bigc-phd/profile.yaml have drifted apart"
+    declarations = [(schools / name / "declaration.example.yaml").read_text(encoding="utf-8") for name in ("bigc", "bigc-phd")]
+    assert declarations[0] == declarations[1]
+
+
 def test_the_shipped_declaration_has_placeholders_instead_of_the_school_text(tmp_path, root, make_figures):
     """Without the user's own declaration file: build writes the red placeholders and warns, check reports them as errors."""
     from paiban_gou.check.report import ERROR

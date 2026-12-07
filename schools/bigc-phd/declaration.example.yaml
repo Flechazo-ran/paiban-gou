@@ -1,0 +1,33 @@
+# Structure of the declaration page: titles, where the paragraphs go, the signature lines and their alignment.
+# The school's wording is NOT published with this repository. The three long paragraphs below are placeholders
+# (written in red, reported by build as a warning and by check as an error). To use the tool for a real thesis:
+# copy this folder, copy this file to declaration.yaml, replace each placeholder with the paragraph from the school
+# template, and set declaration_file in your profile.yaml to declaration.yaml (see the README).
+# kind: title, para, line (tabs + blank space).
+# title.toc_entry: text of the single TOC entry for the whole page (hidden TC field, level 1).
+# Fallback if the application ignores TC fields: delete toc_entry and write "in_toc: true" on the first title;
+# the TOC then shows just that title's own text.
+fragments:
+  - {kind: title, text: 独创性声明, toc_entry: 独创性声明和学位论文授权使用声明}
+  - kind: para
+    text: 【请从学校模板复制独创性声明原文（第一段），见 README】
+  - kind: para
+    text: 【请从学校模板复制独创性声明原文（第二段），见 README】
+  - {kind: para, text: 特此声明。}
+  - kind: line
+    space_before: 40pt
+    tabs: [{pos: 83.5mm, align: left}]
+    text: "学位论文作者签名：\t签字日期：　　　年　　月　　日"
+  - {kind: title, text: 学位论文授权使用声明}
+  - kind: para
+    text: 【请从学校模板复制学位论文授权使用声明原文，见 README】
+  - {kind: para, text: （保密期限：　　　年　　月至　　　年　　月）}
+  - {kind: para, text: （保密的学位论文在解密后使用本授权说明）}
+  - kind: line
+    space_before: 20pt
+    tabs: [{pos: 76.2mm, align: left}]
+    text: "学位论文作者签名：\t导师签名："
+  - kind: line
+    space_before: 40pt
+    tabs: [{pos: 76.2mm, align: left}]
+    text: "签字日期：　　　年　　月　　日\t签字日期：　　　年　　月　　日"

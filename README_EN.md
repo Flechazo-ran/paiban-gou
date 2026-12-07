@@ -61,7 +61,7 @@ paiban-gou check draft_formatted.docx --school bigc -o report.md        # and ch
 
 ## Schools
 
-Beijing Institute of Graphic Communication (`bigc`, master's thesis, professional degree) works out of the box. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Beijing Institute of Graphic Communication works out of the box: `bigc` for master's theses (academic and professional degree) and `bigc-phd` for doctoral theses. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI assistants
 

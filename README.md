@@ -114,7 +114,7 @@ Word 初稿是在原文件的副本上改的，保留图片、表格、公式（
 
 ## 两种输入
 
-下面的 `--school bigc` 在你按「声明页原文」一节准备好自己的声明页之后，要换成 `--school 你的副本/profile.yaml`。
+下面的 `--school bigc` 是硕士论文，博士论文换成 `--school bigc-phd`。它们在你按「声明页原文」一节准备好自己的声明页之后，要换成 `--school 你的副本/profile.yaml`。
 
 ### Markdown
 
@@ -163,7 +163,14 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 
 ## 支持的学校
 
-目前开箱即用：**北京印刷学院（bigc）硕士学位论文（专业学位）**。
+目前开箱即用：
+
+| 学校和学位 | `--school` |
+|---|---|
+| 北京印刷学院硕士学位论文（学术学位、专业学位） | `bigc` |
+| 北京印刷学院博士学位论文（学术学位、专业学位） | `bigc-phd` |
+
+学校的学术学位、专业学位硕士模板，除封面外格式完全一样，所以共用一份配置；博士模板只有页眉左侧写「北京印刷学院博士学位论文」，其余格式和硕士相同。封面排版狗不生成，学术学位、专业学位封面的区别（「学科名称」和「专业学位类别」）要你在学校的封面模板里填。
 
 **你们学校不在列表里？抄一份配置提个 PR，就有了你们学校的排版狗。** 一所学校、一种学位类型对应一份配置，只要格式要求在现有功能范围内，不需要改代码（超出的，比如奇偶页不同页眉、双语目录，要加代码）。步骤和规矩见 [CONTRIBUTING.md](CONTRIBUTING.md)：复制 `schools/bigc/` 为 `schools/<学校名>/`，改 `profile.yaml`，运行 `uv run pytest`，测试会用示例论文按你的配置生成文档，再用同一份配置检查，要求零错误。
 
@@ -203,10 +210,10 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 
 仓库里的声明页只有结构（标题、段落位置、签名行、日期行的对齐和空白），**没有学校声明的原文**。原文要你自己从学校的论文模板里复制，做一次就行：
 
-1. 取得仓库里的 `schools/bigc/` 文件夹（克隆仓库，或从 GitHub 下载），复制到你自己的位置，比如 `~/thesis/bigc/`。
+1. 取得仓库里的 `schools/bigc/` 文件夹（博士论文用 `schools/bigc-phd/`；克隆仓库，或从 GitHub 下载），复制到你自己的位置，比如 `~/thesis/bigc/`。
 2. 在这个副本里，把 `declaration.example.yaml` 复制成 `declaration.yaml`。文件是 YAML：三个 `text:` 后面的【请从学校模板复制……见 README】分别换成独创性声明的第一段、第二段和学位论文授权使用声明的正文，逐字照学校模板，不要改写。标题、签名行、`kind`、`tabs`、`space_before` 不要动。
 3. 打开副本里的 `profile.yaml`，把最后一行 `declaration_file: declaration.example.yaml` 改成 `declaration_file: declaration.yaml`。
-4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`，不要再写 `--school bigc`（`bigc` 指的是随程序安装的那份，里面只有占位）。
+4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`，不要再写 `--school bigc`（`bigc`、`bigc-phd` 指的是随程序安装的那份，里面只有占位）。
 
 没有提供原文就排版时：`build`（和 `format`）照常生成，声明页里那三段是红字占位，并给一条警告；`check` 把留着的占位当作错误报告（和其他红字占位一样），所以这样的文档不会通过检查。
 
@@ -217,7 +224,8 @@ paiban-gou/
 ├── SKILL.md                 # 给 AI 助手的工作流程和硬性约束（仓库根目录，下载即是 Skill）
 ├── agents/openai.yaml       # Codex 展示名和默认提示词
 ├── src/paiban_gou/          # 命令行程序：analyze、build、check、layout、math
-├── schools/bigc/            # 北京印刷学院的格式配置和声明页结构
+├── schools/bigc/            # 北京印刷学院硕士的格式配置和声明页结构
+├── schools/bigc-phd/        # 北京印刷学院博士，和 bigc 只差页眉左侧文字
 ├── examples/
 │   ├── demo/                # 示例初稿和生成它的脚本
 │   └── bigc-sample/         # Markdown 示例论文
