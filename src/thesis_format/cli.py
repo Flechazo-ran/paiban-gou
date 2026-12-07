@@ -15,7 +15,7 @@ from thesis_format.check.runner import run_check
 from thesis_format.errors import BuildError, MarkdownError, refuse_overwrite
 from thesis_format.placeholders import summary
 from thesis_format.profile import ProfileError, load_profile
-from thesis_format.structure import StructureError, load_structure
+from thesis_format.structure import StructureError, load_structure, resolve_source
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,7 +44,51 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
     check.add_argument("--structure", help="这个文件自己的 structure.json（sha256 要对得上），给了就用它里面确认过的角色")
     check.add_argument("-o", "--output", help="报告（.md）的输出路径，不给就打印到屏幕")
+    fmt = sub.add_parser("format", help="依次执行 analyze、build、check；还有没确认的低置信度块时停在 analyze 之后（退出码 3）")
+    fmt.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
+    fmt.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    fmt.add_argument("-o", "--output", help="输出的 .docx，默认是输入文件旁边的 <输入名>_排版.docx")
+    fmt.add_argument("--lists", help="清单选项，逗号分隔：figures,tables,symbols")
+    fmt.add_argument("--partial", action="store_true", help="只对 Word 初稿有效：缺少的部分只给警告，不补占位页")
     return parser
+
+
+def _reusable(structure_path: Path, source: Path) -> bool:
+    """A structure.json next to the output that still belongs to ``source`` (same file, same bytes)."""
+    if not structure_path.is_file():
+        return False
+    try:
+        return resolve_source(load_structure(structure_path), structure_path) == source.resolve()
+    except StructureError:
+        return False
+
+
+def _format(args) -> int:
+    source = Path(args.input)
+    output = Path(args.output) if args.output else source.with_name(f"{source.stem}_排版.docx")
+    structure_path = output.with_suffix(".structure.json")
+    reused = _reusable(structure_path, source)
+    if reused:
+        print(f"沿用 {structure_path}（源文件没有变，里面确认过的角色都保留）")
+    else:
+        code = _analyze(argparse.Namespace(input=args.input, output=str(structure_path)))
+        if code:
+            return code
+    structure = load_structure(structure_path)
+    review = structure.needs_review()
+    if review:
+        if reused:
+            for block in review:
+                print(f"  第 {block.index} 个块 {block.role}（{block.confidence}）：{block.text}")
+        print(f"停在 analyze 之后：还有 {len(review)} 个块没有确认。请改 {structure_path} 里这些块的 role，"
+              "并把 confirmed 设为 true，然后重新运行同一条 format 命令（会沿用这份 structure.json）。")
+        return 3
+    code = _build(argparse.Namespace(structure=str(structure_path), school=args.school, output=str(output),
+                                     lists=args.lists, partial=args.partial))
+    if code:
+        return code
+    return _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
+                                     output=str(output.with_suffix(".check.md"))))
 
 
 def _check(args) -> int:
@@ -133,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        return {"analyze": _analyze, "build": _build, "check": _check}[args.command](args)
+        return {"analyze": _analyze, "build": _build, "check": _check, "format": _format}[args.command](args)
     except (MarkdownError, StructureError, ProfileError, BuildError, OSError, UnicodeDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
