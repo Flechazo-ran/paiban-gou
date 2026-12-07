@@ -1,0 +1,52 @@
+import shutil
+import subprocess
+import sys
+import zipfile
+
+import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("uv") is None, reason="uv builds the wheel")
+_NETWORK = ("failed to fetch", "dns error", "error sending request", "connection", "timed out", "network", "offline")
+
+
+def run_uv(*args, **kwargs):
+    """Run uv. Building and installing download packages: without a network the test is skipped with that reason
+    (and uv's last line), any other failure fails the test with uv's whole message."""
+    done = subprocess.run(["uv", *args], capture_output=True, text=True, **kwargs)
+    if done.returncode != 0:
+        if any(word in done.stderr.lower() for word in _NETWORK):
+            pytest.skip(f"uv could not reach the package index (no network?): {done.stderr.strip().splitlines()[-1]}")
+        pytest.fail(f"uv {' '.join(args)} failed:\n{done.stderr}")
+    return done
+
+
+@pytest.fixture(scope="module")
+def wheel(tmp_path_factory, root):
+    out = tmp_path_factory.mktemp("wheel")
+    run_uv("build", "--wheel", "--out-dir", str(out), cwd=root)
+    return next(out.glob("*.whl"))
+
+
+def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
+    with zipfile.ZipFile(wheel) as z:
+        names = z.namelist()
+        meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode("utf-8")
+    assert "thesis_format/schools/bigc/profile.yaml" in names
+    assert "thesis_format/schools/bigc/declaration.yaml" in names
+    assert "thesis_format/check/runner.py" in names
+    assert not any(n.startswith(("trial", "北京印刷学院")) or n.endswith((".docx", ".pdf")) for n in names)
+    assert "License-Expression: MIT" in meta
+    assert "Flechazo-ran" in meta
+    assert "Requires-Python: >=3.10" in meta
+
+
+def test_an_installed_wheel_checks_a_document(wheel, tmp_path, built_sample):
+    docx_path = built_sample[0] / "thesis.docx"
+    venv = tmp_path / "venv"
+    run_uv("venv", "--python", sys.executable, str(venv))
+    bin_dir = venv / ("Scripts" if sys.platform == "win32" else "bin")
+    run_uv("pip", "install", "--python", str(bin_dir / "python"), str(wheel))
+    done = subprocess.run([str(bin_dir / "thesis-format"), "check", str(docx_path), "--school", "bigc"],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "## 错误（0）" in done.stdout
