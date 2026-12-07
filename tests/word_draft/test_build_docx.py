@@ -587,7 +587,7 @@ def test_a_good_build_replaces_an_older_output_and_leaves_no_temporary_file(run_
 def test_a_wide_omml_formula_goes_into_the_three_column_table_and_the_tab_layout_is_kept_for_the_others(make_draft, run_source, tmp_path):
     from docx_samples import edit_part
 
-    wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml", lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 60 + "</m:t>"))
+    wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml", lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 40 + "</m:t>"))
     run = run_source(wide)
     assert run.result.problems == [] and [w.kind for w in run.result.warnings] == ["comment", "table", "equation"]
     body = xml_of(run.output, "word/document.xml").find(W + "body")
@@ -656,7 +656,7 @@ def test_the_dotted_number_warning_of_a_wide_formula_reaches_the_result(make_dra
     from docx_samples import edit_part
 
     wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml",
-                     lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 60 + "</m:t>").replace("(1-1)", "(1.1)"))
+                     lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 40 + "</m:t>").replace("(1-1)", "(1.1)"))
     run = run_source(wide)
     messages = [w.message for w in run.result.warnings if w.kind == "equation" and w.location]
     assert len(messages) == 1 and "(1.1) 用的是点号" in messages[0]

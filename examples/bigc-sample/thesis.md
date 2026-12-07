@@ -59,7 +59,7 @@ $$ \hat{I} = \frac{I - \mu}{\sigma} $$ {#eq:norm}
 各项检测得分记为 $s_i$，权重记为 $\alpha_i$，综合得分由[@eq:score]给出：
 
 $$
-\mathrm{score} = \alpha_1 s_1 + \alpha_2 s_2 + \alpha_3 s_3 + \alpha_4 s_4 + \alpha_5 s_5 + \alpha_6 s_6 + \alpha_7 s_7 + \alpha_8 s_8 + \alpha_9 s_9 + \alpha_{10} s_{10}
+\mathrm{score} = \alpha_1 s_1 + \alpha_2 s_2 + \alpha_3 s_3 + \alpha_4 s_4 + \alpha_5 s_5 + \alpha_6 s_6 + \alpha_7 s_7
 $$ {#eq:score}
 
 训练时的损失函数采用均方误差，见[@eq:mse]。

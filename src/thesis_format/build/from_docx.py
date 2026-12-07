@@ -245,6 +245,7 @@ class _Builder:
         self.reference_count = 0
         self.emitted: Counter = Counter()  # block index -> how often it was put into the body
         self.last_tag = ""  # tag of the last block-level element that was put (two tables must not touch)
+        self.equation_numbers: list[str] = []  # numbers of all formula paragraphs: the wide-formula tables share one width
         self.unknown_width: list[int] = []  # equation objects (MathType) whose width cannot be estimated
         self.fill: dict[str, Missing] = {}  # parts the draft lacks and that get a placeholder (complete mode)
 
@@ -491,7 +492,7 @@ class _Builder:
         if width is None:
             self.unknown_width.append(item.index)
         elif width > self.profile.equation.wide_threshold.mm():
-            wide = blocks_.wide_equation_table(p, self.profile, self.styles)
+            wide = blocks_.wide_equation_table(p, self.profile, self.styles, self.equation_numbers)
             if wide is not None:
                 for message in wide[1]:
                     self.warn("equation", item, message)
@@ -792,6 +793,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     builder = _Builder(doc, profile, styles, labels)
     builder.warnings = warnings
+    builder.equation_numbers = blocks_.equation_numbers(i.element for i in kept if i.role == "equation")
     builder.fill = {m.key: m for m in fill}
     parts = _plan_parts(profile, builder, front, units, lists)
 

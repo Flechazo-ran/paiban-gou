@@ -102,6 +102,14 @@ def test_equations_normal_and_wide(built_sample):
     tables = doc.element.body.findall(qn("w:tbl"))
     wide = [t for t in tables if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
     assert len(wide) == 1 and text_of(wide[0]).endswith("（2-2）")
+    # the sample's wide formula is wider than wide_threshold, so it takes the table, and it fits the formula column
+    from thesis_format.layout.equations import estimate_width_mm
+    profile = built_sample[1]
+    latex = next(m for m in (work / "thesis.md").read_text(encoding="utf-8").split("$$") if r"\mathrm{score}" in m)
+    estimate = estimate_width_mm(latex, profile)
+    grid = [int(g.get(qn("w:w"))) for g in wide[0].find(qn("w:tblGrid"))]
+    assert profile.equation.wide_threshold.mm() < estimate
+    assert estimate * 1.05 < grid[1] * 25.4 / 1440
 
 
 def test_three_line_tables_and_merged_header(built_sample):

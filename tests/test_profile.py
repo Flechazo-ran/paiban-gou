@@ -150,3 +150,12 @@ def test_unknown_school_error_names_the_school_and_lists_the_available_ones():
     with pytest.raises(ProfileError) as exc:
         load_profile("bgic")
     assert "bgic" in str(exc.value) and "可用的学校" in str(exc.value) and "bigc" in str(exc.value)
+
+
+def test_equation_min_number_width_replaces_table_widths(tmp_path):
+    assert load_profile("bigc").equation.min_number_width.mm() == pytest.approx(15)
+    path = _write_variant(tmp_path, "min_number_width: 15mm", "table_widths: [20mm, 110mm, 20mm]")
+    with pytest.raises(ProfileError) as info:
+        load_profile(path)
+    message = str(info.value)
+    assert "equation" in message and "table_widths" in message and "min_number_width" in message

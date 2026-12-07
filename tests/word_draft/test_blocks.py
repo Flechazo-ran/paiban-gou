@@ -438,3 +438,34 @@ def test_merging_does_not_change_any_text_of_the_table():
     before = [para_text(p) for p in tbl.iter(W + "p")]
     blocks.restyle_table(tbl, PROFILE, STYLES)
     assert [para_text(p) for p in tbl.iter(W + "p")] == before
+
+
+def _wide_paragraph(symbols: int, number: str = "(2-1)"):
+    return p_of(TAB, omath("<m:r><m:t>" + "x" * symbols + "</m:t></m:r>"), TAB, run(number),
+                ppr='<w:pPr><w:pStyle w:val="ThesisEquation"/></w:pPr>')
+
+
+def _grid(table):
+    return [int(g.get(W + "w")) for g in table.find(W + "tblGrid")]
+
+
+def test_wide_equation_table_columns_follow_the_longest_number_of_the_document():
+    alone, _ = blocks.wide_equation_table(_wide_paragraph(40), PROFILE, STYLES)
+    shared, _ = blocks.wide_equation_table(_wide_paragraph(40), PROFILE, STYLES, numbers=["（2-1）", "（10-12）"])
+    left, middle, right = _grid(shared)
+    assert left == right and left + middle + right == 8504
+    assert left > _grid(alone)[0]
+    assert left * 25.4 / 1440 >= 18.3 + 2 - 0.1
+
+
+def test_equation_numbers_of_a_document_are_read_from_its_equation_paragraphs():
+    paragraphs = [_wide_paragraph(5, "(2-1)"), _wide_paragraph(5, "（10-12）"), _wide_paragraph(5, "(2.1)"), p_of(TAB, omath(), TAB)]
+    assert blocks.equation_numbers(paragraphs) == ["（2-1）", "（10-12）"]  # a dotted number is left alone, so it is not counted
+
+
+def test_a_wide_omml_formula_that_cannot_fit_gets_the_truncation_warning():
+    table, warnings = blocks.wide_equation_table(_wide_paragraph(80), PROFILE, STYLES)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("式（2-1）估计宽 ") and "可能被截断，请用 aligned 拆成多行" in warnings[0]
+    _, fitting = blocks.wide_equation_table(_wide_paragraph(40), PROFILE, STYLES)
+    assert fitting == []

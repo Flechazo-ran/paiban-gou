@@ -104,6 +104,7 @@ class _Builder:
         self.last = ""  # kind of the previous block ("table", ...)
         self.ref_count = 0
         self.table_caption: Optional[MdBlock] = None
+        self.equation_numbers: list[str | None] = []  # numbers of all equations: the wide-formula tables share one width
 
     # ----- small helpers -----------------------------------------------------
     def _scratch(self, tokens, line: int, *, citations: bool) -> list[etree._Element]:
@@ -227,7 +228,7 @@ class _Builder:
                 kind = "table"
             elif b.role == "equation":
                 add_equation(self.doc, self.profile, b.latex, self.numbered.labels.get(b.index),
-                             location=self.ctx.where(b.index), warnings=self.warnings)
+                             location=self.ctx.where(b.index), warnings=self.warnings, numbers=self.equation_numbers)
             else:
                 raise BuildError(f"第 {b.index} 行：{b.role} 不能出现在这个位置")
             self.last = kind
@@ -356,6 +357,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     missing = find_missing(profile, set(front), have)
 
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
+    builder.equation_numbers = [numbered.labels.get(b.index) for b in body_blocks if b.role == "equation"]
     builder.warnings += [BuildWarning("placeholder", m.warning) for m in missing]
     if "symbols" not in lists and any(u.key == "symbols" for u in units):
         builder.warnings.append(BuildWarning("lists", "文中有主要符号说明表，但没有选择 symbols，已省略"))

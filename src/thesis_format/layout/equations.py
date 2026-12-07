@@ -3,11 +3,15 @@
 Normal layout: one paragraph with a centre tab (75 mm) and a right tab (150 mm),
 ``<tab> formula <tab> number``. A formula wider than ``equation.wide_threshold``
 no longer fits that layout, so it is placed in a borderless 3-column table
-(empty | formula | number).
+(empty | formula | number). The two outer columns are as wide as the longest equation number of the
+document needs (and at least ``equation.min_number_width``), so the formula stays centred and the
+numbers of all tables end at the same place.
 """
 from __future__ import annotations
 
+import math
 import re
+from typing import Iterable
 
 from docx.document import Document
 from docx.oxml.ns import qn
@@ -101,6 +105,42 @@ def is_wide(latex: str, profile: Profile) -> bool:
     return estimate_width_mm(latex, profile) > profile.equation.wide_threshold.mm()
 
 
+# ----- columns of the table -----------------------------------------------------
+
+NUMBER_PADDING_MM = 2.0  # room kept beside the widest number
+TRUNCATION_MARGIN = 1.05  # the width estimate runs 3-5 % low on plain formulas (measured on the rendered sample)
+
+
+def number_width_mm(number: str, profile: Profile) -> float:
+    """Width of an equation number in the number style: full-width characters one em, a hyphen a third, other ASCII half."""
+    em = sum(1 / 3 if c == "-" else 0.5 if ord(c) < 128 else 1.0 for c in number)
+    return em * profile.font_pt("equation_number") * 25.4 / 72
+
+
+def table_widths(profile: Profile, numbers: Iterable[str | None]) -> list[int]:
+    """Column widths in twips (left number column, formula column, right number column).
+
+    The number columns are as wide as the longest of ``numbers`` plus 2 mm, at least ``min_number_width``, and
+    equal, so the formula is centred in the text block. Pass the numbers of the whole document: one width for all.
+    """
+    longest = max((number_width_mm(n, profile) for n in numbers if n), default=0.0)
+    side = max(profile.equation.min_number_width.twips(), math.ceil((longest + NUMBER_PADDING_MM) / 25.4 * 1440))
+    return [side, profile.page.text_width.twips() - 2 * side, side]
+
+
+def truncation_warning(number: str | None, width_mm: float, formula_column_twips: int) -> str | None:
+    """The warning for a formula that is probably wider than its column (None when it fits).
+
+    ``width_mm`` is the estimate; the estimate times :data:`TRUNCATION_MARGIN` is compared with the column.
+    """
+    available = formula_column_twips / 1440 * 25.4
+    wide = width_mm * TRUNCATION_MARGIN
+    if wide <= available:
+        return None
+    name = f"式{number}" if number else "这条公式"
+    return f"{name}估计宽 {wide:.0f} mm，超过可用宽度 {available:.0f} mm，可能被截断，请用 aligned 拆成多行"
+
+
 # ----- conversion with fallback ---------------------------------------------
 
 def math_nodes(latex: str, *, display: bool, location: str,
@@ -150,7 +190,8 @@ def _cell(width: int, style_key: str, nodes: list[etree._Element]) -> etree._Ele
 
 
 def add_equation(doc: Document, profile: Profile, latex: str, number: str | None, *,
-                 location: str, warnings: list[BuildWarning]) -> None:
+                 location: str, warnings: list[BuildWarning], numbers: Iterable[str | None] = ()) -> None:
+    """``numbers``: the numbers of all equations of the document (the tables share the width of the longest)."""
     nodes, converted = math_nodes(latex, display=True, location=location, warnings=warnings)
     # the width estimate is meaningless for text that failed to convert: keep the normal layout
     if not (converted and is_wide(latex, profile)):
@@ -169,7 +210,10 @@ def add_equation(doc: Document, profile: Profile, latex: str, number: str | None
     if previous[0] is not None and previous[0].tag == qn("w:tbl"):
         # two adjacent tables would be merged into one by Word: separate them with a 1 pt paragraph
         append_to_body(doc, new_paragraph(EQUATION_GAP_ID))
-    widths = [w.twips() for w in profile.equation.table_widths]
+    widths = table_widths(profile, [*numbers, number])
+    message = truncation_warning(number, estimate_width_mm(latex, profile), widths[1])
+    if message:
+        warnings.append(BuildWarning("equation", message, location))
     table = _no_border_table(widths)
     number_nodes = [text_run(number)] if number else []
     table.append(

@@ -299,7 +299,15 @@ class TableCfg(_Model):
 class EquationCfg(_Model):
     wide_threshold: LengthT
     est_char_width: LengthT
-    table_widths: list[LengthT]
+    min_number_width: LengthT  # the number columns of a wide formula's table are at least this wide
+
+    @model_validator(mode="before")
+    @classmethod
+    def _table_widths_was_renamed(cls, data):
+        if isinstance(data, dict) and "table_widths" in data:
+            raise ValueError("equation.table_widths 已取消：三列表格的列宽现在按全文最长的公式编号自动算，"
+                             "请删掉它，改用 equation.min_number_width（编号列的最小宽度，如 15mm）")
+        return data
 
 
 class TocCfg(_Model):
@@ -415,9 +423,8 @@ class Profile(_Model):
                     )
         if self.header.right_tab.mm() > limit:
             raise ValueError("header.right_tab 超出版心宽度")
-        total = sum(w.mm() for w in self.equation.table_widths)
-        if len(self.equation.table_widths) != 3 or abs(total - self.page.text_width.mm()) > 0.5:
-            raise ValueError("equation.table_widths 必须是三列，且总宽等于版心宽度")
+        if not 0 < self.equation.min_number_width.mm() < self.page.text_width.mm() / 3:
+            raise ValueError("equation.min_number_width 必须大于 0，且小于版心宽度的三分之一")
         if len(self.table.symbol_widths) != 3:
             raise ValueError("table.symbol_widths 必须是三列（符号、含义、单位）")
         return self

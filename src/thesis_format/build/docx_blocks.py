@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Optional
 
 from lxml import etree
 
@@ -19,7 +19,7 @@ from thesis_format.build.docx_clean import StyleMap, clean_paragraph
 from thesis_format.build.docx_text import (
     delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, style_range,
 )
-from thesis_format.layout.equations import _cell, _no_border_table
+from thesis_format.layout.equations import _cell, _no_border_table, table_widths, truncation_warning
 from thesis_format.layout.styles import reference_style_id, style_id
 from thesis_format.layout.tables import _boundaries, _edge
 from thesis_format.layout.xmlutil import el, tab_run, text_run
@@ -220,12 +220,27 @@ def omml_width_mm(p: etree._Element, profile: Profile) -> Optional[float]:
     return symbols * profile.equation.est_char_width.mm()
 
 
-def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap) -> Optional[tuple[etree._Element, list[str]]]:
+def equation_numbers(paragraphs: Iterable[etree._Element]) -> list[str]:
+    """The numbers (as they will be written) of the formula paragraphs, for the one width of all wide-formula tables."""
+    found = []
+    for p in paragraphs:
+        parts = equation_parts(p) if p.tag == W + "p" else None
+        if parts is not None and parts.number:
+            text, _ = number_text(parts.number)
+            if text:
+                found.append(text)
+    return found
+
+
+def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap,
+                        numbers: Iterable[str] = ()) -> Optional[tuple[etree._Element, list[str]]]:
     """A formula too wide for the tab layout, in the borderless three-column table (empty | formula | number).
 
     Returns ``(the table that replaces the paragraph, warnings)`` (a number written with a dot is kept and reported), or None when the paragraph is not a plain
     "formula + number" paragraph with an ``m:oMath`` (nothing is changed then). The formula and any
     bookmark or comment range go to the middle cell; the number is written like :func:`layout_equation` does.
+    ``numbers`` are the numbers of the whole document (:func:`equation_numbers`): the columns follow the longest.
+    A formula estimated wider than the middle column gets a truncation warning.
     """
     parts = equation_parts(p)
     if parts is None or parts.formula.tag != M + "oMath" or p.find(W + "pPr") is None:
@@ -233,12 +248,14 @@ def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap) -
     text, warning = number_text(parts.number) if parts.number else (None, None)
     number_nodes = [text_run(text)] if text else [copy.deepcopy(r) for r in parts.number_runs]
     middle = [c for c in p if c.tag != W + "pPr" and c not in parts.blanks and c not in parts.number_runs]
-    widths = [w.twips() for w in profile.equation.table_widths]
+    widths = table_widths(profile, [*numbers, text or parts.number])
+    width = omml_width_mm(p, profile)
+    message = truncation_warning(text or parts.number or None, width, widths[1]) if width is not None else None
     table = _no_border_table(widths)
     row = el("tr", el("trPr", el("cantSplit")), _cell(widths[0], "equation_cell", []),
              _cell(widths[1], "equation_cell", middle), _cell(widths[2], "equation_number", number_nodes))
     table.append(row)
-    return table, [warning] if warning else []
+    return table, [m for m in (warning, message) if m]
 
 
 def restyle_equation_table(tbl: etree._Element, profile: Profile, styles: StyleMap) -> list[str]:
