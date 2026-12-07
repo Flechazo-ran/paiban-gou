@@ -11,7 +11,8 @@ from thesis_format.analyze.docx_analyzer import analyze_docx
 from thesis_format.analyze.markdown_analyzer import analyze_markdown
 from thesis_format.build.from_docx import build_from_docx
 from thesis_format.build.from_markdown import build_from_markdown
-from thesis_format.errors import BuildError, MarkdownError
+from thesis_format.check.runner import run_check
+from thesis_format.errors import BuildError, MarkdownError, refuse_overwrite
 from thesis_format.placeholders import summary
 from thesis_format.profile import ProfileError, load_profile
 from thesis_format.structure import StructureError, load_structure
@@ -38,7 +39,28 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
     build.add_argument("--partial", action="store_true",
                        help="只对 Word 初稿有效：初稿只有部分章节时，缺少的部分只给警告并跳过，不补占位页（默认会补）")
+    check = sub.add_parser("check", help="检查任意 .docx 的格式、引用、编号，输出 Markdown 报告（有错误时退出码为 1）")
+    check.add_argument("docx", help="要检查的 .docx，不限于本工具生成的")
+    check.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    check.add_argument("--structure", help="这个文件自己的 structure.json（sha256 要对得上），给了就用它里面确认过的角色")
+    check.add_argument("-o", "--output", help="报告（.md）的输出路径，不给就打印到屏幕")
     return parser
+
+
+def _check(args) -> int:
+    profile = load_profile(args.school)
+    docx = Path(args.docx)
+    report = run_check(docx, profile, Path(args.structure) if args.structure else None)
+    text = report.markdown()
+    if args.output:
+        output = Path(args.output)
+        refuse_overwrite(output, docx)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8")
+        print(f"已写入 {output}：{report.summary()}")
+    else:
+        print(text)
+    return 1 if report.errors else 0
 
 
 def _analyze(args) -> int:
@@ -111,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        return {"analyze": _analyze, "build": _build}[args.command](args)
+        return {"analyze": _analyze, "build": _build, "check": _check}[args.command](args)
     except (MarkdownError, StructureError, ProfileError, BuildError, OSError, UnicodeDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1

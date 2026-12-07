@@ -102,3 +102,9 @@ def built_sample(tmp_path_factory, root):
     profile = load_profile("bigc")
     result = build_from_markdown(work / "structure.json", profile, work / "thesis.docx")
     return work, profile, result
+
+
+@pytest.fixture(autouse=True)
+def no_real_font_probe(monkeypatch):
+    """``check`` asks the machine which fonts it has (system_profiler takes seconds); tests never do that."""
+    monkeypatch.setattr("thesis_format.check.runner.installed_fonts", lambda: "SimSun SimHei")
