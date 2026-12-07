@@ -1,4 +1,5 @@
 import pytest
+from docx import Document
 from docx.oxml import parse_xml
 
 from thesis_format.layout.package import new_document
@@ -21,5 +22,20 @@ def doc_with():
         for node in list(parse_xml(f"<w:body {NS}>{body_xml}</w:body>")):
             anchor.addprevious(node)
         return doc
+
+    return make
+
+
+@pytest.fixture()
+def edited(tmp_path, built_sample):
+    """``edited(change)``: a copy of the built sample thesis after ``change(doc)`` ran on it; returns its path."""
+
+    def make(change, name: str = "edited.docx"):
+        work, _, _ = built_sample
+        doc = Document(str(work / "thesis.docx"))
+        change(doc)
+        out = tmp_path / name
+        doc.save(str(out))
+        return out
 
     return make
