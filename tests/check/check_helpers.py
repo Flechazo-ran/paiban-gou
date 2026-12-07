@@ -41,3 +41,36 @@ def set_rpr(doc, index: int, xml: str, every: bool = False) -> None:
             rpr = parse_xml(f'<w:rPr {nsdecls("w")}/>')
             run.insert(0, rpr)
         _put(rpr, xml)
+
+
+def replace_text(doc, old: str, new: str, nth: int = 1) -> None:
+    """Change the text of the ``nth`` ``w:t`` whose text is exactly ``old`` (document order, body only)."""
+    seen = 0
+    for t in doc.element.body.iter(qn("w:t")):
+        if t.text == old:
+            seen += 1
+            if seen == nth:
+                t.text = new
+                return
+    raise AssertionError(f"no run with the text {old!r}")
+
+
+def set_run_xml(doc, text: str, xml: str) -> None:
+    """Put a run property on the first run whose text is exactly ``text``."""
+    for t in doc.element.body.iter(qn("w:t")):
+        if t.text == text:
+            run = t.getparent()
+            rpr = run.find(qn("w:rPr"))
+            if rpr is None:
+                rpr = parse_xml(f'<w:rPr {nsdecls("w")}/>')
+                run.insert(0, rpr)
+            _put(rpr, xml)
+            return
+    raise AssertionError(f"no run with the text {text!r}")
+
+
+def append_run(doc, index: int, text: str, superscript: bool = False, color: str | None = None) -> None:
+    """Append a run at the end of a paragraph block."""
+    props = ('<w:vertAlign w:val="superscript"/>' if superscript else "") + (f'<w:color w:val="{color}"/>' if color else "")
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
+    block(doc, index).append(parse_xml(f'<w:r {nsdecls("w")}>{rpr}<w:t>{text}</w:t></w:r>'))

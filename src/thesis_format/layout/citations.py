@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-_DASH = "-–—~～"
+_DASH = "-–—―－~～"
 _NUM = rf"[1-9]\d*(?:\s*[{_DASH}]\s*[1-9]\d*)?"  # reference numbers start at 1: a[0] is not a citation
 _RANGE_RE = re.compile(rf"(\d+)\s*[{_DASH}]\s*(\d+)")
 #: A page number right after "]": a range "15-19", or one number that is followed by "页",
@@ -17,6 +17,27 @@ def _is_reversed(mark: str) -> bool:
     """True when a range inside the brackets runs backwards, as in ``[3-1]``."""
     bracket = mark[: mark.index("]")]
     return any(int(a) > int(b) for a, b in _RANGE_RE.findall(bracket))
+
+
+def citation_numbers(mark: str) -> list[int]:
+    """The reference numbers a citation mark names, in order: ``[1,3-5]`` -> [1, 3, 4, 5].
+
+    A reversed range names nothing (see :func:`is_reversed_range`); the page numbers after ``]`` are not numbers of references.
+    """
+    numbers: list[int] = []
+    for part in re.split(r"[,，]", mark[mark.index("[") + 1: mark.index("]")]):
+        span = _RANGE_RE.fullmatch(part.strip())
+        if span:
+            low, high = int(span.group(1)), min(int(span.group(2)), int(span.group(1)) + 999)  # a mistyped [1-99999999] stays small
+            numbers.extend(range(low, high + 1))
+        elif part.strip().isdigit():
+            numbers.append(int(part))
+    return numbers
+
+
+def is_reversed_range(mark: str) -> bool:
+    """True when a range inside the brackets runs backwards, as in ``[3-1]``."""
+    return _is_reversed(mark)
 
 
 def split_citations(text: str) -> list[tuple[str, bool]]:
