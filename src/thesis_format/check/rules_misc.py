@@ -1,0 +1,110 @@
+"""Left-over placeholders, the declaration page, the fonts of this machine, and what only a person can judge."""
+from __future__ import annotations
+
+import difflib
+import subprocess
+import sys
+from typing import Callable, Optional
+
+from thesis_format.analyze.docx_preflight import find_textboxes
+from thesis_format.analyze.docx_reader import W, is_formula_object, norm
+from thesis_format.check.context import Context
+from thesis_format.check.report import ERROR, MANUAL, WARNING
+from thesis_format.placeholders import PLACEHOLDERS
+
+#: a table with this many rows or more may break across pages; the number is an estimate, not a rule of the school
+LONG_TABLE_ROWS = 12
+_ENGLISH_NAME = {"宋体": "SimSun", "黑体": "SimHei"}
+
+
+def check_placeholders(ctx: Context) -> None:
+    """The red placeholders build writes for a missing part must be gone (spec 3.3 rule 38)."""
+    for block in ctx.blocks:
+        for text in dict.fromkeys(PLACEHOLDERS.values()):
+            if text in block.text:
+                ctx.report.add(ERROR, "placeholder.left", f"还留着占位文字 {text}，补写内容后重新排版", block.where)
+
+
+def _first_difference(got: str, wanted: str) -> str:
+    matcher = difflib.SequenceMatcher(None, got, wanted, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            return f"实际是「…{got[max(0, i1 - 4):i2 + 4]}…」，原文是「…{wanted[max(0, j1 - 4):j2 + 4]}…」"
+    return ""
+
+
+def check_declaration(ctx: Context) -> None:
+    """The two declarations word for word (blanks ignored). That they share a page is only visible in a rendering."""
+    declaration = ctx.profile.declaration
+    if declaration is None:
+        return
+    wanted = [norm(f.text) for f in declaration.fragments]
+    paragraphs = [b for b in ctx.blocks if not b.is_table]
+    start = next((i for i, b in enumerate(paragraphs) if norm(b.text) == wanted[0]), None)
+    if start is None:
+        ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
+        return
+    actual = [(b, norm(b.text)) for b in paragraphs[start:] if norm(b.text)]
+    if len(actual) > len(wanted):  # the page is the last one: what comes after it is not part of it
+        ctx.report.add(WARNING, "declaration.extra", f"声明页后面还有 {len(actual) - len(wanted)} 段内容，声明页应该是文档的最后一部分",
+                       actual[len(wanted)][0].where)
+    for k, text in enumerate(wanted, start=1):
+        if k > len(actual):
+            ctx.report.add(ERROR, "declaration.missing_part", f"声明页缺少第 {k} 段：「{text[:12]}…」")
+            continue
+        block, got = actual[k - 1]
+        if got != text:
+            ctx.report.add(ERROR, "declaration.mismatch",
+                           f"声明页第 {k} 段和学校原文不一致：{_first_difference(got, text)}", block.where)
+
+
+def installed_fonts(run: Callable = subprocess.run, platform: str = sys.platform) -> Optional[str]:
+    """Text that lists the installed fonts, or None when this machine cannot be asked."""
+    commands = [["fc-list", ":", "family"]]
+    if platform == "darwin":
+        commands.insert(0, ["system_profiler", "SPFontsDataType"])
+    for command in commands:
+        try:
+            done = run(command, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout
+    return None
+
+
+def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
+    listing = probe()
+    if listing is None:
+        ctx.report.add(WARNING, "env.unknown", "读不出本机装了哪些字体，没有核对宋体、黑体")
+        return
+    lowered = listing.lower()
+    fonts = ctx.profile.fonts
+    for name in dict.fromkeys((fonts.cjk_body, fonts.cjk_heading)):
+        names = [name.lower(), _ENGLISH_NAME.get(name, name).lower()]
+        if not any(n in lowered for n in names):
+            ctx.report.add(WARNING, "env.font_missing", f"本机没有{name}：在本机导出的 PDF 会用替代字体，docx 本身不受影响")
+
+
+def add_manual_items(ctx: Context) -> None:
+    """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
+    report, blocks = ctx.report, ctx.blocks
+    for block in blocks:
+        rows = len(block.element.findall(W + "tr")) if block.is_table and block.role == "table" else 0
+        if rows >= LONG_TABLE_ROWS:
+            report.add(MANUAL, "manual.continued_table",
+                       f"表格有 {rows} 行，更新域后看一下有没有跨页，跨页的表要手动加「（续表）」", block.where)
+    objects = sum(1 for b in blocks for r in b.element.iter(W + "r") if r.find(W + "object") is not None and is_formula_object(r))
+    if objects:
+        report.add(MANUAL, "manual.mathtype", f"有 {objects} 处公式是 MathType 等公式对象，程序量不出宽度，宽公式的编号位置要在 WPS 里看一下")
+    for index in find_textboxes(ctx.doc):
+        report.add(MANUAL, "manual.textbox", "这里有文本框或形状，里面的文字不会套用格式，要手动检查", blocks[index - 1].where)
+    placeholder = ctx.profile.toc.placeholder
+    if any(placeholder in b.text for b in blocks):
+        report.add(MANUAL, "manual.toc", "目录域还没有更新（还是占位文字）：在 WPS 或 Word 里全选后按 F9，目录和图表清单选「更新整个目录」")
+    else:
+        report.add(MANUAL, "manual.toc", "更新目录后，核对页码、层级、缩进和字体")
+    report.add(MANUAL, "manual.italic", "物理量符号是否用斜体、单位是否用正体（程序不判断）")
+    report.add(MANUAL, "manual.terms", "全文的术语、简称是否统一")
+    report.add(MANUAL, "manual.header_wrap", "页眉右侧的章名在一行里放不放得下，要看渲染后的页面")
+    report.add(MANUAL, "manual.declaration_page", "两个声明是否在同一页（只有渲染后才看得出）")
