@@ -27,6 +27,28 @@ def doc_with():
 
 
 @pytest.fixture()
+def docx_path(built_sample):
+    """The built sample thesis (never modify it; use ``edited``)."""
+    return built_sample[0] / "thesis.docx"
+
+
+@pytest.fixture()
+def apply_rule(built_sample):
+    """``apply_rule(path, *rules, structure=None)``: build the context of a file, run the rules, return the report."""
+    from thesis_format.check.context import build_context
+    from thesis_format.check.report import Report
+
+    def run(path, *rules, structure=None):
+        report = Report(source=path.name, school="bigc")
+        ctx = build_context(path, built_sample[1], structure, report)
+        for rule in rules:
+            rule(ctx)
+        return report
+
+    return run
+
+
+@pytest.fixture()
 def edited(tmp_path, built_sample):
     """``edited(change)``: a copy of the built sample thesis after ``change(doc)`` ran on it; returns its path."""
 
