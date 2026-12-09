@@ -12,7 +12,7 @@ from paiban_gou.analyze.docx_preflight import find_textboxes
 from paiban_gou.analyze.docx_reader import W, is_formula_object, norm
 from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
-from paiban_gou.layout.tables import SHORT_TABLE_SHARE, estimated_height_pt
+from paiban_gou.layout.tables import kept_whole
 from paiban_gou.check.report import ERROR, MANUAL, WARNING
 from paiban_gou.placeholders import DECLARATION_PLACEHOLDER_RE, PLACEHOLDERS
 
@@ -102,8 +102,6 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
 def add_manual_items(ctx: Context) -> None:
     """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
     report, blocks = ctx.report, ctx.blocks
-    page = ctx.profile.page
-    text_height = page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt()
     continued = [not b.is_table and bool(pat.CONTINUED_RE.match(norm(b.text))) for b in blocks]
     for n, block in enumerate(blocks):
         if not (block.is_table and block.role == "table"):
@@ -113,7 +111,7 @@ def add_manual_items(ctx: Context) -> None:
             continue
         rows = len(block.element.findall(W + "tr"))
         # the same estimate as the build: a table it did not keep on one page may break where the page ends
-        if estimated_height_pt(block.element, ctx.profile) > SHORT_TABLE_SHARE * text_height or rows >= LONG_TABLE_ROWS:
+        if not kept_whole(block.element, ctx.profile) or rows >= LONG_TABLE_ROWS:
             report.add(MANUAL, "manual.continued_table",
                        f"表格有 {rows} 行，可能跨页。跨页的表要做成续表：在 WPS 里更新后输出为 PDF，"
                        "再运行 paiban-gou continue-tables 拆开（见 README「表格跨页」）", block.where)

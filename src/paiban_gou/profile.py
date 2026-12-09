@@ -256,7 +256,8 @@ class Numbering(_Model):
     appendix_title_inline: bool = False
     appendix_title_separator: str = ""
     #: the line above the rest of a table split across pages (paiban-gou continue-tables): {label} is the whole
-    #: label (表1-1), {number} the number alone (4.1). None: the school's way is not known, the command refuses.
+    #: label (表1-1), {number} the number alone (4.1), {title} the caption's title. None: the school's way is not
+    #: known, the command refuses.
     table_continued: Optional[str] = None
 
     @model_validator(mode="after")
@@ -270,7 +271,7 @@ class Numbering(_Model):
             "equation": {"chapter", "n"},
             "equation_ref": {"number"},
             "appendix": {"letter", "n"},
-            "table_continued": {"label", "number"},
+            "table_continued": {"label", "number", "title"},
         }
         for key, names in allowed.items():
             fmt = getattr(self, key)
@@ -369,6 +370,16 @@ class TableCfg(_Model):
     symbol_widths: list[LengthT]
     #: minimum height of every row ("at least"); None = as high as the text
     row_height: Optional[LengthT] = None
+    #: a table estimated at no more than this share of the text height is kept on one page (moved whole to the next
+    #: page when it does not fit); a longer one breaks where the page ends and is made into 续表 afterwards.
+    #: 1 keeps every table that fits on a page together, as a school that forbids splitting such a table asks.
+    keep_whole_up_to: float = 0.25
+
+    @model_validator(mode="after")
+    def _check_share(self):
+        if not 0 <= self.keep_whole_up_to <= 1:
+            raise ValueError("keep_whole_up_to 取 0～1（占版心高度的比例）")
+        return self
 
 
 class EquationCfg(_Model):

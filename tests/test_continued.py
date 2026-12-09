@@ -149,8 +149,8 @@ def test_bigc_writes_the_label_then_xubiao_in_the_caption_style(tmp_path, fake_p
     fake_pdf(fake_pages(docx, {"表1-1": 10}))
     out = tmp_path / "out.docx"
     continue_tables(docx, tmp_path / "x.pdf", load_profile("bigc"), out)
-    line = next(p for p in Document(str(out)).element.body.iter(W + "p") if _text(p).endswith("（续表）"))
-    assert _text(line) == "表1-1（续表）"
+    line = next(p for p in Document(str(out)).element.body.iter(W + "p") if "（续表）" in _text(p))
+    assert _text(line) == "表1-1（续表）很长的表"  # 规范 4.7.5 example: 表1-1（续表）XXXXX
     assert line.find(f"{W}pPr/{W}pStyle").get(W + "val") == "TableCaption"
     report = run_check(out, load_profile("bigc"))
     assert not [c for c in report.codes(ERROR) if c.startswith("numbering.")]  # not a second 表1-1

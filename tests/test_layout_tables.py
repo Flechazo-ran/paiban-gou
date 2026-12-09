@@ -27,14 +27,14 @@ def simple(profile, header_rows=1):
     return add_three_line_table(doc, profile, rows, header_rows)
 
 
-def test_rules_are_1_5_0_75_1_5_and_nothing_else(profile):
+def test_rules_are_1_5_0_5_1_5_and_nothing_else(profile):
     tbl = simple(profile)
     rows = tbl.findall(qn("w:tr"))
     top = [borders(tc) for tc in rows[0].findall(qn("w:tc"))]
     mid = [borders(tc) for tc in rows[1].findall(qn("w:tc"))]
     last = [borders(tc) for tc in rows[2].findall(qn("w:tc"))]
-    assert top[0] == {"top": ("single", "12"), "left": ("nil", None), "bottom": ("single", "6"), "right": ("nil", None)}
-    assert mid[0] == {"top": ("single", "6"), "left": ("nil", None), "bottom": ("nil", None), "right": ("nil", None)}
+    assert top[0] == {"top": ("single", "12"), "left": ("nil", None), "bottom": ("single", "4"), "right": ("nil", None)}
+    assert mid[0] == {"top": ("single", "4"), "left": ("nil", None), "bottom": ("nil", None), "right": ("nil", None)}
     assert last[1] == {"top": ("nil", None), "left": ("nil", None), "bottom": ("single", "12"), "right": ("nil", None)}
 
 
@@ -70,10 +70,10 @@ def test_multi_row_header_with_merged_cells(profile):
     second = trs[1].findall(qn("w:tc"))
     assert second[0].find(qn("w:tcPr")).find(qn("w:vMerge")) is not None
     # the header rule sits under the LAST header row, including the continued merge cells
-    assert borders(second[0])["bottom"] == ("single", "6")
-    assert borders(second[1])["bottom"] == ("single", "6")
+    assert borders(second[0])["bottom"] == ("single", "4")
+    assert borders(second[1])["bottom"] == ("single", "4")
     assert borders(first[1])["bottom"] == ("nil", None)  # no rule between header rows
-    assert borders(trs[2].findall(qn("w:tc"))[0])["top"] == ("single", "6")
+    assert borders(trs[2].findall(qn("w:tc"))[0])["top"] == ("single", "4")
 
 
 def test_cells_use_the_table_text_style_and_keep_content(profile):
@@ -105,16 +105,22 @@ def test_a_short_table_keeps_its_rows_on_one_page_except_the_last_row(profile):
     assert keeps(simple(profile)) == [True, True, False]
 
 
-def test_a_long_table_may_break_so_no_large_gap_is_left(profile):
-    """Moving a table of half a page whole left half a page empty (WPS, 2026-12-09): a long one breaks instead."""
-    from paiban_gou.layout.tables import SHORT_TABLE_SHARE, estimated_height_pt
-
+def test_a_long_table_may_break_so_no_large_gap_is_left():
+    """Moving a table of half a page whole left half a page empty (WPS, 2026-12-09): a long one breaks instead,
+    where the school does not forbid it (wust: keep_whole_up_to 0.25)."""
+    wust = load_profile("wust")
     doc = new_document()
     rows = [[cell("项目"), cell("值")]] + [[cell(f"第{i}行"), cell(str(i))] for i in range(30)]
-    tbl = add_three_line_table(doc, profile, rows, 1)
-    page = profile.page
-    assert estimated_height_pt(tbl, profile) > SHORT_TABLE_SHARE * (page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt())
-    assert not any(keeps(tbl))
+    assert not any(keeps(add_three_line_table(doc, wust, rows, 1)))
+
+
+def test_bigc_keeps_every_table_that_fits_on_a_page_together(profile):
+    """规范 4.7.5: 一般情况下插表不能拆开两页编排，如某表在一页内安排不下时，才可转页."""
+    doc = new_document()
+    fits = [[cell("项目"), cell("值")]] + [[cell(f"第{i}行"), cell(str(i))] for i in range(30)]
+    longer = [[cell("项目"), cell("值")]] + [[cell(f"第{i}行"), cell(str(i))] for i in range(60)]
+    assert keeps(add_three_line_table(doc, profile, fits, 1))[:-1] == [True] * 30
+    assert not any(keeps(add_three_line_table(doc, profile, longer, 1)))  # longer than a page: it breaks anyway
 
 
 def test_long_text_in_a_cell_counts_as_several_lines(profile):

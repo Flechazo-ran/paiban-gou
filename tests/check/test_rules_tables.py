@@ -91,9 +91,9 @@ def merged_table(style: str = "") -> str:
 
     restart, cont = '<w:vMerge w:val="restart"/>', "<w:vMerge/>"
     rows = [
-        ('<w:trPr><w:tblHeader/></w:trPr>', [cell(12, 6), cell(12, 6)]),
-        ("", [cell(6, 0, restart, "A"), cell(6, 0)]),
-        ("", [cell(6, 0, cont, ""), cell(0, 0)]),  # the continuation carries the top of its block, 6
+        ('<w:trPr><w:tblHeader/></w:trPr>', [cell(12, 4), cell(12, 4)]),
+        ("", [cell(4, 0, restart, "A"), cell(4, 0)]),
+        ("", [cell(4, 0, cont, ""), cell(0, 0)]),  # the continuation carries the top of its block, 4
         ("", [cell(0, 12, restart, "B"), cell(0, 0)]),
         ("", [cell(0, 12, cont, ""), cell(0, 12)]),
     ]

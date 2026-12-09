@@ -113,9 +113,14 @@ def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableC
     return tbl
 
 
-#: a table estimated at no more than this share of the text height is kept on one page (moved whole to the next
-#: page when it does not fit); a longer one breaks where the page ends, and its continuation (续表) is left to the user
-SHORT_TABLE_SHARE = 0.25
+def text_height_pt(profile: Profile) -> float:
+    page = profile.page
+    return page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt()
+
+
+def kept_whole(tbl: etree._Element, profile: Profile) -> bool:
+    """Whether ``tbl`` is short enough to be kept on one page (profile.table.keep_whole_up_to)."""
+    return estimated_height_pt(tbl, profile) <= profile.table.keep_whole_up_to * text_height_pt(profile)
 
 
 def _text_em(text: str) -> float:
@@ -146,16 +151,14 @@ def estimated_height_pt(tbl: etree._Element, profile: Profile) -> float:
 
 
 def keep_rows_together(tbl: etree._Element, profile: Profile) -> bool:
-    """For a short table (SHORT_TABLE_SHARE of the text height at most): ``keepNext`` on the paragraphs of every row
+    """For a short table (profile.table.keep_whole_up_to of the text height at most): ``keepNext`` on the paragraphs of every row
     but the last, so the table is moved to the next page whole instead of being split (the caption already keeps
     with the table). A longer table is left to break where the page ends: moving it whole would leave a large gap.
     Returns whether the rows were kept together.
 
     Only the rows of ``tbl`` itself: a nested table is part of its cell. The mark goes right after ``pStyle``,
     where the schema wants it; the last row has none, or the table would be held to the paragraph after it."""
-    page = profile.page
-    text_height = page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt()
-    if estimated_height_pt(tbl, profile) > SHORT_TABLE_SHARE * text_height:
+    if not kept_whole(tbl, profile):
         return False
     rows = tbl.findall(W + "tr")
     for row in rows[:-1]:
