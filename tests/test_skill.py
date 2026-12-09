@@ -40,9 +40,9 @@ def test_the_hard_constraints_are_written_down():
 
 def test_every_command_the_skill_runs_exists():
     _, body = read_skill()
-    commands = set(re.findall(r"paiban-gou ([a-z]+)", body))
+    commands = set(re.findall(r"paiban-gou ([a-z][a-z-]*[a-z])", body))
     available = set(build_parser()._subparsers._group_actions[0].choices)
-    assert {"analyze", "build", "check", "format", "schools"} <= commands
+    assert {"analyze", "build", "check", "format", "schools", "continue-tables"} <= commands
     assert commands <= available, commands - available
     for flag in ("--partial", "--structure", "--school"):
         assert flag in body, flag

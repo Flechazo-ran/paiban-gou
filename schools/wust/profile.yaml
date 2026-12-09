@@ -76,6 +76,7 @@ numbering:
   caption_separator: " "
   appendix_title_inline: true
   appendix_title_separator: ""
+  table_continued: "（续表{number}）"  # 表格如跨页需采用续表: （续表4.1）, bold, on the left (styles.table_continued)
 
 styles:
   normal:   {name: Normal, size: 小四, font: body, line: single}
@@ -105,6 +106,8 @@ styles:
   figure_caption: {name: 图题, size: 五号, font: body, bold: true, align: center, line: single, before: 0pt, after: 15.6pt}
   # 表序及表名置于表的上方，宋体五号字加粗，居中; 表格内容5号宋体不加粗
   table_caption: {name: 表题, size: 五号, font: body, bold: true, align: center, line: single, before: 15.6pt, after: 0pt, keep_next: true}
+  # template file: the line above the rest of a table split across pages, （续表4.1）, 五号 (its Normal) bold, left
+  table_continued: {name: 续表标题, size: 五号, font: body, bold: true, align: left, line: single, keep_next: true}
   table_text: {name: 表内文字, size: 五号, font: body, align: center, line: single}
   # 公式与正文之间要有一行的间距
   equation: {name: 公式, size: 小四, font: body, align: left, line: single, before: 15.6pt, after: 15.6pt, tabs: [{pos: 75mm, align: center}, {pos: 150mm, align: right}]}

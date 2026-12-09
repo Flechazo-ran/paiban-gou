@@ -255,6 +255,9 @@ class Numbering(_Model):
     #: True: one line "附录1标题" in the heading 1 style, with appendix_title_separator in between.
     appendix_title_inline: bool = False
     appendix_title_separator: str = ""
+    #: the line above the rest of a table split across pages (paiban-gou continue-tables): {label} is the whole
+    #: label (表1-1), {number} the number alone (4.1). None: the school's way is not known, the command refuses.
+    table_continued: Optional[str] = None
 
     @model_validator(mode="after")
     def _check_placeholders(self):
@@ -267,9 +270,12 @@ class Numbering(_Model):
             "equation": {"chapter", "n"},
             "equation_ref": {"number"},
             "appendix": {"letter", "n"},
+            "table_continued": {"label", "number"},
         }
         for key, names in allowed.items():
             fmt = getattr(self, key)
+            if fmt is None:
+                continue
             used = {f for _, f, _, _ in string.Formatter().parse(fmt) if f}
             if not used <= names:
                 raise ValueError(
@@ -443,8 +449,9 @@ STYLE_KEYS = (
 #: optional style -> the style used in its place when the profile leaves it out (None: nothing is written instead).
 #: title_spacer: an empty paragraph above every level-1 title (摘要, 目录, the chapters, 参考文献, …), for schools
 #: whose template asks for a blank line there; space before a title is dropped at the top of a page, a paragraph is not.
+#: table_continued: the line above the rest of a table split across pages (续表), when it does not look like a caption.
 OPTIONAL_STYLES: dict[str, Optional[str]] = {"abstract_body": "body", "abstract_en_body": "abstract_body",
-                                             "title_spacer": None}
+                                             "title_spacer": None, "table_continued": "table_caption"}
 FRONT_PARTS = ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")
 BACK_PARTS = ("references", "appendix", "acknowledgement", "declaration")
 #: may stand in front_order (as its first entry: right after the cover, without a page number) or in back_order

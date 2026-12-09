@@ -74,6 +74,7 @@ numbering:
   equation_ref: "式{number}"
   appendix: "附录{letter}"
   caption_separator: " "
+  table_continued: "{label}（续表）"   # 跨页时 「表1-1（续表）」, in the table caption style (spec 3.2)
 
 styles:
   normal:   {name: Normal, size: 小四, font: body, line: single}

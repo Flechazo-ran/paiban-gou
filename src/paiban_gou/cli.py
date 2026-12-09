@@ -10,6 +10,7 @@ from paiban_gou import __version__
 from paiban_gou.backup import make_backup
 from paiban_gou.analyze.docx_analyzer import analyze_docx
 from paiban_gou.analyze.markdown_analyzer import analyze_markdown
+from paiban_gou.build.continued import continue_tables
 from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.build.from_markdown import build_from_markdown
 from paiban_gou.check.runner import run_check
@@ -51,6 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--school", required=True, help=SCHOOL_HELP)
     check.add_argument("--structure", help="这个文件自己的 structure.json（sha256 要对得上），给了就用它里面确认过的角色")
     check.add_argument("-o", "--output", help="报告（.md）的输出路径，不给就打印到屏幕")
+    tables = sub.add_parser("continue-tables",
+                            help="续表：读 WPS 导出的 PDF，把跨页的表在断开处拆成续表，输出 <原名>_续表.docx")
+    tables.add_argument("docx", help="排版后的 .docx（在 WPS 里打开、更新、保存过的也行）")
+    tables.add_argument("--school", required=True, help=SCHOOL_HELP)
+    tables.add_argument("--pdf", help="用 WPS 或 Word 从这个 docx 导出的 PDF，默认是 docx 旁边同名的 .pdf")
+    tables.add_argument("-o", "--output", help="输出的 .docx，默认 <原名>_续表.docx（输入已经是它时，先备份再改）")
     fmt = sub.add_parser("format", help="依次执行 analyze、build、check；程序没把握的块按猜测排版，在警告里列出")
     fmt.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
     fmt.add_argument("--school", required=True, help=SCHOOL_HELP)
@@ -125,6 +132,55 @@ def _schools(args) -> int:
     print("能排的学校和学位（--school 写配置名或后面的任一说法，加上学位，如「北京印刷学院专硕」）：")
     for school in schools:
         print(f"  {school.describe()}")
+    return 0
+
+
+#: exit code of ``continue-tables`` when tables were split but more wait for a PDF of the new file
+EXIT_AGAIN = 5
+
+
+def _continue_tables(args) -> int:
+    profile = _load(args.school)
+    source = Path(args.docx)
+    if not source.is_file():
+        print(f"错误：找不到 {source}", file=sys.stderr)
+        return 1
+    pdf = Path(args.pdf) if args.pdf else source.with_suffix(".pdf")
+    if not pdf.is_file():
+        print(f"错误：找不到 PDF {pdf}。请用 WPS 打开 {source.name}，按 F9 更新，保存，再「输出为 PDF」存在它旁边"
+              "（文件名不改），然后重新运行", file=sys.stderr)
+        return 1
+    base = source.stem[: -len("_续表")] if source.stem.endswith("_续表") else source.stem
+    output = Path(args.output) if args.output else source.with_name(f"{base}_续表.docx")
+    in_place = output.resolve() == source.resolve()
+    if not in_place:
+        refuse_overwrite(output, pdf)
+    backup = make_backup(source) if in_place else (make_backup(output) if output.is_file() else None)
+    result = continue_tables(source, pdf, profile, output)
+    for label in result.not_found:
+        print(f"警告：{label} 在 PDF 里没找到，没有处理。请核对 PDF 是不是从 {source.name} 导出的", file=sys.stderr)
+    if result.output is None:
+        if backup is not None:
+            backup.unlink(missing_ok=True)
+        print("PDF 里没有跨页的表，不用拆，没有写新文件。")
+        return 0
+    if backup is not None:
+        print(f"原来的 {source if in_place else output} 已备份到 {backup}")
+    for split in result.splits:
+        print(f"已拆开 {split.label}：前 {split.rows_before} 行留在上一页，后 {split.rows_after} 行做成续表，从第 {split.page} 页开始")
+    for label in result.moved:
+        print(f"{label} 的表头落在页尾、内容在下一页：已让整张表从下一页开始")
+    print(f"已生成 {result.output}")
+    _check(argparse.Namespace(docx=str(result.output), school=args.school, structure=None,
+                              output=str(result.output.with_suffix(".check.md")), say_school=False))
+    if result.deferred:
+        listing = "、".join(dict.fromkeys(result.deferred))
+        print(f"还有 {len(set(result.deferred))} 张表（{listing}）要等前面的表拆好后重新算断开的位置："
+              f"请用 WPS 打开 {result.output.name}，按 F9 更新，保存，再「输出为 PDF」（文件名不改），然后运行同一条命令，"
+              f"输入换成 {result.output.name}")
+        return EXIT_AGAIN
+    print(f"跨页的表都拆好了。请用 WPS 打开 {result.output.name}，按 F9 更新，再「输出为 PDF」看一遍；"
+          "如果还有表断在页中间，再运行一次同一条命令（输入换成它）")
     return 0
 
 
@@ -235,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return {"analyze": _analyze, "build": _build, "check": _check, "format": _format,
-                "schools": _schools}[args.command](args)
+                "schools": _schools, "continue-tables": _continue_tables}[args.command](args)
     except (MarkdownError, StructureError, ProfileError, BuildError, OSError, UnicodeDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
