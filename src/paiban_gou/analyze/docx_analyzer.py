@@ -305,6 +305,8 @@ class _Classifier:
         if not has_visible_content(p):
             # a blank paragraph that holds a bookmark, a comment range or a field boundary is kept for a person to look at
             return Classified("body", 0.7) if has_anchor(p) else Classified("discard", 0.95)
+        if pat.CONTINUED_RE.match(norm(text)):  # 续表: made again from the profile when the tables are split
+            return Classified("discard", 0.9)
         if _has_picture(p) and not text:
             return Classified("figure", 0.9)
         if _has_picture(p) and text:

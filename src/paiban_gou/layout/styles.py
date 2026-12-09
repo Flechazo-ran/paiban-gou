@@ -30,6 +30,7 @@ STYLE_IDS: dict[str, str] = {
     "figure": "ThesisFigure",
     "figure_caption": "FigureCaption",
     "table_caption": "TableCaption",
+    "table_continued": "ThesisTableContinued",    # optional
     "table_text": "TableText",
     "equation": "ThesisEquation",
     "equation_cell": "ThesisEquationCell",

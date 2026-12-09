@@ -126,9 +126,21 @@ _ANCHOR_TAGS = tuple(W + t for t in ("bookmarkStart", "bookmarkEnd", "commentRan
                                      "instrText", "fldSimple", "permStart", "permEnd"))
 
 
+#: hidden bookmarks Word and WPS write by themselves: _GoBack is where the cursor was when the file was saved
+_SELF_BOOKMARKS = ("_GoBack",)
+
+
 def has_anchor(p: etree._Element) -> bool:
-    """A bookmark, comment range or field boundary: a blank paragraph that holds one must not be thrown away."""
-    return any(node.tag in _ANCHOR_TAGS for node in p.iter())
+    """A bookmark, comment range or field boundary: a blank paragraph that holds one must not be thrown away.
+    The cursor bookmark (_GoBack) does not count: WPS puts it into whatever paragraph the cursor was in."""
+    own = {node.get(W + "id") for node in p.iter(W + "bookmarkStart") if node.get(W + "name") in _SELF_BOOKMARKS}
+    for node in p.iter():
+        if node.tag not in _ANCHOR_TAGS:
+            continue
+        if node.tag in (W + "bookmarkStart", W + "bookmarkEnd") and node.get(W + "id") in own:
+            continue
+        return True
+    return False
 
 
 def is_discardable_sdt(sdt: etree._Element) -> bool:
