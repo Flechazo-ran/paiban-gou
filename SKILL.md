@@ -28,7 +28,7 @@ description: 排版狗：把毕业论文、学位论文、开题报告（Markdow
    - 有 uv：直接用 `uv run --no-dev --project <skill目录> paiban-gou …`。`--no-dev` 不装测试用的大依赖（不加会多下两百多 MB）。用 `--project` 而不是 `--directory`，这样当前目录不变，用户文件的相对路径照常有效；路径最好都写绝对路径。
    - 没有 uv：先问用户，同意后再装。macOS 和 Linux 的官方安装命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`，Windows 是 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`。
    - 不想装 uv：退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou …`。
-4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --no-dev --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.1.0` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
+4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --no-dev --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.2.0` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
 
 下面所有写 `paiban-gou …` 的命令，都按你在这里选定的方式运行（uv 方式要加上 `uv run --no-dev --project <skill目录>` 前缀）。
 
