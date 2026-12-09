@@ -1,0 +1,147 @@
+# Wuhan University of Science and Technology (WUST), academic master's thesis, science and engineering.
+# Source: 《学术型硕士论文编排式样（理工类）》 (附件1), the school's .doc template with its formats written in red next
+# to each sample. Its written instructions win over what the template file is actually set to (CONTRIBUTING.md);
+# where it says nothing, the value is the template file's own setting or the usual thesis practice, and the comment
+# says which. See docs/specs/2026-12-09-wust-profile.md for the decisions.
+# "1 行" of space (段后1行, 前后段间距0.5行) is written in points: 1 line = 15.6 pt, as the template's Word grid has it.
+# Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符. Line spacing: single, a length (fixed) or 1.25倍.
+school: wust
+name: 武汉科技大学学术型硕士学位论文（理工类）
+
+page:                      # template file (the instructions give no page set-up)
+  width: 210mm
+  height: 297mm
+  margin_top: 30mm
+  margin_bottom: 30mm
+  margin_left: 30mm        # the abstract section of the template has 28 mm left and right, every other one 30 mm
+  margin_right: 30mm
+  gutter: 0mm
+  header_distance: 20mm    # the body section; the front sections have no header
+  footer_distance: 24mm
+
+fonts:
+  cjk_body: 宋体
+  cjk_heading: 黑体
+  latin: Times New Roman
+  math: Cambria Math
+
+header:
+  center_text: 武汉科技大学硕士学位论文   # 楷体_GB2312 四号加粗，居中 (styles.header)
+  border: 0.75pt                         # template file: the header style's bottom border
+  in_front: false                        # template file: only the body sections have a header
+
+page_numbers:              # template file: the abstract and the contents in Roman numerals, the body from 1
+  front_format: upperRoman
+  body_format: decimal
+
+parts:
+  abstract: {title: 摘  要}
+  abstract_en: {title: Abstract}
+  toc: {title: 目  录}
+  figures: {title: 图清单}           # the school has no lists of figures or tables and no symbol list;
+  tables: {title: 表清单}            # these titles are only used when the user asks for one
+  symbols: {title: 主要符号说明}
+  conclusion: {title: 结论与展望}     # the last chapter: 第N章 结论与展望
+  references: {title: 参考文献}
+  acknowledgement: {title: 致 谢}
+  declaration: {title: 研究生学位论文创新性声明}
+
+# the declaration right after the cover (no header, no page number), then the abstracts and the contents
+front_order: [declaration, abstract, abstract_en, toc, figures, tables, symbols]
+back_order: [acknowledgement, references, appendix]
+
+labels:
+  keywords: "关键词："
+  keywords_en: "Keywords: "
+  keywords_sep: "；"
+  keywords_en_sep: "; "
+  keywords_label_size: 四号   # "关键词" 宋体四号加粗, "Keywords" Times New Roman 四号加粗; the words after them 小四
+
+numbering:
+  chapter: "第{n}章"
+  section: "{chapter}.{n}"
+  subsection: "{chapter}.{section}.{n}"
+  heading_separator: " "          # 第1章 正文, 1.1 二级标题 (the template's samples: one space)
+  figure: "图{chapter}.{n}"       # 图3.1
+  table: "表{chapter}.{n}"        # 表4.1
+  equation: "({chapter}-{n})"     # (2-1): the template numbers formulas with a hyphen, figures and tables with a dot
+  equation_ref: "式{number}"
+  appendix: "附录{n}"             # 附录1攻读硕士学位期间获得的学术成果
+  caption_separator: " "
+  appendix_title_inline: true
+  appendix_title_separator: ""
+
+styles:
+  normal:   {name: Normal, size: 小四, font: body, line: single}
+  # 黑体小二号加粗，段后1行，居中; above it the template keeps an empty 小四 line (15.6 pt)
+  heading_1: {name: heading 1, size: 小二, font: heading, bold: true, align: center, line: single, before: 15.6pt, after: 15.6pt, outline_level: 1, keep_next: true, keep_lines: true}
+  # 黑体小三号字加粗，前后段间距0.5行，不空格 (no indent)
+  heading_2: {name: heading 2, size: 小三, font: heading, bold: true, align: left, line: single, before: 7.8pt, after: 7.8pt, outline_level: 2, keep_next: true, keep_lines: true}
+  # 黑体四号字加粗，前后段间距0.25行
+  heading_3: {name: heading 3, size: 四号, font: heading, bold: true, align: left, line: single, before: 3.9pt, after: 3.9pt, outline_level: 3, keep_next: true, keep_lines: true}
+  toc_title: {name: TOC Heading, size: 小二, font: heading, bold: true, align: center, line: single, before: 15.6pt, after: 15.6pt, keep_next: true}
+  # 宋体/Times New Roman小四号，行距1.25; the indents of levels 2 and 3 are not given: the usual 2 and 4 characters
+  toc_1: {name: toc 1, size: 小四, font: body, line: 1.25倍, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_2: {name: toc 2, size: 小四, font: body, line: 1.25倍, left_indent: 2字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_3: {name: toc 3, size: 小四, font: body, line: 1.25倍, left_indent: 4字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  # 宋体/Times New Roman 小四号字，1.25倍行距，首行缩进2字符
+  body: {name: 论文正文, size: 小四, font: body, align: justify, line: 1.25倍, first_line: 2字符}
+  # the abstracts: 小四号，1.5倍行距; the English one 首行缩进2个英文字符 (one Chinese character, as in the template file)
+  abstract_body: {name: 摘要正文, size: 小四, font: body, align: justify, line: 1.5倍, first_line: 2字符}
+  abstract_en_body: {name: 英文摘要正文, size: 小四, font: body, align: justify, line: 1.5倍, first_line: 1字符}
+  keywords: {name: 关键词, size: 小四, font: body, align: justify, line: 1.5倍}
+  # 附录: 宋体、Times New Roman，小四号，1.25倍行距
+  appendix_body: {name: 附录正文, size: 小四, font: body, align: justify, line: 1.25倍, first_line: 2字符}
+  # 图与正文之间要有一行的间距; 图序及图名置于图的下方，宋体五号字加粗，居中
+  figure: {name: 图片, size: 小四, font: body, align: center, line: single, before: 15.6pt, after: 0pt, keep_next: true}
+  figure_caption: {name: 图题, size: 五号, font: body, bold: true, align: center, line: single, before: 0pt, after: 15.6pt}
+  # 表序及表名置于表的上方，宋体五号字加粗，居中; 表格内容5号宋体不加粗
+  table_caption: {name: 表题, size: 五号, font: body, bold: true, align: center, line: single, before: 15.6pt, after: 0pt, keep_next: true}
+  table_text: {name: 表内文字, size: 五号, font: body, align: center, line: single}
+  # 公式与正文之间要有一行的间距
+  equation: {name: 公式, size: 小四, font: body, align: left, line: single, before: 15.6pt, after: 15.6pt, tabs: [{pos: 75mm, align: center}, {pos: 150mm, align: right}]}
+  equation_cell: {name: 公式单元格, size: 小四, font: body, align: center, line: single, before: 15.6pt, after: 15.6pt}
+  equation_number: {name: 公式编号, size: 小四, font: body, align: right, line: single, before: 15.6pt, after: 15.6pt}
+  # 内容用宋体、Times New Roman，小四号，1.25倍行距
+  reference: {name: 参考文献条目, size: 小四, font: body, align: justify, line: 1.25倍}
+  # not used: the appendix title stands on the line of "附录1" (numbering.appendix_title_inline)
+  appendix_title: {name: 附录标题, size: 小二, font: heading, bold: true, align: center, line: single, before: 15.6pt, after: 15.6pt, keep_next: true}
+  header: {name: header, size: 四号, font: 楷体_GB2312, bold: true, align: center, line: single, clear_tabs: [7.62cm, 15.24cm]}
+  footer: {name: footer, size: 五号, font: body, align: center, line: single, clear_tabs: [7.62cm, 15.24cm]}   # template file: 五号
+  footnote_text: {name: footnote text, size: 小五, font: body, align: justify, line: single}   # not given: the usual 小五
+  footnote_ref: {name: footnote reference, kind: character, size: 小四, font: body, superscript: true}
+  # template file: titles 华文中宋三号加粗, text 宋体四号, fixed 28 pt, signature lines 仿宋
+  decl_title: {name: 声明标题, size: 三号, font: 华文中宋, bold: true, align: center, line: 28pt, keep_next: true}
+  decl_body: {name: 声明正文, size: 四号, font: body, align: justify, line: 28pt, first_line: 2字符}
+  decl_line: {name: 声明签名行, size: 四号, font: 仿宋_GB2312, align: left, line: 28pt}
+
+references:
+  label: "[{n}]"
+  # hanging indent wide enough for the label in 小四 Times New Roman and the tab after it
+  tiers:
+    - {up_to: 9, indent: 0.74cm}
+    - {up_to: 99, indent: 0.9cm}
+    - {indent: 1.1cm}
+
+table:
+  # three-line table; the template file draws 1.5 pt, 1 pt under the header and 0.5 pt at the bottom. The bottom rule
+  # is taken as thick as the top one, as three-line tables usually are.
+  top_rule: 1.5pt
+  header_rule: 1pt
+  bottom_rule: 1.5pt
+  space_after: 15.6pt      # 表与正文之间要有一行的间距
+  symbol_widths: [30mm, 90mm, 30mm]
+  row_height: 0.8cm        # 表格内指定高度设置为0.8 cm，行高值设置为最小值
+
+equation:
+  wide_threshold: 75mm
+  est_char_width: 2.3mm
+  min_number_width: 15mm
+
+toc:
+  levels: 3
+  placeholder: 请右键更新域以生成目录
+  list_placeholder: 请右键更新域以生成清单
+  update_fields_on_open: true
+
+declaration_file: declaration.example.yaml
