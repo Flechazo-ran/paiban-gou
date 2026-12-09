@@ -395,11 +395,24 @@ def test_a_note_under_the_references_can_be_discarded_and_the_build_goes_on(run_
     assert audit(result.structure, result.output, PROFILE) == []
 
 
-def test_a_body_block_under_the_references_is_refused_and_the_message_names_the_roles_to_choose_from(run_source, tmp_path):
+def test_a_body_block_under_the_references_stays_in_its_place_as_body_text_with_a_warning(run_source, tmp_path):
+    """The analyzer gives a note under the list "body" when it is unsure; refusing it stopped a weak model's run."""
+    from paiban_gou.layout.styles import text_style_id
+
+    run = build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "body"})
+    assert run.result.problems == []
+    texts = [(para_text(p), p.find(f"{W}pPr/{W}pStyle").get(f"{W}val")) for p in out_paragraphs(run) if para_text(p)]
+    at = next(n for n, (text, _) in enumerate(texts) if text == NOTE)
+    assert texts[at][1] == text_style_id("body") and texts[at - 1][0].startswith("[2]")
+    warned = messages(run, "reference")
+    assert any("第 5 个块" in m and "不是文献条目" in m and "按正文段落排在原位置" in m for m in warned)
+
+
+def test_a_table_under_the_references_is_still_refused(run_source, tmp_path):
     from paiban_gou.errors import BuildError
 
     with pytest.raises(BuildError) as error:
-        build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "body"})
+        build_tiny(run_source, tmp_path, H1, *REFS, plain(NOTE), edits={NOTE: "table_caption"})
     message = str(error.value)
     assert "第 5 个块" in message and "reference_item" in message and "discard" in message and "body" in message
 

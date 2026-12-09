@@ -29,7 +29,7 @@ from paiban_gou.layout.toc import add_list, add_toc
 from paiban_gou.layout.xmlutil import append_to_body, el, new_paragraph, set_east_asia_hint, text_run
 from paiban_gou.placeholders import Missing, find_missing, keywords_label_run, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
-from paiban_gou.report import BuildWarning
+from paiban_gou.report import ROLE_NAMES, BuildWarning, guess_warnings
 from paiban_gou.structure import load_structure, resolve_source
 
 _ABSTRACT_ROLES = ("abstract", "abstract_en", "keywords", "keywords_en")
@@ -172,8 +172,15 @@ class _Builder:
     def references(self, unit: _Unit) -> None:
         self._title(self.profile.parts["references"].title)
         for b in unit.blocks:
+            if b.role in ("body", "list_item"):  # a note on the list: kept in its place as body text
+                self.warnings.append(BuildWarning(
+                    "reference", f"这段在「参考文献」下面，但不是文献条目（识别为{ROLE_NAMES[b.role]}），按正文段落排在原位置。"
+                    "它是一条文献的话，写成「1. 作者. 题名…」这样的编号条目；是不该交上去的说明文字，就从 Markdown 里删掉",
+                    self.ctx.where(b.index)))
+                self.text_block(b, False, False)
+                continue
             if b.role != "reference_item":
-                raise BuildError(f"第 {b.index} 行：参考文献下面只能放条目")
+                raise BuildError(f"第 {b.index} 行：参考文献下面只能放条目或正文段落，现在是 {b.role}")
             self.ref_count += 1
             add_reference(self.doc, self.profile, self.ref_count, self._scratch(b.tokens, b.index, citations=False))
 
@@ -278,6 +285,7 @@ class _Part:
     group: str  # "cover" (no page number) | "front" (roman page numbers) | "body" (arabic page numbers)
     header: str
     emit: Callable[[], None]
+    titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
 
 
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
@@ -290,7 +298,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
     for key in profile.front_order:
         header = profile.part_header(key)
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings)))
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings), False))
         elif key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
             parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
@@ -306,7 +314,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
 
     for u in by_key.get("chapter", []):
         header = profile.part_header("conclusion") if u.lead.role == "conclusion" else plain_text(u.lead.tokens)
-        parts.append(_Part("body", header, lambda u=u: builder.chapter(u)))
+        parts.append(_Part("body", header, lambda u=u: builder.chapter(u), u.lead.role in ("heading_1", "conclusion")))
     if "conclusion" in fill:  # the last chapter
         label = profile.numbering.chapter.format(n=len(by_key.get("chapter", [])) + 1)
         parts.append(_Part("body", profile.part_header("conclusion"), lambda: builder.conclusion_placeholder(label)))
@@ -328,7 +336,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
             if "acknowledgement" in fill:
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
-            parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile, builder.warnings)))
+            parts.append(_Part("body", profile.part_header("declaration"),
+                              lambda: add_declaration(builder.doc, profile, builder.warnings), False))
     return parts
 
 
@@ -366,6 +375,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
 
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
     builder.equation_numbers = [numbered.labels.get(b.index) for b in body_blocks if b.role == "equation"]
+    builder.warnings += guess_warnings(structure, f"{source.name}:{{}}")
     builder.warnings += [BuildWarning("placeholder", m.warning) for m in missing]
     if "symbols" not in lists and any(u.key == "symbols" for u in units):
         builder.warnings.append(BuildWarning("lists", "文中有主要符号说明表，但没有选择 symbols，已省略"))
@@ -377,6 +387,8 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     plans: list[SectionPlan] = []
     previous_group = None
     for n, part in enumerate(parts):
+        if part.titled and profile.title_spacer:
+            builder._paragraph(style_id("title_spacer"), [])
         part.emit()
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group

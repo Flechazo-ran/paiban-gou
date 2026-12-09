@@ -31,6 +31,21 @@ def _paragraphs(path):
     return [p for p in Document(str(path)).paragraphs if p.text.strip()]
 
 
+def spacer_pairs(path):
+    """(text of the title after each empty title_spacer paragraph, whether the spacer is empty) in body order;
+    and the titles of level 1 that have no spacer right above them."""
+    paragraphs = Document(str(path)).paragraphs
+    above, missing = [], []
+    for n, p in enumerate(paragraphs):
+        if p.style.style_id in ("Heading1", "TOCHeading") and p.text.strip() and not p.text.startswith("武汉科技大学"):
+            previous = paragraphs[n - 1] if n else None
+            if previous is not None and previous.style.style_id == "ThesisTitleSpacer" and not previous.text:
+                above.append(p.text)
+            else:
+                missing.append(p.text)
+    return above, missing
+
+
 def _size(run) -> str:
     sz = run._r.find(f"{W}rPr/{W}sz")
     return sz.get(W + "val") if sz is not None else ""
@@ -125,3 +140,25 @@ def test_a_keywords_label_in_the_size_of_the_words_is_an_error(built, tmp_path):
         label.font.size = None
     report = run_check(_spoiled(built, tmp_path, edit), PROFILE)
     assert any(f.code == "format.size" and "标签" in f.message for f in report.findings), report.markdown()
+
+
+def test_an_empty_xiaosi_line_stands_above_every_level_1_title(built):
+    """"(空小四字体一行)": a real empty paragraph, since WPS drops the space before a title at the top of a page."""
+    path, _ = built
+    above, missing = spacer_pairs(path)
+    assert missing == [] and above[:3] == ["摘  要", "Abstract", "目  录"] and "参考文献" in above and "致 谢" in above
+    spacer = Document(str(path)).styles["标题前空行"]
+    assert spacer.font.size.pt == 12 and spacer.paragraph_format.keep_with_next
+    heading = Document(str(path)).styles["heading 1"]
+    assert not heading.paragraph_format.space_before  # the blank line is the spacer, not space before the title
+    texts = [p.text for p in _paragraphs(path)]
+    assert all(p.text == "" for p in Document(str(path)).paragraphs if p.style.style_id == "ThesisTitleSpacer")
+    assert texts[:2] == ["武汉科技大学", "研究生学位论文创新性声明"]  # no spacer on the declaration page
+
+
+def test_a_profile_without_title_spacer_writes_none(root, tmp_path, make_figures):
+    shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
+    result = build_from_markdown(tmp_path / "structure.json", load_profile("bigc"), tmp_path / "bigc.docx", lists=[])
+    assert result.problems == [] and "ThesisTitleSpacer" not in Document(str(tmp_path / "bigc.docx")).element.xml

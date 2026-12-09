@@ -8,6 +8,12 @@
 school: bigc
 name: 北京印刷学院硕士学位论文（学术学位、专业学位）
 
+# how a user names this profile (paiban-gou schools; --school 北京印刷学院专硕)
+match:
+  names: [北京印刷学院, 北印, BIGC]
+  degree: 硕士
+  kinds: [学术, 专业]
+
 page:
   width: 210mm
   height: 297mm

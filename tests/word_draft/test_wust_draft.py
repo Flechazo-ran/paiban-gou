@@ -10,6 +10,7 @@ from paiban_gou.analyze.docx_reader import W, para_text
 from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.check.runner import run_check
 from paiban_gou.profile import load_profile
+from test_wust_build import spacer_pairs
 
 PROFILE = load_profile("wust")
 
@@ -44,6 +45,8 @@ def test_the_word_draft_gets_the_wust_layout(built):
     assert any(p.style.style_id.startswith("ThesisAbstractBody") for p in doc.paragraphs)
     heights = {h.get(W + "val") for t in doc.tables for h in t._tbl.iter(W + "trHeight")}
     assert "454" in heights
+    above, missing = spacer_pairs(output)
+    assert missing == [] and "参考文献" in above and "附录1网络结构参数" in above
 
 
 def test_the_built_word_draft_checks_without_errors(built):

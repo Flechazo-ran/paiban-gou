@@ -28,7 +28,7 @@
   如果它帮你省下了一个通宵，欢迎点亮一个 ⭐ <strong>Star</strong>：方便你答辩前回来找它，也让下一位还在熬夜排版的同学找得到它。
 </p>
 
-排版狗把学位论文排成学校要求的 Word 格式，再检查一遍。输入可以是 Markdown，也可以是一份格式很乱的 Word 初稿；输出是一份新的 `.docx`，**原文件不会被改**。排版由确定的程序完成：同一份输入，每次输出一样，不受用的是哪个 AI 模型影响。AI 助手只负责识别结构、跟你确认、转述报告。
+排版狗把学位论文排成学校要求的 Word 格式，再检查一遍。输入可以是 Markdown，也可以是一份格式很乱的 Word 初稿；输出是一份新的 `.docx`，**原文件不会被改**。排版由确定的程序完成：同一份输入，每次输出一样，不受用的是哪个 AI 模型影响。AI 助手只负责跑命令、转述报告，程序没把握的地方列给你核对。
 
 ## 你只需要做三件事
 
@@ -58,7 +58,7 @@
 
 1. 确认它能在你的电脑上执行命令；不能就告诉你「这个 skill 需要能在你电脑上运行命令的助手」，然后停下。
 2. 找到 skill 所在的文件夹（`SKILL.md` 所在的位置，下面记作 `<skill目录>`）。
-3. 优先用 `uv run --project <skill目录> paiban-gou …` 运行，uv 会自己准备 Python 和依赖（首次要联网）。没有 uv 就征得你同意后安装，macOS 和 Linux 的官方命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`；也可以退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou`。
+3. 优先用 `uv run --no-dev --project <skill目录> paiban-gou …` 运行，uv 会自己准备 Python 和依赖（首次要联网，约 35 MB；`--no-dev` 不装测试用的依赖，不加会多两百多 MB）。没有 uv 就征得你同意后安装，macOS 和 Linux 的官方命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`；也可以退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou`。
 4. 先运行 `paiban-gou --version`，看到版本号再开始排版。
 
 ### 不用 AI 助手，自己装命令行
@@ -110,18 +110,18 @@ Word 初稿是在原文件的副本上改的，保留图片、表格、公式（
 
 你会看到：
 
-- 初稿被识别成 56 个块，有 **1 个块程序拿不准**：第 40 块「实验设置」（一行加粗居中的短句），助手会问你它是几级标题，示例里选三级标题。
-- 确认后排版完成，`check` 报 **9 条错误**。其中 3 条是声明页还留着占位（学校声明原文不随仓库发布，见下面「声明页原文」），另 6 条是示例初稿自己的内容问题：引用了文献列表里没有的 [4]～[6]，编号因此跳号，还引用了不存在的「表A-1」。这是故意留着的，用来看排版狗怎么报内容问题：它只列给你，不替你改正文。
+- 初稿被识别成 56 个块，有 **1 个块程序拿不准**：第 40 块「实验设置」（一行加粗居中的短句）。程序先按二级标题排好，助手把它列给你核对；示例里它其实是三级标题，你告诉助手，助手改一处设置再排一遍。
+- 排版完成，`check` 报 **9 条错误**。其中 3 条是声明页还留着占位（学校声明原文不随仓库发布，见下面「声明页原文」），另 6 条是示例初稿自己的内容问题：引用了文献列表里没有的 [4]～[6]，编号因此跳号，还引用了不存在的「表A-1」。这是故意留着的，用来看排版狗怎么报内容问题：它只列给你，不替你改正文。
 - 另有几条警告和需要人工核对的事项，比如表头线的位置、公式对象的宽度、目录域还没更新。警告条数因电脑而异（没装宋体、黑体时多两条字体提示）。
 
 ## 两种输入
 
-下面的 `--school bigc` 是硕士论文，博士论文换成 `--school bigc-phd`。它们在你按「声明页原文」一节准备好自己的声明页之后，要换成 `--school 你的副本/profile.yaml`。
+`--school` 直接写学校和学位，比如 `--school 北京印刷学院专硕`、`--school 北印博士`、`--school 武科大学硕`，也可以写配置名（`bigc`、`bigc-phd`、`wust`）；有哪些用 `paiban-gou schools` 看。程序第一行会打印它用的是哪份配置。学校有几种配置、你没说学位时，它会停下问你，不会猜。按「声明页原文」一节准备好自己的声明页之后，换成 `--school 你的副本/profile.yaml`。
 
 ### Markdown
 
 ```bash
-paiban-gou format 论文.md --school bigc
+paiban-gou format 论文.md --school 北京印刷学院专硕
 ```
 
 输出 `论文_排版.docx`、`论文_排版.structure.json` 和报告 `论文_排版.check.md`，都在原文件旁边。Markdown 的写法见 [examples/bigc-sample/thesis.md](examples/bigc-sample/thesis.md)：文件开头写摘要和关键词，`#`、`##`、`###` 是一到三级标题（不用手写编号），图用 `![图题](路径){#fig:id}`，正文里用 `[@fig:id]` 引用。
@@ -129,13 +129,18 @@ paiban-gou format 论文.md --school bigc
 ### Word 初稿
 
 ```bash
-paiban-gou analyze 初稿.docx -o structure.json   # 识别每一块是什么
-# 程序列出「没把握」的块；你来决定它们的角色，改 structure.json 里的 role，并把 confirmed 设为 true
-paiban-gou build structure.json --school bigc -o 初稿_排版.docx
-paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
+paiban-gou format 初稿.docx --school 北京印刷学院专硕
 ```
 
-没有「没把握」的块时，`paiban-gou format 初稿.docx --school bigc` 一步走完；有的话它停在 analyze 之后（退出码 3），确认后再运行同一条命令。只排部分章节时用 `build --partial`：缺的摘要、参考文献等只给警告，不补红字占位。初稿里有修订时程序会停下，请你先在 WPS 或 Word 里接受或拒绝。
+程序「没把握」的块（比如一行加粗的短句，是标题还是正文）先按它的猜测排好，在警告 `[guess]` 里逐个列出，请你在排版副本里核对。猜错了，就改 `初稿_排版.structure.json` 里这个块的 `role`，把 `confirmed` 设为 `true`，再运行同一条命令（助手会替你改）。只排部分章节时加 `--partial`：缺的摘要、参考文献等只给警告，不补红字占位。初稿里有修订时程序会停下，请你先在 WPS 或 Word 里接受或拒绝。
+
+也可以分三步运行：
+
+```bash
+paiban-gou analyze 初稿.docx -o structure.json   # 识别每一块是什么，列出没把握的块
+paiban-gou build structure.json --school 北京印刷学院专硕 -o 初稿_排版.docx
+paiban-gou check 初稿_排版.docx --school 北京印刷学院专硕 -o 报告.md
+```
 
 ### 排完之后你要做的事
 
@@ -149,34 +154,35 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 
 | 命令 | 作用 |
 |---|---|
-| `paiban-gou analyze <输入> -o structure.json` | 识别每一块的角色（置信度低于 0.8 的要人工确认） |
-| `paiban-gou build structure.json --school bigc -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；有未确认的低置信度块时拒绝运行 |
-| `paiban-gou check <任意.docx> --school bigc [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1 |
-| `paiban-gou format <输入> --school bigc [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
+| `paiban-gou schools` | 列出能排的学校和学位，以及 `--school` 可以怎么写 |
+| `paiban-gou analyze <输入> -o structure.json` | 识别每一块的角色，列出置信度低于 0.8 的块 |
+| `paiban-gou build structure.json --school <学校> -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；没把握的块按猜测排，列在警告 `[guess]` 里 |
+| `paiban-gou check <任意.docx> --school <学校> [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1。`--structure` 只接受这个 docx 自己的 structure.json，一般不用加 |
+| `paiban-gou format <输入> --school <学校> [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
 
 ### 退出码
 
 | 命令 | 退出码 |
 |---|---|
-| `format` | 退出码 0：完成，检查没有错误。退出码 1：analyze 或 build 失败。退出码 2：用法错误。退出码 3：停在 analyze 之后，还有没确认的块。退出码 4：排版完成，但 check 报了错误 |
+| `format` | 退出码 0：完成，检查没有错误。退出码 1：没有排成（找不到学校或学位、analyze 或 build 失败）。退出码 2：用法错误。退出码 3：旧版本表示停在 analyze 之后等确认，现在不再出现。退出码 4：排版完成，但 check 报了错误 |
 | `analyze`、`build` | 退出码 0：成功。退出码 1：失败。退出码 2：用法错误 |
 | `check` | 退出码 0：没有错误。退出码 1：有错误（它没有别的失败方式，所以不分 4） |
 
-输出文件已经存在时，`build` 和 `format` 先把旧文件备份成 `*.bak.docx`（已有就加序号 `*.bak.2.docx`）再写新的，并打印备份路径。源文件改过、需要重新 analyze 时，旧的 `structure.json` 里有确认过的块就备份成 `structure.json.bak`（同样加序号），并提示要重新确认几个块。
+输出文件已经存在时，`build` 和 `format` 先把旧文件备份成 `*.bak.docx`（已有就加序号 `*.bak.2.docx`）再写新的，并打印备份路径。源文件改过、需要重新 analyze 时，旧的 `structure.json` 里有确认过的块就备份成 `structure.json.bak`（同样加序号），并提示要重新改几个块。
 
 ## 支持的学校
 
 目前开箱即用：
 
-| 学校和学位 | `--school` |
-|---|---|
-| 北京印刷学院硕士学位论文（学术学位、专业学位） | `bigc` |
-| 北京印刷学院博士学位论文（学术学位、专业学位） | `bigc-phd` |
-| 武汉科技大学学术型硕士学位论文（理工类） | `wust` |
+| 学校和学位 | 配置名 | `--school` 也可以写 |
+|---|---|---|
+| 北京印刷学院硕士学位论文（学术学位、专业学位） | `bigc` | 北京印刷学院专硕、北印学硕、BIGC 硕士 |
+| 北京印刷学院博士学位论文（学术学位、专业学位） | `bigc-phd` | 北京印刷学院博士、北印专博 |
+| 武汉科技大学学术型硕士学位论文（理工类） | `wust` | 武汉科技大学、武科大学硕 |
 
 北京印刷学院的学术学位、专业学位硕士模板，除封面外格式完全一样，所以共用一份配置；博士模板只有页眉左侧写「北京印刷学院博士学位论文」，其余格式和硕士相同。封面排版狗不生成，学术学位、专业学位封面的区别（「学科名称」和「专业学位类别」）要你在学校的封面模板里填。
 
-武汉科技大学的配置按学校的《学术型硕士论文编排式样（理工类）》做，取值和处理口径见 [docs/specs/2026-12-09-wust-profile.md](docs/specs/2026-12-09-wust-profile.md)。和北印不同的地方：声明页紧跟封面、不编页码；页眉只在正文，居中写「武汉科技大学硕士学位论文」；正文 1.25 倍行距；图表编号写成「图3.1」，公式写成「(2-1)」；致谢在参考文献前面；附录写成「附录1标题」。声明页原文同样要你自己从学校模板复制（见「声明页原文」，副本用 `schools/wust/`）。
+武汉科技大学的配置按学校的《学术型硕士论文编排式样（理工类）》做，取值和处理口径见 [docs/specs/2026-12-09-wust-profile.md](docs/specs/2026-12-09-wust-profile.md)。和北印不同的地方：声明页紧跟封面、不编页码；页眉只在正文，居中写「武汉科技大学硕士学位论文」；正文 1.25 倍行距；图表编号写成「图3.1」，公式写成「(2-1)」；致谢在参考文献前面；附录写成「附录1标题」；每个一级标题上方空一行小四。声明页原文同样要你自己从学校模板复制（见「声明页原文」，副本用 `schools/wust/`）。
 
 **你们学校不在列表里？抄一份配置提个 PR，就有了你们学校的排版狗。** 一所学校、一种学位类型对应一份配置，只要格式要求在现有功能范围内，不需要改代码（超出的，比如奇偶页不同页眉、双语目录，要加代码）。步骤和规矩见 [CONTRIBUTING.md](CONTRIBUTING.md)：复制 `schools/bigc/` 为 `schools/<学校名>/`，改 `profile.yaml`，运行 `uv run pytest`，测试会用示例论文按你的配置生成文档，再用同一份配置检查，要求零错误。
 
@@ -186,7 +192,7 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 |---|---|---|
 | Claude Code | 发安装口令；或 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`（在仓库根目录运行） | 待实测 |
 | Codex | 发安装口令；或 `mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。符号链接放进 `~/.agents/skills/` 和 `agents/openai.yaml` 都是照官方文档写的，**未实测** | 待实测 |
-| WorkBuddy | 发安装口令 | 待实测 |
+| WorkBuddy | 发安装口令 | 2026-12-09 实测走通一次（模型 hy4-flash-free，Word 初稿按北印硕士排版） |
 | 豆包 | 发安装口令 | 待实测 |
 
 前提：助手必须能在你的电脑上运行命令。网页版聊天机器人只能聊天、不能执行命令，用不了排版狗。
@@ -220,7 +226,7 @@ paiban-gou check 初稿_排版.docx --school bigc -o 报告.md
 1. 取得仓库里的 `schools/bigc/` 文件夹（博士论文用 `schools/bigc-phd/`，武汉科技大学用 `schools/wust/`；克隆仓库，或从 GitHub 下载），复制到你自己的位置，比如 `~/thesis/bigc/`。
 2. 在这个副本里，把 `declaration.example.yaml` 复制成 `declaration.yaml`。文件是 YAML：每个 `text:` 后面的【请从学校模板复制……见 README】换成括号里说的那一段（北印是独创性声明的第一段、第二段和学位论文授权使用声明的正文；武科大是创新性声明的两段和版权使用授权声明的正文），逐字照学校模板，不要改写。标题、签名行、`kind`、`tabs`、`space_before` 不要动。
 3. 打开副本里的 `profile.yaml`，把最后一行 `declaration_file: declaration.example.yaml` 改成 `declaration_file: declaration.yaml`。
-4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`，不要再写 `--school bigc`（`bigc`、`bigc-phd` 指的是随程序安装的那份，里面只有占位）。
+4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`，不要再写 `--school bigc` 或 `--school 北京印刷学院专硕`（它们指的是随程序安装的那份，里面只有占位）。
 
 没有提供原文就排版时：`build`（和 `format`）照常生成，声明页里那几段是红字占位，并给一条警告；`check` 把留着的占位当作错误报告（和其他红字占位一样），所以这样的文档不会通过检查。
 

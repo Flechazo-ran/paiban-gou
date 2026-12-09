@@ -8,7 +8,7 @@ def test_analyze_a_draft_prints_notices_and_the_blocks_that_need_review(make_dra
     assert main(["analyze", str(draft), "-o", str(tmp_path / "s.json")]) == 0
     out = capsys.readouterr().out
     assert "已写入" in out and "提示：初稿里有 1 条批注，批注会保留在副本里。" in out
-    assert "有 1 个块置信度低于 0.8" in out and "第 40 个块 heading_2（0.5）：实验设置" in out
+    assert "有 1 个块程序没把握（置信度低于 0.8）" in out and "第 40 个块 heading_2（0.5）：实验设置" in out
     data = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
     assert data["source"] == "draft.docx" and data["blocks"][0]["role"] == "discard"
 

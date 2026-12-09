@@ -42,7 +42,7 @@ def test_every_command_the_skill_runs_exists():
     _, body = read_skill()
     commands = set(re.findall(r"paiban-gou ([a-z]+)", body))
     available = set(build_parser()._subparsers._group_actions[0].choices)
-    assert {"analyze", "build", "check", "format"} <= commands
+    assert {"analyze", "build", "check", "format", "schools"} <= commands
     assert commands <= available, commands - available
     for flag in ("--partial", "--structure", "--school"):
         assert flag in body, flag
@@ -84,7 +84,7 @@ def test_the_skill_is_in_the_root_and_the_old_directory_is_gone():
 def test_the_first_run_steps_are_in_the_skill_and_in_order():
     """An agent that only downloaded the repository has no installed command, so the skill starts by bootstrapping."""
     _, body = read_skill()
-    steps = ["确认你能在用户的电脑上执行命令", "这份 `SKILL.md` 所在的文件夹", "uv run --project <skill目录> paiban-gou",
+    steps = ["确认你能在用户的电脑上执行命令", "这份 `SKILL.md` 所在的文件夹", "uv run --no-dev --project <skill目录> paiban-gou",
              "https://astral.sh/uv/install.sh", "python -m pip install <skill目录>", "paiban-gou --version"]
     positions = [body.find(s) for s in steps]
     assert -1 not in positions, [s for s, p in zip(steps, positions) if p == -1]
@@ -99,7 +99,7 @@ def test_the_first_run_steps_are_in_the_skill_and_in_order():
 def test_the_readme_gives_the_same_first_run_commands_as_the_skill():
     _, body = read_skill()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for needle in ("uv run --project", "https://astral.sh/uv/install.sh", "python -m pip install", "paiban-gou --version"):
+    for needle in ("uv run --no-dev --project", "https://astral.sh/uv/install.sh", "python -m pip install", "paiban-gou --version"):
         assert needle in body and needle in readme, needle
 
 
@@ -108,3 +108,23 @@ def test_the_codex_default_prompt_and_name():
     assert data["interface"]["display_name"] == "排版狗"
     assert "$paiban-gou" in data["interface"]["default_prompt"]
     assert set(data["interface"]) == {"display_name", "short_description", "default_prompt"}  # no icon field is documented
+
+
+def test_the_skill_does_not_list_the_schools_and_passes_the_users_words_on():
+    """The list of schools lives in the profiles (paiban-gou schools); the skill must not grow with it."""
+    _, body = read_skill()
+    for key in ("bigc", "bigc-phd", "wust"):
+        assert not re.search(rf"(?<![\w-]){re.escape(key)}(?![\w-])", body), key
+    assert '--school "北京印刷学院专硕"' in body and "学校配置：" in body and "不自己挑学校配置" in body
+
+
+def test_the_skill_says_low_confidence_blocks_are_built_and_listed():
+    _, body = read_skill()
+    assert "[guess]" in body and "猜错了怎么改" in body and "不再出现" in body
+
+
+def test_the_skill_does_not_tell_to_check_the_output_with_the_drafts_structure():
+    _, body = read_skill()
+    for line in body.splitlines():
+        if line.startswith("paiban-gou check"):
+            assert "--structure" not in line, line

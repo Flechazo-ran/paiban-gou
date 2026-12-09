@@ -16,7 +16,11 @@ from paiban_gou.check.runner import run_check
 from paiban_gou.errors import BuildError, MarkdownError, refuse_overwrite
 from paiban_gou.placeholders import summary
 from paiban_gou.profile import ProfileError, load_profile
+from paiban_gou.schools import shipped
 from paiban_gou.structure import StructureError, load_structure, resolve_source
+
+
+SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学院专硕」「武科大硕士」），或配置名（bigc），或 profile.yaml 的路径；有哪些见 paiban-gou schools"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,25 +33,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command")
 
+    sub.add_parser("schools", help="列出能排的学校和学位，以及 --school 可以怎么写")
+
     analyze = sub.add_parser("analyze", help="识别每一块是什么角色，输出 structure.json")
     analyze.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
     analyze.add_argument("-o", "--output", required=True, help="structure.json 的输出路径")
 
     build = sub.add_parser("build", help="按 structure.json 和学校配置生成 .docx")
     build.add_argument("structure", help="analyze 输出的 structure.json")
-    build.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    build.add_argument("--school", required=True, help=SCHOOL_HELP)
     build.add_argument("-o", "--output", required=True, help="输出的 .docx")
     build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
     build.add_argument("--partial", action="store_true",
                        help="只对 Word 初稿有效：初稿只有部分章节时，缺少的部分只给警告并跳过，不补占位页（默认会补）")
     check = sub.add_parser("check", help="检查任意 .docx 的格式、引用、编号，输出 Markdown 报告（有错误时退出码为 1）")
     check.add_argument("docx", help="要检查的 .docx，不限于本工具生成的")
-    check.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    check.add_argument("--school", required=True, help=SCHOOL_HELP)
     check.add_argument("--structure", help="这个文件自己的 structure.json（sha256 要对得上），给了就用它里面确认过的角色")
     check.add_argument("-o", "--output", help="报告（.md）的输出路径，不给就打印到屏幕")
-    fmt = sub.add_parser("format", help="依次执行 analyze、build、check；还有没确认的低置信度块时停在 analyze 之后（退出码 3）")
+    fmt = sub.add_parser("format", help="依次执行 analyze、build、check；程序没把握的块按猜测排版，在警告里列出")
     fmt.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
-    fmt.add_argument("--school", required=True, help="学校名（如 bigc）或 profile.yaml 的路径")
+    fmt.add_argument("--school", required=True, help=SCHOOL_HELP)
     fmt.add_argument("-o", "--output", help="输出的 .docx，默认是输入文件旁边的 <输入名>_排版.docx")
     fmt.add_argument("--lists", help="清单选项，逗号分隔：figures,tables,symbols")
     fmt.add_argument("--partial", action="store_true", help="只对 Word 初稿有效：缺少的部分只给警告，不补占位页")
@@ -64,9 +70,10 @@ def _reusable(structure_path: Path, source: Path) -> bool:
         return False
 
 
-#: exit codes of ``format``: 0 done, 1 analyze or build failed, 2 wrong usage, 3 waiting for the user to confirm blocks,
-#: 4 built, but the check found errors. ``check`` alone returns 1 when it finds errors (it has no other way to fail).
-EXIT_WAITING, EXIT_CHECK_ERRORS = 3, 4
+#: exit codes of ``format``: 0 done, 1 analyze or build failed, 2 wrong usage, 4 built, but the check found errors
+#: (3 is no longer used: blocks the program is unsure of are built as guessed and listed as warnings).
+#: ``check`` alone returns 1 when it finds errors (it has no other way to fail).
+EXIT_CHECK_ERRORS = 4
 
 
 def _keep_confirmed_blocks(structure_path: Path) -> None:
@@ -84,6 +91,7 @@ def _keep_confirmed_blocks(structure_path: Path) -> None:
 
 
 def _format(args) -> int:
+    _load(args.school)  # first: a school that cannot be found stops the run before anything is written
     source = Path(args.input)
     output = Path(args.output) if args.output else source.with_name(f"{source.stem}_排版.docx")
     structure_path = output.with_suffix(".structure.json")
@@ -95,26 +103,34 @@ def _format(args) -> int:
         code = _analyze(argparse.Namespace(input=args.input, output=str(structure_path)))
         if code:
             return code
-    structure = load_structure(structure_path)
-    review = structure.needs_review()
-    if review:
-        if reused:
-            for block in review:
-                print(f"  第 {block.index} 个块 {block.role}（{block.confidence}）：{block.text}")
-        print(f"停在 analyze 之后：还有 {len(review)} 个块没有确认。请改 {structure_path} 里这些块的 role，"
-              "并把 confirmed 设为 true，然后重新运行同一条 format 命令（会沿用这份 structure.json）。")
-        return EXIT_WAITING
     code = _build(argparse.Namespace(structure=str(structure_path), school=args.school, output=str(output),
-                                     lists=args.lists, partial=args.partial))
+                                     lists=args.lists, partial=args.partial, say_school=False))
     if code:
         return code
     failed = _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
-                                       output=str(output.with_suffix(".check.md"))))
+                                       output=str(output.with_suffix(".check.md")), say_school=False))
     return EXIT_CHECK_ERRORS if failed else 0
 
 
+def _load(school: str, *, say: bool = True):
+    """The profile ``school`` names; prints which one, so a wrong school or degree is seen at once."""
+    profile = load_profile(school)
+    if say:
+        print(f"学校配置：{profile.name}（{profile.school}）")
+    return profile
+
+
+def _schools(args) -> int:
+    schools = shipped()
+    print("能排的学校和学位（--school 写配置名或后面的任一说法，加上学位，如「北京印刷学院专硕」）：")
+    for school in schools:
+        print(f"  {school.describe()}")
+    return 0
+
+
 def _check(args) -> int:
-    profile = load_profile(args.school)
+    # the report names the profile too; without -o it goes to the screen and must start with its title
+    profile = _load(args.school, say=getattr(args, "say_school", True) and bool(args.output))
     docx = Path(args.docx)
     report = run_check(docx, profile, Path(args.structure) if args.structure else None)
     text = report.markdown()
@@ -147,7 +163,8 @@ def _analyze(args) -> int:
         print(f"提示：{notice}")
     review = structure.needs_review()
     if review:
-        print(f"有 {len(review)} 个块置信度低于 0.8，请逐个确认（改 structure.json 里的 role，并把 confirmed 设为 true）：")
+        print(f"有 {len(review)} 个块程序没把握（置信度低于 0.8）。build 会按下面的猜测排版，并在警告里再列一遍，请在排版副本里核对；"
+              "猜错了，就改 structure.json 里这个块的 role，把 confirmed 设为 true，再运行一遍：")
         for block in review:
             where = f"第 {block.index} 个块" if word else f"第 {block.index} 行"
             print(f"  {where} {block.role}（{block.confidence}）：{block.text}")
@@ -160,7 +177,7 @@ def _drop(backup: Path | None) -> None:
 
 
 def _build(args) -> int:
-    profile = load_profile(args.school)
+    profile = _load(args.school, say=getattr(args, "say_school", True))
     lists = None
     if args.lists is not None:
         lists = [x.strip() for x in args.lists.split(",") if x.strip()]
@@ -217,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
-        return {"analyze": _analyze, "build": _build, "check": _check, "format": _format}[args.command](args)
+        return {"analyze": _analyze, "build": _build, "check": _check, "format": _format,
+                "schools": _schools}[args.command](args)
     except (MarkdownError, StructureError, ProfileError, BuildError, OSError, UnicodeDecodeError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1

@@ -21,7 +21,7 @@ RULES = (check_format, check_tables, check_page, check_citations, check_numberin
 def run_check(path: Path, profile: Profile, structure_path: Optional[Path] = None,
               fonts_probe: Optional[Callable[[], Optional[str]]] = None) -> Report:
     """Check any .docx against ``profile``; ``structure_path`` is a confirmed structure.json of this very file."""
-    report = Report(source=path.name, school=profile.school)
+    report = Report(source=path.name, school=f"{profile.name}（{profile.school}）")
     ctx = build_context(path, profile, structure_path, report)
     for rule in RULES:
         rule(ctx)

@@ -1,5 +1,5 @@
 # Beijing Institute of Graphic Communication (BIGC), doctoral thesis, academic and professional degree alike.
-# A copy of schools/bigc/profile.yaml with three changes: school, name and header.left_text.
+# A copy of schools/bigc/profile.yaml with four changes: school, name, match.degree and header.left_text.
 # Source: the school's doctoral template (2026 edition) has the master templates' style sheet and section settings;
 # its header reads 北京印刷学院博士学位论文 (writing rules 4.1.2: 北京印刷学院硕士/博士学位论文). The rules apply to
 # academic and professional doctorates alike and the school ships one doctoral template, so one profile serves both.
@@ -7,6 +7,12 @@
 # Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符.
 school: bigc-phd
 name: 北京印刷学院博士学位论文（学术学位、专业学位）
+
+# how a user names this profile (paiban-gou schools; --school 北京印刷学院博士)
+match:
+  names: [北京印刷学院, 北印, BIGC]
+  degree: 博士
+  kinds: [学术, 专业]
 
 page:
   width: 210mm
