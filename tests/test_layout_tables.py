@@ -94,3 +94,33 @@ def test_table_level_rule_weights_are_1_5_pt(profile):
     b = simple(profile).find(qn("w:tblPr")).find(qn("w:tblBorders"))
     sizes = {s.tag.split("}")[1]: s.get(qn("w:sz")) for s in b}
     assert sizes == {"top": "12", "left": None, "bottom": "12", "right": None, "insideH": None, "insideV": None}
+
+
+def keeps(tbl):
+    return [tr.find(f".//{qn('w:keepNext')}") is not None for tr in tbl.findall(qn("w:tr"))]
+
+
+def test_a_short_table_keeps_its_rows_on_one_page_except_the_last_row(profile):
+    """A table that fits in a quarter page goes to the next page whole instead of being split."""
+    assert keeps(simple(profile)) == [True, True, False]
+
+
+def test_a_long_table_may_break_so_no_large_gap_is_left(profile):
+    """Moving a table of half a page whole left half a page empty (WPS, 2026-12-09): a long one breaks instead."""
+    from paiban_gou.layout.tables import SHORT_TABLE_SHARE, estimated_height_pt
+
+    doc = new_document()
+    rows = [[cell("项目"), cell("值")]] + [[cell(f"第{i}行"), cell(str(i))] for i in range(30)]
+    tbl = add_three_line_table(doc, profile, rows, 1)
+    page = profile.page
+    assert estimated_height_pt(tbl, profile) > SHORT_TABLE_SHARE * (page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt())
+    assert not any(keeps(tbl))
+
+
+def test_long_text_in_a_cell_counts_as_several_lines(profile):
+    from paiban_gou.layout.tables import estimated_height_pt
+
+    doc = new_document()
+    short = add_three_line_table(doc, profile, [[cell("项目"), cell("值")], [cell("a"), cell("1")]], 1)
+    long = add_three_line_table(doc, profile, [[cell("项目"), cell("值")], [cell("很长的说明" * 20), cell("1")]], 1)
+    assert estimated_height_pt(long, profile) > 3 * estimated_height_pt(short, profile) / 2

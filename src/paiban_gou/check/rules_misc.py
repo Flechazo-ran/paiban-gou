@@ -11,11 +11,12 @@ from paiban_gou.analyze.docx_preflight import find_textboxes
 from paiban_gou.analyze.docx_reader import W, is_formula_object, norm
 from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
+from paiban_gou.layout.tables import SHORT_TABLE_SHARE, estimated_height_pt
 from paiban_gou.check.report import ERROR, MANUAL, WARNING
 from paiban_gou.placeholders import DECLARATION_PLACEHOLDER_RE, PLACEHOLDERS
 
 #: a table with this many rows or more may break across pages; the number is an estimate, not a rule of the school
-LONG_TABLE_ROWS = 12
+LONG_TABLE_ROWS = 12  # listed whatever the estimate says
 _ENGLISH_NAME = {"宋体": "SimSun", "黑体": "SimHei"}
 
 
@@ -100,11 +101,17 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
 def add_manual_items(ctx: Context) -> None:
     """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
     report, blocks = ctx.report, ctx.blocks
+    page = ctx.profile.page
+    text_height = page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt()
     for block in blocks:
-        rows = len(block.element.findall(W + "tr")) if block.is_table and block.role == "table" else 0
-        if rows >= LONG_TABLE_ROWS:
+        if not (block.is_table and block.role == "table"):
+            continue
+        rows = len(block.element.findall(W + "tr"))
+        # the same estimate as the build: a table it did not keep on one page may break where the page ends
+        if estimated_height_pt(block.element, ctx.profile) > SHORT_TABLE_SHARE * text_height or rows >= LONG_TABLE_ROWS:
             report.add(MANUAL, "manual.continued_table",
-                       f"表格有 {rows} 行，更新域后看一下有没有跨页，跨页的表要手动加「（续表）」", block.where)
+                       f"表格有 {rows} 行，可能跨页。更新域后看一下：跨页的表要在断开处拆成两张，上半张补底线，"
+                       "下半张前面加续表标题并重复表头，做法见 README「表格跨页」", block.where)
     objects = sum(1 for b in blocks for r in b.element.iter(W + "r") if r.find(W + "object") is not None and is_formula_object(r))
     if objects:
         report.add(MANUAL, "manual.mathtype", f"有 {objects} 处公式是 MathType 等公式对象，程序量不出宽度，宽公式的编号位置要在 WPS 里看一下")

@@ -10,6 +10,7 @@
 - 配置新增可选样式 `title_spacer`：每个一级标题（摘要、目录、各章、参考文献、致谢、附录）上方写一个空段落。武科大的「空小四字体一行」用它做：WPS 在页首会吞掉段前距，空段落不会被吞。
 - `SKILL.md` 改成以 `format` 一条命令为主，不再列学校清单，`--school` 交用户的原话；运行方式改成 `uv run --no-dev --project`，不装测试依赖（新环境约 35 MB，原来两百多 MB）；写明检查排版副本时不要加 `--structure`。
 - README 记下 WorkBuddy 实测走通一次（2026-12-09）。
+- 短表（估计不到四分之一页高）整张放在一页，放不下就整张挪到下一页，不再被拆成两半；长表照常在页尾断开，以免留下大片空白。`check` 用同样的估计列出可能跨页的表。README 新增「表格跨页：续表要手动做」一节，写明手动拆成续表的步骤和两所学校续表标题的写法。
 
 - 新增武汉科技大学学术型硕士学位论文（理工类）的配置 `wust`，取值和处理口径见 `docs/specs/2026-12-09-wust-profile.md`。
 - 配置新增可选项（不写就是原来的行为）：多倍行距（`1.25倍`）；只有一段居中文字的页眉（`header.center_text`），前置部分不要页眉（`header.in_front: false`）；声明页放在封面后、不编页码（把 `declaration` 写在 `front_order` 第一个）；样式字体直接写字体名；摘要正文自己的样式（`abstract_body`、`abstract_en_body`）；关键词标签的字号（`labels.keywords_label_size`）；附录用数字编号、编号和标题写在一行（`附录{n}`、`numbering.appendix_title_inline`）；表格最小行高（`table.row_height`）。
