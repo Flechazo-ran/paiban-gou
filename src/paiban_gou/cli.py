@@ -24,6 +24,10 @@ from paiban_gou.structure import StructureError, load_structure, resolve_source
 SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学院专硕」「武科大硕士」），或配置名（bigc），或 profile.yaml 的路径；有哪些见 paiban-gou schools"
 
 
+TEMPLATE_HELP = ("学校的论文模板（.docx）：初稿没有封面、声明页时，从模板里原样搬过来（初稿自己有的，用初稿的）。"
+                 ".doc 请先在 WPS 里另存为 .docx")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="paiban-gou",
@@ -45,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--school", required=True, help=SCHOOL_HELP)
     build.add_argument("-o", "--output", required=True, help="输出的 .docx")
     build.add_argument("--lists", help="覆盖 structure.json 里的清单选项，逗号分隔：figures,tables,symbols")
+    build.add_argument("--template", help=TEMPLATE_HELP)
     build.add_argument("--partial", action="store_true",
                        help="只对 Word 初稿有效：初稿只有部分章节时，缺少的部分只给警告并跳过，不补占位页（默认会补）")
     check = sub.add_parser("check", help="检查任意 .docx 的格式、引用、编号，输出 Markdown 报告（有错误时退出码为 1）")
@@ -64,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     fmt.add_argument("-o", "--output", help="输出的 .docx，默认是输入文件旁边的 <输入名>_排版.docx")
     fmt.add_argument("--lists", help="清单选项，逗号分隔：figures,tables,symbols")
     fmt.add_argument("--partial", action="store_true", help="只对 Word 初稿有效：缺少的部分只给警告，不补占位页")
+    fmt.add_argument("--template", help=TEMPLATE_HELP)
     return parser
 
 
@@ -111,7 +117,8 @@ def _format(args) -> int:
         if code:
             return code
     code = _build(argparse.Namespace(structure=str(structure_path), school=args.school, output=str(output),
-                                     lists=args.lists, partial=args.partial, say_school=False))
+                                     lists=args.lists, partial=args.partial, say_school=False,
+                                     template=args.template))
     if code:
         return code
     failed = _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
@@ -242,14 +249,19 @@ def _build(args) -> int:
     if args.partial and not word:
         print("错误：--partial 只用于 Word 初稿。", file=sys.stderr)
         return 2
+    template = Path(args.template) if getattr(args, "template", None) else None
+    if template is not None and not template.is_file():
+        print(f"错误：找不到模板 {template}", file=sys.stderr)
+        return 1
     output = Path(args.output)
-    refuse_overwrite(output, structure_path, (structure_path.parent / load_structure(structure_path).source))
+    refuse_overwrite(output, structure_path, (structure_path.parent / load_structure(structure_path).source),
+                     *([template] if template else []))
     backup = make_backup(output) if output.is_file() else None  # a copy: when the build fails the old file is still there
     try:
         if word:
-            result = build_from_docx(structure_path, profile, output, lists, args.partial)
+            result = build_from_docx(structure_path, profile, output, lists, args.partial, template=template)
         else:
-            result = build_from_markdown(structure_path, profile, output, lists)
+            result = build_from_markdown(structure_path, profile, output, lists, template=template)
     except BaseException:
         _drop(backup)
         raise
@@ -278,8 +290,9 @@ def _build(args) -> int:
         if not written:
             print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
-    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。"
-          "排版副本不含封面和题名页，请用学校的封面模板另做。")
+    cover = "" if any(w.kind == "cover" and "原样" in w.message for w in result.warnings) else \
+        "排版副本不含封面和题名页，请用学校的封面模板另做，或者把学校模板一起给我（--template）。"
+    print(f"自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。{cover}")
     return 0
 
 

@@ -10,7 +10,7 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 def test_readme_has_the_sections_and_the_english_summary():
     for heading in ("## 你只需要做三件事", "## 安装口令", "## 你遇到的问题 → 排版狗怎么帮", "## 试一试", "## 两种输入",
                     "## 命令", "## 支持的学校", "## 支持哪些 AI 助手", "## 它不会做的事", "### 已知限制",
-                    "## 声明页原文", "## 项目结构", "## 版本记录", "## 参与建设", "## 开源协议"):
+                    "## 封面和声明页", "## 项目结构", "## 版本记录", "## 参与建设", "## 开源协议"):
         assert heading in README, heading
     for needle in ("还在为学位论文排版熬夜？", "做论文狗可以，做排版狗不行。", "Star", "assets/logo.png", "README_EN.md"):
         assert needle in README, needle

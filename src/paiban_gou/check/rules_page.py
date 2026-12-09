@@ -62,20 +62,36 @@ def expected_header_texts(ctx: Context) -> dict[int, str]:
 
 
 def cover_sections(ctx: Context) -> set[int]:
-    """The sections of the declaration page when the profile puts it right after the cover (no header, no page
-    number): the sections before the first section that holds anything else."""
-    profile = ctx.profile
-    if not (ctx.has_roles and profile.declaration_in_front and profile.declaration):
+    """The sections at the start that hold only the cover and the declaration (no header, no page number): every
+    block with text in them is one analyze discards (the cover before the abstract, the declaration page)."""
+    if not ctx.has_roles:
         return set()
-    texts = {norm(f.text) for f in profile.declaration.fragments}
+    parts = ctx.profile.parts
+    front_titles = {norm(parts[k].title).lower() for k in ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")}
+    front_titles |= pat.ABSTRACT_TITLES | pat.ABSTRACT_EN_TITLES | pat.LIST_TITLES
     found: set[int] = set()
     for block in ctx.blocks:
-        if block.is_table or not norm(block.text):
+        if not norm(block.text) and not block.is_table:
             continue
-        if block.role != "discard" or norm(block.text) not in texts:
+        # the contents and the lists are discarded too (build writes them again): their title ends the cover
+        if block.role != "discard" or norm(block.text).lower() in front_titles:
             break
         found.add(block.section)
-    return found
+    if found and max(found) == max(b.section for b in ctx.blocks):
+        return set()  # nothing but discarded blocks: not a document this check understands
+    # a section holding the first block after the cover is not a cover section
+    first = next((b.section for b in ctx.blocks if (b.role != "discard" or norm(b.text).lower() in front_titles)
+                  and (norm(b.text) or b.is_table)), None)
+    return {n for n in found if first is None or n < first}
+
+
+def plain_cover_sections(ctx: Context, cover: set[int]) -> set[int]:
+    """The cover sections without a declaration title: the cover itself, laid out as its source had it, so the
+    margins of the profile do not apply to it."""
+    titles = {norm(f.text) for f in (ctx.profile.declaration.fragments if ctx.profile.declaration else [])
+              if f.kind == "title"} | pat.DECLARATION_TITLES
+    with_title = {b.section for b in ctx.blocks if b.section in cover and norm(b.text) in titles}
+    return cover - with_title
 
 
 def check_page(ctx: Context) -> None:
@@ -89,9 +105,16 @@ def check_page(ctx: Context) -> None:
         ctx.report.mark_undetermined("页码格式（找不到第一章所在的节）")
     expected = expected_header_texts(ctx)
     cover = cover_sections(ctx)
+    plain = plain_cover_sections(ctx, cover)
     first_numbered = next((n for n in range(1, len(sections) + 1) if n not in cover), 1)
     for n, section in enumerate(sections, start=1):
         where = f"第 {n} 节"
+        if n in plain:  # the cover keeps the page set-up of its source; only its header and number are checked
+            _check_no_header(ctx, section, where, "封面")
+            footer = _defined(sections, n - 1, "footer")
+            if footer is not None and any("PAGE" in field_kinds(p._p) for p in footer.paragraphs):
+                ctx.report.add(ERROR, "page.number_unwanted", "封面不编页码，页脚里不该有页码（PAGE 域）", where)
+            continue
         measures = (
             ("纸张宽度", "page.size", section.page_width, page.width), ("纸张高度", "page.size", section.page_height, page.height),
             ("上边距", "page.margin", section.top_margin, page.margin_top), ("下边距", "page.margin", section.bottom_margin, page.margin_bottom),
@@ -119,7 +142,7 @@ def check_page(ctx: Context) -> None:
         has_number = footer is not None and any("PAGE" in field_kinds(p._p) for p in footer.paragraphs)
         if n in cover:
             if has_number:
-                ctx.report.add(ERROR, "page.number_unwanted", "声明页紧跟封面，不编页码，页脚里不该有页码（PAGE 域）", where)
+                ctx.report.add(ERROR, "page.number_unwanted", "封面和紧跟封面的声明页不编页码，页脚里不该有页码（PAGE 域）", where)
             continue
         if not has_number:
             ctx.report.add(ERROR, "page.number_missing", "页脚里没有页码（PAGE 域）", where)

@@ -9,6 +9,7 @@ from typing import Callable, Optional
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_preflight import find_textboxes
+from paiban_gou.build.front_matter import instructions
 from paiban_gou.analyze.docx_reader import W, is_formula_object, norm
 from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
@@ -19,6 +20,14 @@ from paiban_gou.placeholders import DECLARATION_PLACEHOLDER_RE, PLACEHOLDERS
 #: a table with this many rows or more may break across pages; the number is an estimate, not a rule of the school
 LONG_TABLE_ROWS = 12  # listed whatever the estimate says
 _ENGLISH_NAME = {"宋体": "SimSun", "黑体": "SimHei"}
+
+
+def _front_title(ctx: Context, block) -> bool:
+    text = norm(block.text).lower()
+    parts = ctx.profile.parts
+    titles = {norm(parts[k].title).lower() for k in ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")}
+    return text in titles or text in pat.ABSTRACT_TITLES or text in pat.ABSTRACT_EN_TITLES or text in pat.LIST_TITLES \
+        or text in pat.DECLARATION_TITLES
 
 
 def check_placeholders(ctx: Context) -> None:
@@ -50,6 +59,14 @@ def check_declaration(ctx: Context) -> None:
     start = next((i for i, b in enumerate(paragraphs) if norm(b.text) == wanted[0]), None)
     if start is None:
         ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
+        return
+    if any(DECLARATION_PLACEHOLDER_RE.search(f.text) for f in declaration.fragments):
+        # the shipped profile has no wording to compare with (the page came from the draft or the template, or it
+        # still has the red placeholders, which check_placeholders reports): only the titles are looked for
+        present = {norm(b.text) for b in paragraphs[start:]}
+        for k, fragment in enumerate(declaration.fragments, start=1):
+            if fragment.kind == "title" and norm(fragment.text) not in present:
+                ctx.report.add(ERROR, "declaration.missing_part", f"声明页缺少标题「{fragment.text}」")
         return
     actual = [(b, norm(b.text)) for b in paragraphs[start:] if norm(b.text)]
     if ctx.profile.declaration_in_front:  # right after the cover: the abstract follows it
@@ -102,6 +119,16 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
 def add_manual_items(ctx: Context) -> None:
     """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
     report, blocks = ctx.report, ctx.blocks
+    cover = []  # the blocks before the abstract or the contents that analyze discards: the cover
+    for block in blocks:
+        if block.role != "discard" or pat.CONTINUED_RE.match(norm(block.text)) or _front_title(ctx, block):
+            break
+        cover.append(block)
+    left = instructions(b.text for b in cover)
+    if left:
+        report.add(MANUAL, "manual.cover_instructions",
+                   f"封面上还留着模板的说明文字：{'、'.join(dict.fromkeys(left))}。填好自己的信息后把它们删掉",
+                   cover[0].where)
     continued = [not b.is_table and bool(pat.CONTINUED_RE.match(norm(b.text))) for b in blocks]
     for n, block in enumerate(blocks):
         if not (block.is_table and block.role == "table"):
