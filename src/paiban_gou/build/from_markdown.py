@@ -11,7 +11,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from paiban_gou.build.front_matter import Pages, apply_setup, prepare
+from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, inner_sections, prepare
 from paiban_gou.build.inline import InlineContext, plain_text, render_inline
 from paiban_gou.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from paiban_gou.build.selfcheck import selfcheck
@@ -22,7 +22,7 @@ from paiban_gou.layout.figures import add_caption, add_figure
 from paiban_gou.layout.footnotes import FootnoteCollector, attach_footnotes
 from paiban_gou.layout.package import new_document, save_document
 from paiban_gou.layout.references import add_reference
-from paiban_gou.layout.sections import SectionPlan, close_section, plan_section
+from paiban_gou.layout.sections import SectionPlan, close_section, fill_section, plan_section
 from paiban_gou.layout.settings import apply_settings
 from paiban_gou.layout.styles import build_styles, reference_style_id, style_id, text_style_id
 from paiban_gou.layout.tables import TableCell, add_three_line_table
@@ -290,6 +290,7 @@ class _Part:
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
     setup: object = None  # the cover copied from the draft or the template: the page set-up of its source (sectPr)
+    grid: object = None  # the declaration copied from them: the section whose grid it was laid out on (sectPr)
 
 
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
@@ -305,7 +306,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
     for key in profile.front_order:
         header = profile.part_header(key)
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
+                               None, builder.pages.declaration_setup))
         elif key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
             parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
@@ -344,7 +346,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"),
-                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
+                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
+                               None, builder.pages.declaration_setup))
     return parts
 
 
@@ -403,14 +406,25 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         part.emit()
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
+        if part.setup is not None:  # a copied cover: the section breaks inside it come first
+            for inner in inner_sections(builder.pages.cover):
+                inner_plan = plan_section(profile, "cover", "", previous_group)
+                fill_section(inner, builder.doc, profile, inner_plan)
+                plans.append(inner_plan)
+                previous_group = "cover"
+            plan = plan_section(profile, part.group, part.header, previous_group)
         section = close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
-        apply_setup(section._sectPr, part.setup)
+        if part.setup is not None:
+            apply_setup(section._sectPr, part.setup)
+        elif part.grid is not None:
+            apply_setup(section._sectPr, part.grid, tags=("docGrid",))
         plans.append(plan)
 
     for label in dict.fromkeys([*parsed.unreferenced_footnotes, *parsed.footnotes]):
         if label not in builder.ctx.used_footnotes:
             builder.warnings.append(BuildWarning("footnote", f"脚注 [^{label}] 有定义但正文没有引用，已忽略", source.name))
     apply_settings(builder.doc, profile)
+    apply_layout(builder.doc, builder.pages.layout_source)
     attach_footnotes(builder.doc, builder.collector)
     output.parent.mkdir(parents=True, exist_ok=True)
     save_document(builder.doc, output)

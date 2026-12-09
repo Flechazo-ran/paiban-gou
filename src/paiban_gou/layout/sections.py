@@ -111,6 +111,28 @@ def _fill_footer(section: Section, profile: Profile, plan: SectionPlan) -> None:
     ftr.append(p)
 
 
+def fill_section(sect_pr: etree._Element, doc: Document, profile: Profile, plan: SectionPlan) -> Section:
+    """Set up a section break that is already in the document (one kept inside a copied cover): its page number
+    format and its own header and footer as ``plan`` says; its page set-up stays."""
+    for old in sect_pr.findall(qn("w:pgNumType")):
+        old.set(qn("w:fmt"), plan.num_fmt)
+        if plan.num_start is None:
+            old.attrib.pop(qn("w:start"), None)
+        else:
+            old.set(qn("w:start"), str(plan.num_start))
+    if sect_pr.find(qn("w:pgNumType")) is None:
+        number = el("pgNumType", fmt=plan.num_fmt)
+        cols = sect_pr.find(qn("w:cols"))
+        if cols is not None:
+            cols.addprevious(number)
+        else:
+            sect_pr.append(number)
+    section = Section(sect_pr, doc.part)
+    _fill_header(section, profile, plan)
+    _fill_footer(section, profile, plan)
+    return section
+
+
 def close_section(doc: Document, plan: SectionPlan, profile: Profile, *,
                   last: bool, warnings: list[BuildWarning] | None = None) -> Section:
     """Finish the content added so far as one section and set it up."""
