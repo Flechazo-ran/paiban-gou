@@ -8,7 +8,7 @@ from lxml import etree
 
 from paiban_gou.layout.package import new_document
 from paiban_gou.layout.styles import STYLE_IDS, build_styles
-from paiban_gou.profile import StyleSpec, load_profile
+from paiban_gou.profile import OPTIONAL_STYLES, StyleSpec, load_profile
 
 from test_xml_order import check_part
 
@@ -72,7 +72,7 @@ def test_bigc_headings_toc_and_header_keep_the_automatic_spacing(profile, doc, k
     assert switches(ppr_of(doc, STYLE_IDS[key])) == NONE
 
 
-@pytest.mark.parametrize("key", list(STYLE_IDS))
+@pytest.mark.parametrize("key", [k for k in STYLE_IDS if k not in OPTIONAL_STYLES])  # bigc has no optional style
 def test_no_bigc_style_writes_autospace_elements(profile, doc, key):
     assert profile.styles[key].autospace is True
     for ppr in doc.styles.element.xpath(f'w:style[@w:styleId="{STYLE_IDS[key]}"]/w:pPr'):

@@ -40,7 +40,8 @@ def test_the_profile_has_what_the_sample_and_the_check_depend_on(school):
     for key in ("figure", "table", "equation"):
         fmt = getattr(profile.numbering, key)
         assert "{chapter}" in fmt and "{n}" in fmt, f"numbering.{key} = {fmt!r}: the sample numbers per chapter, use {{chapter}} and {{n}}"
-    assert "{letter}" in profile.numbering.appendix, "numbering.appendix needs {letter}"
+    assert "{letter}" in profile.numbering.appendix or "{n}" in profile.numbering.appendix, (
+        "numbering.appendix needs {letter} (附录A) or {n} (附录1)")
     assert pat.CHAPTER_RE.match(profile.numbering.chapter.format(n=1)), (
         f"numbering.chapter = {profile.numbering.chapter!r}: check recognizes chapters as 第N章 only (paiban_gou/analyze/docx_patterns.py)")
     assert {"symbols", "figures", "tables"} <= set(profile.front_order), "front_order has to list symbols, figures and tables"

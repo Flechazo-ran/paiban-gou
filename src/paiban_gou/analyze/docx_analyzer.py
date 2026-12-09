@@ -168,7 +168,7 @@ class _Classifier:
         if pat.APPENDIX_RE.match(raw) and len(raw) <= 80 and not raw.endswith(tuple(pat.SENTENCE_END)):
             return "appendix"  # "附录A 某某较长的标题" is longer than any other fixed title
         text = norm(raw)
-        if not text or len(text) > 12:
+        if not text or len(text) > 16:  # the longest fixed title: 研究生学位论文版权使用授权声明 (15)
             return ""
         if text in pat.ABSTRACT_TITLES:
             return "abstract"

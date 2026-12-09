@@ -17,7 +17,7 @@ from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import M, W, WP, formula_children, in_textbox, is_on, is_text_box, norm, para_text
 from paiban_gou.build.docx_clean import StyleMap, clean_paragraph
 from paiban_gou.build.docx_text import (
-    delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, style_range,
+    delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, set_size, style_range,
 )
 from paiban_gou.layout.equations import _cell, _no_border_table, table_widths, truncation_warning
 from paiban_gou.layout.styles import reference_style_id, style_id
@@ -62,8 +62,8 @@ def split_appendix_title(p: etree._Element) -> tuple[str, str]:
 
 # ----- keywords ------------------------------------------------------------------------------------
 
-def bold_keywords_label(p: etree._Element) -> None:
-    """"关键词：" / "Keywords:" in bold (the rest of the line is not).
+def bold_keywords_label(p: etree._Element, size_pt: float | None = None) -> None:
+    """"关键词：" / "Keywords:" in bold (the rest of the line is not), in ``size_pt`` when given.
 
     The label is found in the first stretch of text that has any (a bookmark or a field in front of it
     does not shift it), and only that range is split out of its runs.
@@ -76,6 +76,8 @@ def bold_keywords_label(p: etree._Element) -> None:
         match = pat.KEYWORDS_RE.match(text.lstrip()) or pat.KEYWORDS_EN_RE.match(text.lstrip())
         if match:
             style_range(p, index, lead, lead + match.end(), set_bold)
+            if size_pt is not None:
+                style_range(p, index, lead, lead + match.end(), lambda run: set_size(run, size_pt))
         return
 
 
@@ -151,17 +153,20 @@ def equation_parts(p: etree._Element) -> Optional[EquationParts]:
     return parts
 
 
-def number_text(number: str) -> tuple[Optional[str], Optional[str]]:
+def number_text(number: str, fmt: str = "（{chapter}-{n}）") -> tuple[Optional[str], Optional[str]]:
     """``(the number as it should be written, a warning)`` for the typed ``number`` such as ``(2-1)``.
 
-    A half-width ``(2-1)`` becomes ``（2-1）`` (spec 3.3 item 19). A number written with a dot, ``(2.1)``,
-    is left as it is: the text of the thesis refers to it ("式(2.1)") and would not change with it.
+    The brackets are those of ``fmt`` (``numbering.equation``): with the default, a half-width ``(2-1)`` becomes
+    ``（2-1）`` (spec 3.3 item 19); with ``({chapter}-{n})`` a full-width one becomes ``(2-1)``. A number written with
+    a dot, ``(2.1)``, is left as it is: the text of the thesis refers to it ("式(2.1)") and would not change with it.
     """
     match = pat.EQUATION_NUMBER_RE.match(number)
     inner = match.group(1)
     if re.search(r"\d\s*[.]\s*\d", inner):
-        return None, f"公式编号 {number} 用的是点号，和学校要求的（2-1）不同，没有改（正文里「式{number}」不会跟着变），请统一"
-    return f"（{inner}）", None
+        return None, (f"公式编号 {number} 用的是点号，和学校要求的{fmt.format(chapter=2, n=1)}不同，没有改"
+                      f"（正文里「式{number}」不会跟着变），请统一")
+    opening, closing = fmt.split("{chapter}")[0], fmt.split("{n}")[-1]
+    return f"{opening}{inner}{closing}", None
 
 
 def has_formula(element: etree._Element) -> bool:
@@ -192,7 +197,7 @@ def layout_equation(p: etree._Element, profile: Profile, styles: StyleMap) -> li
         p.remove(blank)
     parts.formula.addprevious(tab_run())
     if parts.number_runs:
-        text, warning = number_text(parts.number)
+        text, warning = number_text(parts.number, profile.numbering.equation)
         warnings += [warning] if warning else []
         tab = tab_run()
         parts.formula.addnext(tab)
@@ -220,13 +225,13 @@ def omml_width_mm(p: etree._Element, profile: Profile) -> Optional[float]:
     return symbols * profile.equation.est_char_width.mm()
 
 
-def equation_numbers(paragraphs: Iterable[etree._Element]) -> list[str]:
+def equation_numbers(paragraphs: Iterable[etree._Element], fmt: str = "（{chapter}-{n}）") -> list[str]:
     """The numbers (as they will be written) of the formula paragraphs, for the one width of all wide-formula tables."""
     found = []
     for p in paragraphs:
         parts = equation_parts(p) if p.tag == W + "p" else None
         if parts is not None and parts.number:
-            text, _ = number_text(parts.number)
+            text, _ = number_text(parts.number, fmt)
             if text:
                 found.append(text)
     return found
@@ -245,7 +250,7 @@ def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap,
     parts = equation_parts(p)
     if parts is None or parts.formula.tag != M + "oMath" or p.find(W + "pPr") is None:
         return None
-    text, warning = number_text(parts.number) if parts.number else (None, None)
+    text, warning = number_text(parts.number, profile.numbering.equation) if parts.number else (None, None)
     number_nodes = [text_run(text)] if text else [copy.deepcopy(r) for r in parts.number_runs]
     middle = [c for c in p if c.tag != W + "pPr" and c not in parts.blanks and c not in parts.number_runs]
     widths = table_widths(profile, [*numbers, text or parts.number])
@@ -305,7 +310,7 @@ def restyle_equation_table(tbl: etree._Element, profile: Profile, styles: StyleM
         for p in cell.findall(W + "p"):
             clean_paragraph(p, style_id("equation_number" if is_number else "equation_cell"), styles)
             if is_number and number:
-                text, warning = number_text(number)
+                text, warning = number_text(number, profile.numbering.equation)
                 warnings += [warning] if warning else []
                 if text:
                     replace_text(p, text)
@@ -487,6 +492,18 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, me
                 else:
                     row.insert(0, trpr)
             trpr.append(el("tblHeader"))
+            _sorted_children(trpr, _TRPR_ORDER)
+        if profile.table.row_height is not None:  # the school's minimum row height replaces the draft's
+            if trpr is None:
+                trpr = el("trPr")
+                anchor = row.find(W + "tblPrEx")
+                if anchor is not None:
+                    anchor.addnext(trpr)
+                else:
+                    row.insert(0, trpr)
+            for old_height in trpr.findall(W + "trHeight"):
+                trpr.remove(old_height)
+            trpr.append(el("trHeight", val=profile.table.row_height.twips(), hRule="atLeast"))
             _sorted_children(trpr, _TRPR_ORDER)
         for cell in row.findall(W + "tc"):
             tcpr = cell.find(W + "tcPr")

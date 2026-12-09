@@ -61,6 +61,23 @@ def expected_header_texts(ctx: Context) -> dict[int, str]:
     return wanted
 
 
+def cover_sections(ctx: Context) -> set[int]:
+    """The sections of the declaration page when the profile puts it right after the cover (no header, no page
+    number): the sections before the first section that holds anything else."""
+    profile = ctx.profile
+    if not (ctx.has_roles and profile.declaration_in_front and profile.declaration):
+        return set()
+    texts = {norm(f.text) for f in profile.declaration.fragments}
+    found: set[int] = set()
+    for block in ctx.blocks:
+        if block.is_table or not norm(block.text):
+            continue
+        if block.role != "discard" or norm(block.text) not in texts:
+            break
+        found.add(block.section)
+    return found
+
+
 def check_page(ctx: Context) -> None:
     sections = ctx.doc.sections
     page = ctx.profile.page
@@ -71,6 +88,8 @@ def check_page(ctx: Context) -> None:
     if first_chapter is None:
         ctx.report.mark_undetermined("页码格式（找不到第一章所在的节）")
     expected = expected_header_texts(ctx)
+    cover = cover_sections(ctx)
+    first_numbered = next((n for n in range(1, len(sections) + 1) if n not in cover), 1)
     for n, section in enumerate(sections, start=1):
         where = f"第 {n} 节"
         measures = (
@@ -89,23 +108,55 @@ def check_page(ctx: Context) -> None:
         section_type = kind.get(qn("w:val")) if kind is not None else "nextPage"  # the default of the schema
         if section_type != "nextPage":
             ctx.report.add(ERROR, "page.section_type", f"分节符的类型是 {section_type}，应为下一页（nextPage）", where)
-        _check_header(ctx, section, where, expected.get(n))
+        front = first_chapter is not None and n < first_chapter
+        if n in cover:
+            _check_no_header(ctx, section, where, "声明页")
+        elif front and not ctx.profile.header.in_front:
+            _check_no_header(ctx, section, where, "前置部分（摘要、目录等）")
+        else:
+            _check_header(ctx, section, where, expected.get(n))
         footer = _defined(sections, n - 1, "footer")
-        if footer is None or not any("PAGE" in field_kinds(p._p) for p in footer.paragraphs):
+        has_number = footer is not None and any("PAGE" in field_kinds(p._p) for p in footer.paragraphs)
+        if n in cover:
+            if has_number:
+                ctx.report.add(ERROR, "page.number_unwanted", "声明页紧跟封面，不编页码，页脚里不该有页码（PAGE 域）", where)
+            continue
+        if not has_number:
             ctx.report.add(ERROR, "page.number_missing", "页脚里没有页码（PAGE 域）", where)
         if first_chapter is not None:
-            _check_number(ctx, section, n, first_chapter, where)
+            _check_number(ctx, section, n, first_chapter, first_numbered, where)
+
+
+def _check_no_header(ctx: Context, section, where: str, what: str) -> None:
+    """A section that has no header: its own header part (not the previous one's), without text and without the
+    header style's bottom border."""
+    if section.header.is_linked_to_previous:
+        ctx.report.add(ERROR, "page.header_linked", "这一节没有自己的页眉（没有 headerReference，会沿用前一节），每一节要写自己的页眉", where)
+        return
+    for paragraph in section.header.paragraphs:
+        border = ctx.resolver.paragraph_format(paragraph._p).border_bottom
+        if paragraph.text.strip():
+            ctx.report.add(ERROR, "page.header_unwanted", f"{what}不要页眉，这里的页眉是「{paragraph.text.strip()}」", where)
+            return
+        if border is not None and border[0] not in ("nil", "none"):
+            ctx.report.add(ERROR, "page.header_unwanted", f"{what}不要页眉，这里的页眉是空的，但还有一条下边框线", where)
+            return
 
 
 def _check_header(ctx: Context, section, where: str, expected: Optional[str]) -> None:
-    """Own header, left text, right text, a bottom border and one right tab stop at the right edge of the text."""
+    """Own header, its text and a bottom border. Left-text layout: the left text, the right text and one right tab
+    stop at the right edge of the text. Centred layout: exactly the centred text, centred."""
     cfg = ctx.profile.header
     if section.header.is_linked_to_previous:
         ctx.report.add(ERROR, "page.header_linked", "这一节没有自己的页眉（没有 headerReference，会沿用前一节），每一节要写自己的页眉", where)
         return
     paragraphs = [p for p in section.header.paragraphs if p.text.strip()]
     if not paragraphs:
-        ctx.report.add(ERROR, "page.header_missing", f"没有页眉（应为「{cfg.left_text}」加右侧章名）", where)
+        want = f"「{cfg.center_text}」" if cfg.centered else f"「{cfg.left_text}」加右侧章名"
+        ctx.report.add(ERROR, "page.header_missing", f"没有页眉（应为{want}）", where)
+        return
+    if cfg.centered:
+        _check_centered_header(ctx, paragraphs[0], where)
         return
     left, _, right = paragraphs[0].text.partition("\t")
     if left.strip() != cfg.left_text:
@@ -131,7 +182,19 @@ def _check_header(ctx: Context, section, where: str, expected: Optional[str]) ->
         ctx.report.add(ERROR, "page.header_tab", "页眉里还有别的制表位（比如样式带来的居中制表位），右侧文字会跑偏", where)
 
 
-def _check_number(ctx: Context, section, n: int, first_chapter: int, where: str) -> None:
+def _check_centered_header(ctx: Context, paragraph, where: str) -> None:
+    cfg = ctx.profile.header
+    if norm(paragraph.text) != norm(cfg.center_text):
+        ctx.report.add(ERROR, "page.header_text", f"页眉是「{paragraph.text.strip()}」，应为「{cfg.center_text}」", where)
+    fmt = ctx.resolver.paragraph_format(paragraph._p)
+    if "align" not in fmt.unresolved and fmt.align != "center":
+        ctx.report.add(ERROR, "page.header_align", "页眉文字应为居中", where)
+    border = fmt.border_bottom
+    if border is None or border[0] in ("nil", "none") or abs(border[1] - round(cfg.border.pt() * 8)) > 1:
+        ctx.report.add(ERROR, "page.header_border", f"页眉下面没有 {cfg.border.pt():g} 磅的下边框", where)
+
+
+def _check_number(ctx: Context, section, n: int, first_chapter: int, first_numbered: int, where: str) -> None:
     pg = section._sectPr.find(qn("w:pgNumType"))
     fmt = pg.get(qn("w:fmt")) if pg is not None and pg.get(qn("w:fmt")) else "decimal"
     start = pg.get(qn("w:start")) if pg is not None else None
@@ -141,7 +204,7 @@ def _check_number(ctx: Context, section, n: int, first_chapter: int, where: str)
         ctx.report.add(ERROR, "page.number_format", f"页码格式是{_FORMAT_NAME.get(fmt, fmt)}，应为{_FORMAT_NAME[wanted]}", where)
     if n == first_chapter and start != "1":
         ctx.report.add(ERROR, "page.number_start", "第一章所在的节的页码没有从 1 开始", where)
-    elif n == 1 and n != first_chapter and start not in (None, "1"):
-        ctx.report.add(ERROR, "page.number_start", "第一节的页码没有从 I 开始", where)
-    elif n not in (1, first_chapter) and start is not None:
+    elif n == first_numbered and n != first_chapter and start not in (None, "1"):
+        ctx.report.add(ERROR, "page.number_start", "第一个编页码的节没有从 I 开始", where)
+    elif n not in (first_numbered, first_chapter) and start is not None:
         ctx.report.add(ERROR, "page.number_restart", "这一节重新起始了页码，应该接着上一节编号", where)

@@ -17,7 +17,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.layout.sections import SectionPlan
-from paiban_gou.layout.styles import STYLE_IDS
+from paiban_gou.layout.styles import profile_style_ids
 from paiban_gou.layout.toc import LIST_STYLE_KEY, list_instruction
 from paiban_gou.profile import Profile
 
@@ -74,7 +74,7 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan],
 
     # styles: every style present, key fonts and sizes as configured
     ids = {s.get(qn("w:styleId")) for s in doc.styles.element.findall(qn("w:style"))}
-    for key, sid in STYLE_IDS.items():
+    for key, sid in profile_style_ids(profile).items():
         if sid not in ids:
             problems.append(f"缺少样式 {sid}（{key}）")
     for key, sid in (("heading_1", "Heading1"), ("body", "ThesisBody")):
@@ -82,7 +82,7 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan],
         if not found:
             continue
         spec = profile.styles[key]
-        cjk = profile.fonts.cjk_heading if spec.font == "heading" else profile.fonts.cjk_body
+        cjk = profile.cjk_font(spec)
         fonts = found[0].find(qn("w:rPr")).find(qn("w:rFonts"))
         if fonts.get(qn("w:eastAsia")) != cjk:
             problems.append(f"样式 {sid} 的中文字体不是 {cjk}")
@@ -103,14 +103,16 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan],
             problems.append(f"第 {n} 节的页眉链接到了前一节")
         else:
             text = section.header.paragraphs[0].text
-            expected = f"{profile.header.left_text}\t{plan.header_right}"
+            expected = plan.header_text(profile)
             if text != expected:
                 problems.append(f"第 {n} 节的页眉是 {text!r}，应为 {expected!r}")
         if section.footer.is_linked_to_previous:
             problems.append(f"第 {n} 节的页脚链接到了前一节")
         page_fields = [f for f in read_fields(section.footer._element) if f.instruction.strip() == "PAGE"]
-        if not any(_complete(f) for f in page_fields):
+        if plan.show_number and not any(_complete(f) for f in page_fields):
             problems.append(f"第 {n} 节的页脚没有完整的 PAGE 域（begin、separate、end）")
+        elif not plan.show_number and page_fields:
+            problems.append(f"第 {n} 节不该有页码，页脚里却有 PAGE 域")
 
     with zipfile.ZipFile(path) as z:
         document_xml = etree.fromstring(z.read("word/document.xml"))

@@ -5,7 +5,7 @@ from docx.oxml.ns import qn
 
 from paiban_gou.layout.package import new_document, save_document
 from paiban_gou.layout.settings import apply_settings
-from paiban_gou.layout.styles import STYLE_IDS, build_styles
+from paiban_gou.layout.styles import STYLE_IDS, build_styles, profile_style_ids
 from paiban_gou.profile import load_profile
 
 
@@ -27,7 +27,7 @@ def style(doc, sid):
 
 
 def test_every_paragraph_style_has_four_font_slots(doc):
-    for sid in STYLE_IDS.values():
+    for sid in profile_style_ids(load_profile("bigc")).values():
         fonts = style(doc, sid).find(qn("w:rPr")).find(qn("w:rFonts"))
         for slot in ("ascii", "hAnsi", "eastAsia", "cs"):
             assert fonts.get(qn(f"w:{slot}")), (sid, slot)
