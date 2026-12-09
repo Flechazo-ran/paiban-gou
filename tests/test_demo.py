@@ -57,7 +57,7 @@ def test_the_demo_goes_through_format_as_the_readme_says(tmp_path, capsys):
     assert main(["format", str(source), "--school", shipped]) == 4  # the one uncertain block is built as guessed
     out, err = capsys.readouterr()
     assert "实验设置" in out and "[guess]" in err
-    structure = tmp_path / "示例初稿_排版.structure.json"
+    structure = tmp_path / "示例初稿_排版过程" / "示例初稿_排版.structure.json"
     data = json.loads(structure.read_text(encoding="utf-8"))
     assert len(data["blocks"]) == 56
     uncertain = [b for b in data["blocks"] if b["confidence"] < 0.8]
@@ -66,7 +66,7 @@ def test_the_demo_goes_through_format_as_the_readme_says(tmp_path, capsys):
     structure.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     assert main(["format", str(source), "--school", shipped]) == 4  # built, and check found errors
-    report = (tmp_path / "示例初稿_排版.check.md").read_text(encoding="utf-8")
+    report = (tmp_path / "示例初稿_排版过程" / "示例初稿_排版.check.md").read_text(encoding="utf-8")
     assert "## 错误（6）" in report  # the content problems the sample has on purpose
     assert "声明页还留着占位文字" not in report  # the sample's own declaration page is kept as it is
     assert (tmp_path / "示例初稿_排版.docx").is_file()

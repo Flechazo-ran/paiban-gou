@@ -65,4 +65,4 @@ def test_format_says_which_profile_it_used(tmp_path, capsys, root, make_figures)
     out = capsys.readouterr().out
     assert out.startswith("学校配置：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc）")
     assert out.count("学校配置：") == 1
-    assert "- 学校：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc）" in (tmp_path / "thesis_排版.check.md").read_text(encoding="utf-8")
+    assert "- 学校：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc）" in (tmp_path / "thesis_排版过程" / "thesis_排版.check.md").read_text(encoding="utf-8")

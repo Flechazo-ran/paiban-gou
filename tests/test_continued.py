@@ -301,30 +301,34 @@ def test_a_broken_pdf_gives_a_chinese_message(tmp_path):
 
 # -- the command ----------------------------------------------------------------------------------------------------
 
-def test_the_command_writes_the_continued_copy_next_to_it_and_checks_it(tmp_path, fake_pdf, capsys):
+def test_the_command_cuts_the_tables_in_the_file_itself_and_keeps_the_rest_in_the_work_folder(tmp_path, fake_pdf, capsys):
     docx = build(tmp_path, "wust", [table_md("很长的表", 30)])
+    before = docx.read_bytes()
     fake_pdf(fake_pages(docx, {"表1.1": 18}))
     (tmp_path / "论文_排版.pdf").write_bytes(b"%PDF")  # read through the fake
     assert main(["continue-tables", str(docx), "--school", "武科大学硕"]) == 0
     out = capsys.readouterr().out
-    assert "已拆开 表1.1：前 18 行留在上一页，后 12 行做成续表" in out
-    assert (tmp_path / "论文_排版_续表.docx").is_file() and (tmp_path / "论文_排版_续表.check.md").is_file()
-    assert "跨页的表都拆好了" in out
+    assert "已拆开 表1.1：前 18 行留在上一页，后 12 行做成续表" in out and "跨页的表都拆好了" in out
+    assert paragraphs(docx).count("（续表1.1）") == 1  # the thesis itself, no second copy
+    work = tmp_path / "论文_排版过程"
+    assert (work / "论文_排版.bak.docx").read_bytes() == before
+    assert (work / "论文_排版.check.md").is_file() and (work / "论文_排版.续表前.pdf").is_file()
+    assert sorted(p.name for p in tmp_path.glob("论文_排版*")) == ["论文_排版.docx", "论文_排版过程"]
 
 
-def test_the_command_says_when_another_pdf_is_needed_and_the_next_round_works_in_place(tmp_path, fake_pdf, capsys):
+def test_the_command_says_when_another_pdf_is_needed_and_the_next_round_is_the_same_command(tmp_path, fake_pdf, capsys):
     docx = build(tmp_path, "wust", [table_md("第一张", 30), table_md("第二张", 30)])
     fake_pdf(fake_pages(docx, {"表1.1": 20, "表1.2": 5}))
     (tmp_path / "论文_排版.pdf").write_bytes(b"%PDF")
     assert main(["continue-tables", str(docx), "--school", "wust"]) == 5
     assert "还有 1 张表（表1.2）" in capsys.readouterr().out
-    first = tmp_path / "论文_排版_续表.docx"
-    fake_pdf(fake_pages(first, {"表1.2": 3}))
-    (tmp_path / "论文_排版_续表.pdf").write_bytes(b"%PDF")
-    assert main(["continue-tables", str(first), "--school", "wust"]) == 0
-    out = capsys.readouterr().out
-    assert "已拆开 表1.2" in out and "已备份到" in out  # the same file again, the old one kept as a backup
-    assert paragraphs(first).count("（续表1.2）") == 1 and (tmp_path / "论文_排版_续表.bak.docx").is_file()
+    fake_pdf(fake_pages(docx, {"表1.2": 3}))
+    (tmp_path / "论文_排版.pdf").write_bytes(b"%PDF")
+    assert main(["continue-tables", str(docx), "--school", "wust"]) == 0
+    assert "已拆开 表1.2" in capsys.readouterr().out
+    assert paragraphs(docx).count("（续表1.1）") == 1 and paragraphs(docx).count("（续表1.2）") == 1
+    work = tmp_path / "论文_排版过程"
+    assert (work / "论文_排版.bak.2.docx").is_file() and (work / "论文_排版.续表前.2.pdf").is_file()
 
 
 def test_the_command_without_a_pdf_says_how_to_make_one(tmp_path, capsys):
@@ -340,7 +344,7 @@ def test_the_command_with_nothing_to_cut_writes_nothing(tmp_path, fake_pdf, caps
     (tmp_path / "论文_排版.pdf").write_bytes(b"%PDF")
     assert main(["continue-tables", str(docx), "--school", "wust"]) == 0
     assert "没有跨页的表" in capsys.readouterr().out
-    assert not (tmp_path / "论文_排版_续表.docx").exists() and not list(tmp_path.glob("*.bak*"))
+    assert not list(tmp_path.glob("**/*.bak*")) and (tmp_path / "论文_排版.pdf").is_file()  # it is the one to hand in
 
 
 def test_the_cursor_bookmark_of_wps_does_not_keep_a_blank_paragraph():

@@ -313,3 +313,13 @@ def test_copied_titles_are_not_in_the_contents():
     fix_units(p)
     assert p.find(f"{W}pPr/{W}outlineLvl") is None
     assert p.find(f"{W}pPr/{W}ind").get(W + "leftChars") == "534"  # the template's own units stay
+
+
+def test_a_second_build_keeps_the_filled_in_cover_in_the_work_folder(built, template):
+    out, result = built
+    first = result.front_file.read_bytes()
+    structure = out.parent / "structure.json"
+    again = build_from_markdown(structure, load_profile(SHIPPED), out, lists=[], template=template)
+    backup = out.parent / "out过程" / "out_封面.bak.docx"
+    assert backup.read_bytes() == first
+    assert any("已备份到 out过程/out_封面.bak.docx" in w.message for w in again.warnings if w.kind == "cover")

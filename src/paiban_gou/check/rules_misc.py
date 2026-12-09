@@ -147,8 +147,8 @@ def add_manual_items(ctx: Context) -> None:
         # the same estimate as the build: a table it did not keep on one page may break where the page ends
         if not kept_whole(block.element, ctx.profile) or rows >= LONG_TABLE_ROWS:
             report.add(MANUAL, "manual.continued_table",
-                       f"表格有 {rows} 行，可能跨页。跨页的表要做成续表：在 WPS 里更新后输出为 PDF，"
-                       "再运行 paiban-gou continue-tables 拆开（见 README「表格跨页」）", block.where)
+                       f"表格有 {rows} 行，可能跨页。跨页的表要做成续表：在 WPS 里按 F9 更新、保存，再输出为 PDF，"
+                       "然后让助手处理续表（命令是 paiban-gou continue-tables，见 README「表格跨页」）", block.where)
     objects = sum(1 for b in blocks for r in b.element.iter(W + "r") if r.find(W + "object") is not None and is_formula_object(r))
     if objects:
         report.add(MANUAL, "manual.mathtype", f"有 {objects} 处公式是 MathType 等公式对象，程序量不出宽度，宽公式的编号位置要在 WPS 里看一下")
