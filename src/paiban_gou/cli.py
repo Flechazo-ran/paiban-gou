@@ -24,7 +24,8 @@ from paiban_gou.structure import StructureError, load_structure, resolve_source
 SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学院专硕」「武科大硕士」），或配置名（bigc），或 profile.yaml 的路径；有哪些见 paiban-gou schools"
 
 
-TEMPLATE_HELP = ("学校的论文模板（.docx）：初稿没有封面、声明页时，从模板里原样搬过来（初稿自己有的，用初稿的）。"
+TEMPLATE_HELP = ("学校的论文模板（.docx）：初稿没有封面、声明页时用模板的（初稿自己有的，用初稿的）；"
+                 "封面原样复制成单独的文件 <输出>_封面.docx。"
                  ".doc 请先在 WPS 里另存为 .docx")
 
 
@@ -290,7 +291,8 @@ def _build(args) -> int:
         if not written:
             print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
-    cover = "" if any(w.kind == "cover" and "原样" in w.message for w in result.warnings) else \
+    front = result.front_file
+    cover = f"封面在 {front.name}，交稿时放在论文最前面。" if front is not None else \
         "排版副本不含封面和题名页，请用学校的封面模板另做，或者把学校模板一起给我（--template）。"
     print(f"自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。{cover}")
     return 0
