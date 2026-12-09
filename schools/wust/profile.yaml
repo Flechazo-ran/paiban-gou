@@ -135,11 +135,11 @@ references:
     - {indent: 1.1cm}
 
 table:
-  # three-line table; the template file draws 1.5 pt, 1 pt under the header and 0.5 pt at the bottom. The bottom rule
-  # is taken as thick as the top one, as three-line tables usually are.
+  # three-line table, as the template file draws it on every cell of its sample table 4.1 and of its continuation:
+  # 1.5 pt at the top, 1 pt under the header, 0.5 pt at the bottom (the written instructions give no width)
   top_rule: 1.5pt
   header_rule: 1pt
-  bottom_rule: 1.5pt
+  bottom_rule: 0.5pt
   space_after: 15.6pt      # 表与正文之间要有一行的间距
   symbol_widths: [30mm, 90mm, 30mm]
   row_height: 0.8cm        # 表格内指定高度设置为0.8 cm，行高值设置为最小值

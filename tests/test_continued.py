@@ -121,9 +121,9 @@ def test_a_table_that_breaks_is_cut_where_the_page_ends(tmp_path, fake_pdf):
     upper, rest = [t for t in tables_of(out) if t.find(f".//{W}tblHeader") is not None]
     up, down = upper.findall(W + "tr"), rest.findall(W + "tr")
     assert len(up) == 1 + 18 and len(down) == 1 + 12
-    assert bottom(up[-1]) == ("single", "12")  # the upper part closes with the bottom rule
+    assert bottom(up[-1]) == ("single", "4")  # the upper part closes with the bottom rule (wust: 0.5 pt)
     assert _text(down[0]) == _text(up[0]) and down[0].find(f"{W}trPr/{W}tblHeader") is not None
-    assert _text(down[1]).startswith("第19项") and bottom(down[-1]) == ("single", "12")
+    assert _text(down[1]).startswith("第19项") and bottom(down[-1]) == ("single", "4")
     line = upper.getnext()
     assert _text(line) == "（续表1.1）" and line.getnext() is rest
     assert line.find(f"{W}pPr/{W}pageBreakBefore") is not None
