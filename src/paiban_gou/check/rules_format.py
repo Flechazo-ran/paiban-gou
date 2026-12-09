@@ -6,6 +6,7 @@ from typing import Optional
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import M, W, norm, runs_of
+from paiban_gou.build.front_matter import is_copied_style
 from paiban_gou.check.context import Block, Context
 from paiban_gou.check.report import ERROR, MANUAL, WARNING
 from paiban_gou.check.resolve import ParaFormat
@@ -97,6 +98,17 @@ def _same_indent(expected: Optional[Length], chars: Optional[float], pts: Option
     return abs((chars or 0) * font_pt - expected.pt()) <= 0.6
 
 
+def _copied(ctx: Context, block: Block) -> bool:
+    """A paragraph of a declaration copied from the draft or the school's template: it keeps their format."""
+    ref = block.element.find(f"{W}pPr/{W}pStyle")
+    sid = ref.get(W + "val") if ref is not None else None
+    if sid is None:
+        return False
+    style = ctx.doc.styles.element.find(f'{W}style[@{W}styleId="{sid}"]')
+    name = style.find(W + "name").get(W + "val") if style is not None and style.find(W + "name") is not None else None
+    return is_copied_style(sid, name)
+
+
 def _target(ctx: Context, block: Block, declaration: dict[str, str]) -> Optional[tuple[str, str]]:
     """``(style key, label)`` a paragraph has to follow, or None when it is not checked."""
     if block.role in ("body", "list_item") and block.in_appendix:
@@ -112,7 +124,7 @@ def _target(ctx: Context, block: Block, declaration: dict[str, str]) -> Optional
             return "toc_title", "目录标题"
         if text in {norm(parts[k].title).lower() for k in ("abstract", "abstract_en", "figures", "tables", "symbols")}:
             return "heading_1", "部分标题"
-        if norm(block.text) in declaration:
+        if norm(block.text) in declaration and not _copied(ctx, block):
             return declaration[norm(block.text)], "声明页"
     return None
 

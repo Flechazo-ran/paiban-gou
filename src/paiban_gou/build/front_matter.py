@@ -1,0 +1,633 @@
+"""The cover and the declaration page, taken as they are from a Word file: the draft itself, or the school's template.
+
+The program does not make a cover: every school has its own, with a logo, tables and its own fonts. When the draft
+already has a filled cover, or the user gives the school's template, those pages are copied word for word and look for
+look into the formatted copy; the user fills in their own details in WPS. The declaration page is copied the same way,
+so its wording comes from the user's own template and the repository still ships none.
+
+Where things are in the source file:
+
+* the cover is everything before the page of the first "摘要" / "ABSTRACT" / "目录" title, or before the page of the
+  declaration when the declaration comes first (as in the WUST template);
+* the declaration runs from the page of its first title to the end of that section (or of the file).
+
+Copying between two files: every style the pages use comes along under a new id and name (``模板·…``), with the
+source's document defaults folded into it, so the pages do not take the formatting of the copy's Normal style; theme
+fonts are written as the font names of the source's theme; pictures and embedded objects come with their parts;
+bookmarks, comments and list numbering are left out (their ids belong to the other file).
+"""
+from __future__ import annotations
+
+import copy
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.part import Part
+from lxml import etree
+
+from paiban_gou.analyze import docx_patterns as pat
+from paiban_gou.analyze.docx_preflight import open_docx, preflight
+from paiban_gou.analyze.docx_reader import W, is_on, norm
+from paiban_gou.layout.xmlutil import el
+
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+V = "{urn:schemas-microsoft-com:vml}"
+O = "{urn:schemas-microsoft-com:office:office}"
+
+#: words of a filled cover: a draft's first page is kept as its cover only when it has two of them
+COVER_WORDS = ("学号", "导师", "指导教师", "学位", "学科", "专业", "作者", "申请人", "学校代码", "分类号", "密级", "培养单位",
+               "答辩", "研究方向")
+#: a template's instructions left on the cover: （黑体一号加粗居中）, （二选一）, （填写实际答辩时间）
+INSTRUCTION_RE = re.compile(r"[（(][^（()）]*?(?:号|加粗|居中|靠下|二选一|填写|字体|Times New Roman|新罗马|宋体|黑体|仿宋|楷体|封面为)"
+                            r"[^（()）]*[）)]")
+_PARENTHESES_RE = re.compile(r"[（(][^（()）]*[）)]")
+
+_RPR_ORDER = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow",
+              "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern",
+              "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs",
+              "em", "lang", "eastAsianLayout", "specVanish", "oMath"]
+_PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+              "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct",
+              "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind",
+              "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment",
+              "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange"]
+_STYLE_ORDER = ["name", "aliases", "basedOn", "next", "link", "autoRedefine", "hidden", "uiPriority", "semiHidden",
+                "unhideWhenUsed", "qFormat", "locked", "personal", "personalCompose", "personalReply", "rsid", "pPr", "rPr",
+                "tblPr", "trPr", "tcPr", "tblStylePr"]
+_SECT_SETUP = ("pgSz", "pgMar", "vAlign", "docGrid", "cols", "textDirection", "lnNumType", "pgBorders")
+_DROPPED = ("bookmarkStart", "bookmarkEnd", "commentRangeStart", "commentRangeEnd", "permStart", "permEnd", "proofErr")
+
+
+def _sort(parent: etree._Element, order: list[str]) -> None:
+    rank = {name: n for n, name in enumerate(order)}
+    children = list(parent)
+    children.sort(key=lambda c: rank.get(etree.QName(c).localname, len(order)))
+    for child in children:
+        parent.append(child)
+
+
+def _text(node: etree._Element) -> str:
+    return "".join(t.text or "" for t in node.iter(W + "t"))
+
+
+def _key(node: etree._Element) -> str:
+    """The text of a block as a title: no blanks, no instruction in parentheses (摘  要 （黑体小二号加粗） -> 摘要)."""
+    return _PARENTHESES_RE.sub("", norm(_text(node)))
+
+
+def _has_content(node: etree._Element) -> bool:
+    if node.tag != W + "p":
+        return True
+    if norm(_text(node)):
+        return True
+    return any(True for tag in ("drawing", "pict", "object") for _ in node.iter(W + tag))
+
+
+def _page_breaks(p: etree._Element) -> list[etree._Element]:
+    return [br for br in p.iter(W + "br") if br.get(W + "type") == "page"]
+
+
+def _sect_of(block: etree._Element) -> Optional[etree._Element]:
+    return block.find(f"{W}pPr/{W}sectPr") if block.tag == W + "p" else None
+
+
+def _breaks_before(block: etree._Element) -> bool:
+    mark = block.find(f"{W}pPr/{W}pageBreakBefore") if block.tag == W + "p" else None
+    return mark is not None and is_on(mark)
+
+
+def is_copied_style(style_id: Optional[str], name: Optional[str] = None) -> bool:
+    """A style that came with a copied cover or declaration (Copier): its pages keep the source's format."""
+    return bool(style_id and style_id.startswith(COPIED_PREFIXES)) or bool(name and name.startswith(COPIED_LABELS))
+
+
+#: id prefixes and name prefixes of the styles Copier writes
+COPIED_PREFIXES = ("Tpl", "Src")
+COPIED_LABELS = ("模板·", "初稿·")
+
+
+@dataclass
+class _Start:
+    """Where a page starts: before block ``index``, or inside it after its last page break (``inside``)."""
+    index: int
+    inside: bool = False
+
+
+def _page_start(blocks: list[etree._Element], i: int) -> _Start:
+    for j in range(i, -1, -1):
+        block = blocks[j]
+        if j < i and _sect_of(block) is not None:
+            return _Start(j + 1)
+        if block.tag == W + "p" and _page_breaks(block):
+            text_after = _split(block)[1]
+            if j < i or (text_after is not None and _has_content(text_after)):
+                return _Start(j, inside=True)
+        if _breaks_before(block):
+            return _Start(j)
+    return _Start(0)
+
+
+def _split(p: etree._Element) -> tuple[Optional[etree._Element], Optional[etree._Element]]:
+    """The paragraph cut at its last page break: what stands before it and what after it (None when nothing),
+    each a paragraph of its own with the paragraph's properties; the break itself is left out."""
+    br = _page_breaks(p)[-1]
+    run = br.getparent()
+    while run.getparent() is not p:  # a break inside a hyperlink or a smart tag: cut at the child of the paragraph
+        run = run.getparent()
+    ppr = p.find(W + "pPr")
+    before, after = [], []
+    side = before
+    for child in p:
+        if child is ppr:
+            continue
+        if child is run:
+            first, second = copy.deepcopy(run), copy.deepcopy(run)
+            # in the first copy, drop everything from the break on; in the second, everything up to it
+            for copy_, keep_before in ((first, True), (second, False)):
+                mark = [b for b in copy_.iter(W + "br") if b.get(W + "type") == "page"][-1]
+                holder = mark.getparent()
+                siblings = list(holder)
+                at = siblings.index(mark)
+                for k, sibling in enumerate(siblings):
+                    if sibling.tag == W + "rPr":
+                        continue
+                    if (keep_before and k >= at) or (not keep_before and k <= at):
+                        holder.remove(sibling)
+            before.append(first)
+            side = after
+            after.append(second)
+            continue
+        side.append(copy.deepcopy(child))
+
+    def paragraph(children):
+        if not any(c.tag != W + "pPr" and (_text(c).strip() or c.find(f".//{W}drawing") is not None) for c in children):
+            return None
+        new = el("p")
+        if ppr is not None:
+            new.append(copy.deepcopy(ppr))
+        for child in children:
+            new.append(child)
+        return new
+
+    return paragraph(before), paragraph(after)
+
+
+def _trim(blocks: list[etree._Element]) -> list[etree._Element]:
+    while blocks and not _has_content(blocks[-1]):
+        blocks.pop()
+    return blocks
+
+
+def _region(blocks: list[etree._Element], start: _Start, end: _Start) -> list[etree._Element]:
+    """Copies of the blocks from ``start`` to ``end`` (a page start), the cut blocks split."""
+    out = []
+    for i in range(start.index, min(end.index + (1 if end.inside else 0), len(blocks))):
+        block = blocks[i]
+        if i == start.index and start.inside:
+            piece = _split(block)[1]
+        elif i == end.index and end.inside:
+            piece = _split(block)[0]
+        else:
+            piece = copy.deepcopy(block)
+        if piece is not None:
+            out.append(piece)
+    return out
+
+
+def _is_hard_title(key: str) -> bool:
+    return (key in pat.ABSTRACT_TITLES or key.lower() in pat.ABSTRACT_EN_TITLES or key in pat.LIST_TITLES
+            or key in pat.REFERENCE_TITLES or key in pat.ACKNOWLEDGEMENT_TITLES
+            or bool(pat.CHAPTER_RE.match(key)) and len(key) <= 40)
+
+
+def _declaration_start(blocks: list[etree._Element], keys: list[str], title: int) -> _Start:
+    """The page of the first declaration title, but no further back than the short lines right above it (the school
+    name over the title): a draft without page breaks would otherwise give the chapters before it."""
+    start = _page_start(blocks, title)
+    for i in range(title - 1, start.index - 1, -1):
+        block, text = blocks[i], norm(_text(blocks[i]))
+        school = len(text) <= 20 and text.endswith(("大学", "学院", "学校", "研究院", "研究所"))
+        if block.tag != W + "p" or not (school or not _has_content(block)):
+            return _Start(i + 1)
+    return start
+
+
+@dataclass
+class FrontMatter:
+    """The cover and the declaration of one source file (copies of its elements, not yet in the formatted copy)."""
+    source: Path
+    doc: object  # the source document (python-docx), for its parts and styles
+    cover: list[etree._Element] = field(default_factory=list)
+    cover_setup: Optional[etree._Element] = None  # the sectPr that governs the cover in the source
+    cover_blocks: tuple[int, int] = (0, 0)  # 1-based, for the messages
+    declaration: list[etree._Element] = field(default_factory=list)
+
+
+def locate(path: Path, *, draft: bool) -> FrontMatter:
+    """The cover and the declaration of ``path``. For a draft (``draft``), the first pages count as a cover only when
+    they look like a filled one (two of COVER_WORDS); a template's first pages are its cover whatever they say."""
+    doc = open_docx(path)
+    if not draft:
+        preflight(doc)  # tracked changes in the template would be copied as they are
+    body = doc.element.body
+    blocks = [c for c in body if c.tag in (W + "p", W + "tbl", W + "sdt")]
+    keys = [_key(b) if b.tag == W + "p" else "" for b in blocks]
+    found = FrontMatter(path, doc)
+    titles = [i for i, k in enumerate(keys) if k in pat.DECLARATION_TITLES]
+    first_hard = next((i for i, k in enumerate(keys) if _is_hard_title(k)), None)
+    declaration_start = _declaration_start(blocks, keys, titles[0]) if titles else None
+    if titles:
+        end_index = len(blocks)
+        for k in range(titles[-1], len(blocks)):
+            if _sect_of(blocks[k]) is not None:
+                end_index = k + 1
+                break
+        end = _Start(end_index)
+        after = next((i for i in range(titles[-1] + 1, len(blocks)) if _is_hard_title(keys[i])), None)
+        if after is not None:
+            limit = _page_start(blocks, after)
+            if (limit.index, limit.inside) < (end.index, end.inside):
+                end = limit
+        found.declaration = _trim(_region(blocks, declaration_start, end))
+    # the cover ends where the abstract (or the contents, or the first chapter) or a declaration in front begins
+    hard_start = None
+    if first_hard is not None:
+        hard_start = _page_start(blocks, first_hard)
+        if hard_start.index == 0 and not hard_start.inside:  # no page break before it: the title itself ends the cover
+            hard_start = _Start(first_hard)
+    ends = [s for s in (hard_start,
+                        (declaration_start if titles and (first_hard is None or titles[0] < first_hard) else None))
+            if s is not None]
+    cover_end = min(ends, key=lambda s: (s.index, s.inside)) if ends else _Start(len(blocks))
+    cover = _trim(_region(blocks, _Start(0), cover_end))
+    if draft and sum(1 for w in COVER_WORDS if any(w in _text(b) for b in cover)) < 2:
+        cover = []
+    if cover:
+        found.cover = cover
+        last = cover_end.index if cover_end.inside else cover_end.index - 1
+        found.cover_blocks = (1, max(1, last + 1))
+        setup = next((s for b in blocks[max(0, last):] if (s := _sect_of(b)) is not None), None)
+        found.cover_setup = setup if setup is not None else body.find(W + "sectPr")
+    return found
+
+
+def instructions(blocks) -> list[str]:
+    """The template's instructions left in these texts: （黑体一号加粗居中）, （二选一）, …"""
+    return [m.group(0) for text in blocks for m in INSTRUCTION_RE.finditer(text)]
+
+
+# -- copying into the formatted copy ------------------------------------------------------------------------------
+
+def _theme_fonts(doc) -> dict[str, str]:
+    """minorHAnsi -> the font name, from the theme of ``doc`` ({} when it has none)."""
+    try:
+        theme = doc.part.part_related_by(RT.THEME)
+    except KeyError:
+        return {}
+    root = etree.fromstring(theme.blob)
+    fonts = {}
+    for kind in ("major", "minor"):
+        node = root.find(f".//{A}{kind}Font")
+        if node is None:
+            continue
+        latin = node.find(A + "latin")
+        ea = node.find(A + "ea")
+        cs = node.find(A + "cs")
+        hans = next((f.get("typeface") for f in node.findall(A + "font") if f.get("script") == "Hans"), "")
+        if latin is not None and latin.get("typeface"):
+            fonts[f"{kind}HAnsi"] = fonts[f"{kind}Ascii"] = latin.get("typeface")
+        east = (ea.get("typeface") if ea is not None else "") or hans
+        if east:
+            fonts[f"{kind}EastAsia"] = east
+        if cs is not None and cs.get("typeface"):
+            fonts[f"{kind}Bidi"] = cs.get("typeface")
+    return fonts
+
+
+def _resolve_fonts(node: etree._Element, theme: dict[str, str]) -> None:
+    for fonts in node.iter(W + "rFonts"):
+        for attr, plain in (("asciiTheme", "ascii"), ("hAnsiTheme", "hAnsi"), ("eastAsiaTheme", "eastAsia"),
+                            ("cstheme", "cs")):
+            value = fonts.get(W + attr)
+            if value is None:
+                continue
+            name = theme.get(value)
+            if name:
+                fonts.set(W + plain, name)
+                del fonts.attrib[W + attr]
+
+
+class Copier:
+    """Copies elements of ``source`` (a python-docx document) into ``target``: styles, parts and ids follow."""
+
+    def __init__(self, target, source, label: str = "模板"):
+        self.target, self.source, self.label = target, source, label
+        self.prefix = "Tpl" if label == "模板" else "Src"
+        self.styles: dict[str, str] = {}  # source style id -> id in the target
+        self.parts: dict[str, Part] = {}  # source partname -> the copy in the target
+        self.dropped: list[str] = []  # what could not come along, for a warning
+        self.theme = _theme_fonts(source)
+        self._source_styles = {s.get(W + "styleId"): s for s in source.styles.element.findall(W + "style")}
+        defaults = source.styles.element.find(W + "docDefaults")
+        self._default_rpr = defaults.find(f"{W}rPrDefault/{W}rPr") if defaults is not None else None
+        self._default_ppr = defaults.find(f"{W}pPrDefault/{W}pPr") if defaults is not None else None
+        self._next_drawing_id = 1 + max((int(d.get("id")) for d in target.element.body.iter(WP + "docPr")
+                                         if (d.get("id") or "").isdigit()), default=0)
+        self._shape_serial = 0
+
+    # styles
+    def _taken(self) -> tuple[set[str], set[str]]:
+        styles = self.target.styles.element.findall(W + "style")
+        return ({s.get(W + "styleId") for s in styles},
+                {s.find(W + "name").get(W + "val") for s in styles if s.find(W + "name") is not None})
+
+    def style(self, sid: Optional[str]) -> Optional[str]:
+        """The id in the target of the source style ``sid`` (copied with its basedOn chain the first time)."""
+        if sid is None or sid not in self._source_styles:
+            return None
+        if sid in self.styles:
+            return self.styles[sid]
+        source = self._source_styles[sid]
+        ids, names = self._taken()
+        new_id, n = f"{self.prefix}{sid}", 2
+        while new_id in ids:
+            new_id, n = f"{self.prefix}{sid}{n}", n + 1
+        self.styles[sid] = new_id  # before the chain: a style that names itself must not loop
+        style = copy.deepcopy(source)
+        style.set(W + "styleId", new_id)
+        for attr in ("default", "customStyle"):
+            style.attrib.pop(W + attr, None)
+        style.set(W + "customStyle", "1")
+        name = style.find(W + "name")
+        base_name = name.get(W + "val") if name is not None else sid
+        title, n = f"{self.label}·{base_name}", 2
+        while title in names:
+            title, n = f"{self.label}·{base_name}{n}", n + 1
+        if name is None:
+            name = el("name")
+            style.insert(0, name)
+        name.set(W + "val", title)
+        for tag in ("aliases", "link", "rsid", "autoRedefine", "locked"):
+            for node in style.findall(W + tag):
+                style.remove(node)
+        based = style.find(W + "basedOn")
+        if based is not None:
+            mapped = self.style(based.get(W + "val"))
+            if mapped:
+                based.set(W + "val", mapped)
+            else:
+                style.remove(based)
+                based = None
+        following = style.find(W + "next")
+        if following is not None:
+            mapped = self.style(following.get(W + "val")) if following.get(W + "val") != sid else new_id
+            if mapped:
+                following.set(W + "val", mapped)
+            else:
+                style.remove(following)
+        for numbering in list(style.iter(W + "numPr")):
+            numbering.getparent().remove(numbering)
+        if based is None and style.get(W + "type") in ("paragraph", "character", "table"):
+            self._fold_defaults(style)
+        _resolve_fonts(style, self.theme)
+        _sort(style, _STYLE_ORDER)
+        self.target.styles.element.append(style)
+        return new_id
+
+    def _fold_defaults(self, style: etree._Element) -> None:
+        """The source's document defaults written into a root style, so the target's defaults do not show through."""
+        rpr = style.find(W + "rPr")
+        if rpr is None:
+            rpr = el("rPr")
+            style.append(rpr)
+        if self._default_rpr is not None:
+            have = {c.tag for c in rpr}
+            for child in self._default_rpr:
+                if child.tag not in have:
+                    rpr.append(copy.deepcopy(child))
+        if rpr.find(W + "sz") is None:  # nothing anywhere: Word shows 10 pt
+            rpr.append(el("sz", val=20))
+            rpr.append(el("szCs", val=20))
+        _sort(rpr, _RPR_ORDER)
+        if style.get(W + "type") == "paragraph":
+            ppr = style.find(W + "pPr")
+            if ppr is None:
+                ppr = el("pPr")
+                style.append(ppr)
+            have = {c.tag for c in ppr}
+            if self._default_ppr is not None:
+                for child in self._default_ppr:
+                    if child.tag not in have:
+                        ppr.append(copy.deepcopy(child))
+            if ppr.find(W + "spacing") is None:  # the schema's defaults, which the target's defaults may change
+                ppr.append(el("spacing", before=0, after=0, line=240, lineRule="auto"))
+            _sort(ppr, _PPR_ORDER)
+
+    def default_paragraph_style(self) -> Optional[str]:
+        default = next((sid for sid, s in self._source_styles.items()
+                        if s.get(W + "type") == "paragraph" and s.get(W + "default") in ("1", "true", "on")), None)
+        return self.style(default)
+
+    # parts
+    def _copy_part(self, part: Part) -> Part:
+        key = str(part.partname)
+        if key in self.parts:
+            return self.parts[key]
+        package = self.target.part.package
+        base, ext = key.rsplit("/", 1)[0], part.partname.ext
+        new = Part(package.next_partname(f"{base}/{self.prefix.lower()}%d.{ext}"), part.content_type, part.blob, package)
+        self.parts[key] = new
+        for rid, rel in part.rels.items():  # the same ids: the part's own XML refers to them
+            if rel.is_external:
+                new.rels.add_relationship(rel.reltype, rel.target_ref, rid, is_external=True)
+            else:
+                new.rels.add_relationship(rel.reltype, self._copy_part(rel.target_part), rid)
+        return new
+
+    def _relink(self, node: etree._Element) -> None:
+        rels = self.source.part.rels
+        mapped: dict[str, str] = {}
+        for element in node.iter():
+            for attr, value in list(element.attrib.items()):
+                if not attr.startswith(f"{{{R_NS}}}") or value not in rels:
+                    continue
+                if value not in mapped:
+                    rel = rels[value]
+                    if rel.is_external:
+                        mapped[value] = self.target.part.relate_to(rel.target_ref, rel.reltype, is_external=True)
+                    elif rel.reltype in (RT.FOOTNOTES, RT.ENDNOTES, RT.COMMENTS, RT.HEADER, RT.FOOTER):
+                        mapped[value] = ""
+                    else:
+                        mapped[value] = self.target.part.relate_to(self._copy_part(rel.target_part), rel.reltype)
+                if mapped[value]:
+                    element.set(attr, mapped[value])
+                else:
+                    del element.attrib[attr]
+
+    # elements
+    def copy(self, elements: list[etree._Element]) -> list[etree._Element]:
+        default = self.default_paragraph_style()
+        out = []
+        for element in elements:
+            node = copy.deepcopy(element)
+            self._clean(node)
+            for p in ([node] if node.tag == W + "p" else []) + list(node.iter(W + "p"))[1 if node.tag == W + "p" else 0:]:
+                self._paragraph(p, default)
+            for ref in node.iter(W + "rStyle"):
+                mapped = self.style(ref.get(W + "val"))
+                if mapped:
+                    ref.set(W + "val", mapped)
+                else:
+                    ref.getparent().remove(ref)
+            for ref in node.iter(W + "tblStyle"):
+                mapped = self.style(ref.get(W + "val"))
+                if mapped:
+                    ref.set(W + "val", mapped)
+                else:
+                    ref.getparent().remove(ref)
+            _resolve_fonts(node, self.theme)
+            self._relink(node)
+            self._unique_ids(node)
+            out.append(node)
+        return out
+
+    def _paragraph(self, p: etree._Element, default: Optional[str]) -> None:
+        ppr = p.find(W + "pPr")
+        if ppr is None:
+            ppr = el("pPr")
+            p.insert(0, ppr)
+        ref = ppr.find(W + "pStyle")
+        mapped = self.style(ref.get(W + "val")) if ref is not None else default
+        if ref is None and mapped:
+            ref = el("pStyle")
+            ppr.insert(0, ref)
+        if mapped:
+            ref.set(W + "val", mapped)
+        elif ref is not None:
+            ppr.remove(ref)
+        sect = ppr.find(W + "sectPr")
+        if sect is not None:  # a section break inside the cover: the copy has one section for it
+            kind = sect.find(W + "type")
+            ppr.remove(sect)
+            if kind is None or kind.get(W + "val") != "continuous":
+                p.append(el("r", el("br", type="page")))
+        for numbering in ppr.findall(W + "numPr"):
+            ppr.remove(numbering)
+            self.dropped.append("自动编号")
+        for change in ppr.findall(W + "pPrChange"):
+            ppr.remove(change)
+
+    def _clean(self, node: etree._Element) -> None:
+        for tag in _DROPPED:
+            for mark in list(node.iter(W + tag)):
+                mark.getparent().remove(mark)
+        for tag in ("commentReference", "footnoteReference", "endnoteReference"):
+            for mark in list(node.iter(W + tag)):
+                run = mark.getparent()
+                if tag != "commentReference":
+                    self.dropped.append("脚注")
+                if run.getparent() is not None:
+                    run.getparent().remove(run)
+        for element in node.iter():
+            for attr in (W14 + "paraId", W14 + "textId"):
+                element.attrib.pop(attr, None)
+
+    def _unique_ids(self, node: etree._Element) -> None:
+        for drawing in node.iter(WP + "docPr"):
+            drawing.set("id", str(self._next_drawing_id))
+            self._next_drawing_id += 1
+        renamed: dict[str, str] = {}
+        for shape in node.iter():
+            if shape.tag.startswith(V) and shape.get("id"):
+                self._shape_serial += 1
+                renamed[shape.get("id")] = f"{shape.get('id')}_{self.prefix.lower()}{self._shape_serial}"
+                shape.set("id", renamed[shape.get("id")])
+        for ole in node.iter(O + "OLEObject"):
+            if ole.get("ShapeID") in renamed:
+                ole.set("ShapeID", renamed[ole.get("ShapeID")])
+
+
+def apply_setup(sect: etree._Element, setup: Optional[etree._Element]) -> None:
+    """Give the cover's section of the copy the page set-up of the source's cover (size, margins, alignment, grid)."""
+    if setup is None:
+        return
+    for tag in _SECT_SETUP:
+        wanted = setup.find(W + tag)
+        if wanted is None:
+            continue
+        for old in sect.findall(W + tag):
+            sect.remove(old)
+        sect.append(copy.deepcopy(wanted))
+    order = ["footnotePr", "endnotePr", "type", "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType",
+             "cols", "formProt", "vAlign", "noEndnote", "titlePg", "textDirection", "bidi", "rtlGutter", "docGrid",
+             "printerSettings", "sectPrChange"]
+    refs = [c for c in sect if etree.QName(c).localname in ("headerReference", "footerReference")]
+    for ref in refs:
+        sect.remove(ref)
+    _sort(sect, order)
+    for ref in reversed(refs):
+        sect.insert(0, ref)
+
+
+# -- what goes into the formatted copy --------------------------------------------------------------------------------
+
+@dataclass
+class Pages:
+    """The cover and the declaration ready to go into the target (copied, with their styles and parts)."""
+    cover: list[etree._Element] = field(default_factory=list)
+    cover_setup: Optional[etree._Element] = None
+    declaration: list[etree._Element] = field(default_factory=list)
+    notes: list[tuple[str, str]] = field(default_factory=list)  # (kind, message) for the warnings of the build
+
+
+def prepare(target, *, template: Optional[Path], draft: Optional[Path], own_declaration: bool = False) -> Pages:
+    """Take the cover and the declaration for ``target``: the draft's own when it has them (the user's details are
+    already on them), otherwise the template's; nothing when neither has them.
+
+    ``own_declaration``: the profile has the user's own declaration wording (no placeholder left), which the user
+    wrote in on purpose; it is used, and neither the draft's nor the template's declaration is taken."""
+    pages = Pages()
+    sources = []
+    if draft is not None:
+        sources.append(("初稿", locate(draft, draft=True)))
+    if template is not None:
+        sources.append(("模板", locate(template, draft=False)))
+    copiers: dict[str, Copier] = {}
+
+    def copier(label: str, found: FrontMatter) -> Copier:
+        if label not in copiers:
+            copiers[label] = Copier(target, found.doc, label)
+        return copiers[label]
+
+    cover = next(((label, f) for label, f in sources if f.cover), None)
+    if cover is not None:
+        label, found = cover
+        pages.cover = copier(label, found).copy(found.cover)
+        pages.cover_setup = copy.deepcopy(found.cover_setup) if found.cover_setup is not None else None
+        first, last = found.cover_blocks
+        if label == "初稿":
+            pages.notes.append(("cover", f"封面用的是初稿自己的（第 {first}～{last} 个块），原样保留，没有改格式"))
+        else:
+            left = instructions(_text(b) for b in found.cover)
+            note = f"封面从模板 {found.source.name} 原样搬过来了，请在 WPS 里填上自己的信息"
+            if left:
+                note += "，并删掉模板的说明文字：" + "、".join(dict.fromkeys(left))
+            pages.notes.append(("cover", note))
+    elif template is not None:
+        pages.notes.append(("cover", f"模板 {template.name} 里没有找到封面（「摘要」之前没有内容），封面要另做"))
+    declaration = None if own_declaration else next(((label, f) for label, f in sources if f.declaration), None)
+    if declaration is not None:
+        label, found = declaration
+        pages.declaration = copier(label, found).copy(found.declaration)
+        where = "初稿自己的" if label == "初稿" else f"模板 {found.source.name} 里的"
+        pages.notes.append(("declaration", f"声明页用的是{where}，原文原样搬过来了；签名、日期请打印后手写"))
+    for label, c in copiers.items():
+        if c.dropped:
+            pages.notes.append(("cover", f"{label}的封面、声明页里有{'、'.join(dict.fromkeys(c.dropped))}，没有搬过来"))
+    return pages

@@ -36,6 +36,7 @@ from paiban_gou.build.docx_renumber import RenumberReport, renumber
 from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
+from paiban_gou.build.front_matter import Pages, apply_setup, prepare
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
 from paiban_gou.layout.declaration import add_declaration
@@ -48,6 +49,7 @@ from paiban_gou.layout.toc import add_list, add_toc
 from paiban_gou.layout.xmlutil import append_to_body, new_paragraph, set_east_asia_hint, text_run
 from paiban_gou.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
+from paiban_gou.placeholders import declaration_placeholders
 from paiban_gou.report import ROLE_NAMES, BuildWarning, guess_warnings
 from paiban_gou.structure import Structure, StructureError, load_structure, resolve_source
 
@@ -83,6 +85,7 @@ class _Part:
     header: str
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
+    setup: object = None  # the cover copied from the draft or the template: the page set-up of its source (sectPr)
 
 
 def _check_structure(structure: Structure, blocks: list[etree._Element]) -> None:
@@ -244,6 +247,7 @@ class _Builder:
     def __init__(self, doc, profile: Profile, styles: StyleMap, labels: dict[int, str]):
         self.doc, self.profile, self.styles, self.labels = doc, profile, styles, labels
         self.warnings: list[BuildWarning] = []
+        self.pages = Pages()  # the cover and the declaration copied from the draft or the template
         self.reference_count = 0
         self.emitted: Counter = Counter()  # block index -> how often it was put into the body
         self.last_tag = ""  # tag of the last block-level element that was put (two tables must not touch)
@@ -651,6 +655,9 @@ def missing_parts(profile: Profile, front: dict[str, list[Item]], units: list[_U
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]], units: list[_Unit],
                 lists: list[str]) -> list[_Part]:
     parts: list[_Part] = []
+    if builder.pages.cover:
+        parts.append(_Part("cover", "", lambda: [append_to_body(builder.doc, e) for e in builder.pages.cover], False,
+                           builder.pages.cover_setup))
     by_key: dict[str, list[_Unit]] = {}
     for unit in units:
         by_key.setdefault(unit.key, []).append(unit)
@@ -658,7 +665,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
     for key in profile.front_order:
         header = profile.part_header(key)
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings), False))
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
         elif key in ("abstract", "abstract_en"):
             if not front.get(key) and key not in builder.fill:
                 continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
@@ -700,7 +707,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"),
-                              lambda: add_declaration(builder.doc, profile, builder.warnings), False))
+                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
     return parts
 
 
@@ -776,7 +783,9 @@ def _save_checked(doc, output: Path, profile: Profile, plans: list[SectionPlan],
 
 
 def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists: list[str] | None = None,
-                    partial: bool = False) -> DocxBuildResult:
+                    partial: bool = False, template: Path | None = None) -> DocxBuildResult:
+    """``template``: the school's template; its cover and declaration page are copied in when the draft has none of
+    its own (build.front_matter)."""
     refuse_overwrite(output, structure_path)
     structure = load_structure(structure_path)
     source = resolve_source(structure, structure_path)
@@ -859,6 +868,15 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     drop_old_parts(doc)
 
     builder = _Builder(doc, profile, styles, labels)
+    builder.pages = prepare(doc, template=template, draft=source,
+                            own_declaration=not declaration_placeholders(profile))
+    if builder.pages.cover:  # the dropped start of the draft is not "no cover" any more
+        dropped = [w for w in warnings if w.kind == "cover"]
+        warnings = [w for w in warnings if w.kind != "cover"]
+        if dropped and template is not None and not any("初稿自己的" in m for _, m in builder.pages.notes):
+            warnings.append(BuildWarning("cover", "初稿开头这几块不像填好的封面，没有排进副本，封面用的是模板的",
+                                         dropped[0].location))
+    warnings += [BuildWarning(kind, message) for kind, message in builder.pages.notes]
     builder.warnings = warnings
     builder.equation_numbers = blocks_.equation_numbers((i.element for i in kept if i.role == "equation"),
                                                         profile.numbering.equation)
@@ -876,7 +894,8 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
                 append_to_body(doc, marker)
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
-        close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
+        section = close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
+        apply_setup(section._sectPr, part.setup)
         plans.append(plan)
 
     wrong = sorted(i.index for i in kept if i.index not in omitted and builder.emitted[i.index] != 1)

@@ -44,7 +44,7 @@ Chapter numbering ("第1章"), a table of contents field that aligns itself, sec
 
 ## Try it
 
-`examples/demo/示例初稿.docx` is a deliberately messy, made-up draft. Ask the assistant to format it. Expect one uncertain block ("实验设置"): it is built as the program guessed (level-2 heading) and listed for you to check; it is really a level-3 heading, so tell the assistant and it reruns. Then 9 errors from `check`: 3 are the declaration placeholders (the school's declaration text is not shipped), 6 are citation and cross-reference problems that the sample contains on purpose (it reports them, it does not rewrite your text).
+`examples/demo/示例初稿.docx` is a deliberately messy, made-up draft. Ask the assistant to format it. Expect one uncertain block ("实验设置"): it is built as the program guessed (level-2 heading) and listed for you to check; it is really a level-3 heading, so tell the assistant and it reruns. Then 6 errors from `check`: citation and cross-reference problems that the sample contains on purpose (it reports them, it does not rewrite your text). The sample's own declaration page is kept as it is.
 
 ## Command line
 
@@ -77,7 +77,7 @@ The assistant must be able to run commands on your computer.
 
 ## What it will not do
 
-It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. You copy the declaration-page text from the school template yourself (the repository holds only the structure, see the Chinese [README](README.md#声明页原文要自己从学校模板复制)). It does not make cover pages: the cover at the start of a Word draft is dropped (analyze and build say which blocks), so make it from the school's cover template. It does not handle tracked changes (it stops and asks you to accept or reject them), generate "(续表)" continuation marks, check the reference entry style, or read BibTeX or Zotero. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
+It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. It does not make a cover or ship the school's declaration wording: give the school's thesis template with `--template template.docx` and the cover and the declaration page are copied from it as they are (a draft's own filled cover is kept instead); see the Chinese [README](README.md#封面和声明页把学校模板一起给助手). It does not handle tracked changes (it stops and asks you to accept or reject them), check the reference entry style, or read BibTeX or Zotero. Continued tables (续表) are a separate step after you export a PDF from WPS: `paiban-gou continue-tables`. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
 
 ## Layout, changelog, license
 

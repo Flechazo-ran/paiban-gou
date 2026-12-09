@@ -11,6 +11,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
+from paiban_gou.build.front_matter import Pages, apply_setup, prepare
 from paiban_gou.build.inline import InlineContext, plain_text, render_inline
 from paiban_gou.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from paiban_gou.build.selfcheck import selfcheck
@@ -29,6 +30,7 @@ from paiban_gou.layout.toc import add_list, add_toc
 from paiban_gou.layout.xmlutil import append_to_body, el, new_paragraph, set_east_asia_hint, text_run
 from paiban_gou.placeholders import Missing, find_missing, keywords_label_run, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
+from paiban_gou.placeholders import declaration_placeholders
 from paiban_gou.report import ROLE_NAMES, BuildWarning, guess_warnings
 from paiban_gou.structure import load_structure, resolve_source
 
@@ -99,6 +101,7 @@ class _Builder:
         self.doc = new_document()
         build_styles(self.doc, profile)
         self.warnings: list[BuildWarning] = []
+        self.pages = Pages()  # the cover and the declaration copied from the draft or the template
         self.collector = FootnoteCollector()
         self.ctx = InlineContext(numbered.refs, parsed_footnotes, self.collector, self.warnings, source_name)
         self.last = ""  # kind of the previous block ("table", ...)
@@ -286,11 +289,15 @@ class _Part:
     header: str
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
+    setup: object = None  # the cover copied from the draft or the template: the page set-up of its source (sectPr)
 
 
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
                 units: list[_Unit], lists: list[str], fill: dict[str, Missing]) -> list[_Part]:
     parts: list[_Part] = []
+    if builder.pages.cover:
+        parts.append(_Part("cover", "", lambda: [append_to_body(builder.doc, e) for e in builder.pages.cover], False,
+                           builder.pages.cover_setup))
     by_key: dict[str, list[_Unit]] = {}
     for u in units:
         by_key.setdefault(u.key, []).append(u)
@@ -298,7 +305,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
     for key in profile.front_order:
         header = profile.part_header(key)
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings), False))
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
         elif key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
             parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
@@ -337,12 +344,13 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"),
-                              lambda: add_declaration(builder.doc, profile, builder.warnings), False))
+                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False))
     return parts
 
 
 def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
-                        lists: list[str] | None = None) -> BuildResult:
+                        lists: list[str] | None = None, template: Path | None = None) -> BuildResult:
+    """``template``: the school's template, whose cover and declaration page are copied in (build.front_matter)."""
     refuse_overwrite(output, structure_path)
     structure = load_structure(structure_path)
     source = resolve_source(structure, structure_path)
@@ -374,6 +382,9 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     missing = find_missing(profile, set(front), have)
 
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
+    builder.pages = prepare(builder.doc, template=template, draft=None,
+                            own_declaration=not declaration_placeholders(profile))
+    builder.warnings += [BuildWarning(kind, message) for kind, message in builder.pages.notes]
     builder.equation_numbers = [numbered.labels.get(b.index) for b in body_blocks if b.role == "equation"]
     builder.warnings += guess_warnings(structure, f"{source.name}:{{}}")
     builder.warnings += [BuildWarning("placeholder", m.warning) for m in missing]
@@ -392,7 +403,8 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         part.emit()
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
-        close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
+        section = close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
+        apply_setup(section._sectPr, part.setup)
         plans.append(plan)
 
     for label in dict.fromkeys([*parsed.unreferenced_footnotes, *parsed.footnotes]):

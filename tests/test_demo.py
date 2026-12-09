@@ -45,7 +45,7 @@ def test_the_demo_has_no_private_content():
 
 
 def test_the_demo_goes_through_format_as_the_readme_says(tmp_path, capsys):
-    """README 「试一试」: one block to confirm, then 9 errors (3 are the declaration placeholders). The number of warnings depends on the fonts of the machine."""
+    """README 「试一试」: one uncertain block, then 6 errors (the sample's own declaration page is kept). The number of warnings depends on the fonts of the machine."""
     import json
     import shutil
 
@@ -67,7 +67,7 @@ def test_the_demo_goes_through_format_as_the_readme_says(tmp_path, capsys):
 
     assert main(["format", str(source), "--school", shipped]) == 4  # built, and check found errors
     report = (tmp_path / "示例初稿_排版.check.md").read_text(encoding="utf-8")
-    assert "## 错误（9）" in report
-    assert report.count("声明页还留着占位文字") == 3
+    assert "## 错误（6）" in report  # the content problems the sample has on purpose
+    assert "声明页还留着占位文字" not in report  # the sample's own declaration page is kept as it is
     assert (tmp_path / "示例初稿_排版.docx").is_file()
     assert DOCX.is_file() and source.read_bytes() == DOCX.read_bytes()  # the input is untouched
