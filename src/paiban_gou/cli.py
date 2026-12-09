@@ -169,7 +169,7 @@ def _continue_tables(args) -> int:
     for split in result.splits:
         print(f"已拆开 {split.label}：前 {split.rows_before} 行留在上一页，后 {split.rows_after} 行做成续表，从第 {split.page} 页开始")
     for label in result.moved:
-        print(f"{label} 的表头落在页尾、内容在下一页：已让整张表从下一页开始")
+        print(f"{label} 在页尾只放得下表头和不到 2 行：已让整张表从下一页开始，不拆开")
     print(f"已生成 {result.output}")
     _check(argparse.Namespace(docx=str(result.output), school=args.school, structure=None,
                               output=str(result.output.with_suffix(".check.md")), say_school=False))

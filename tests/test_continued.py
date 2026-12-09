@@ -361,3 +361,18 @@ def test_a_continuation_line_is_not_a_caption(text):
 
     assert CONTINUED_RE.match(re.sub(r"\s+", "", text))
     assert not CONTINUED_RE.match("表4.1消融实验结果")
+
+
+def test_one_row_left_at_the_foot_of_a_page_moves_the_whole_table(tmp_path, fake_pdf):
+    """A header with one row under it at the foot of a page looks lost: the whole table starts the next page."""
+    docx = build(tmp_path, "wust", [table_md("很长的表", 30)])
+    fake_pdf(fake_pages(docx, {"表1.1": 1}))
+    result = continue_tables(docx, tmp_path / "x.pdf", load_profile("wust"), tmp_path / "out.docx")
+    assert result.moved == ["表1.1"] and result.splits == []
+
+
+def test_one_row_alone_on_the_next_page_is_cut_one_row_earlier(tmp_path, fake_pdf):
+    docx = build(tmp_path, "wust", [table_md("很长的表", 30)])
+    fake_pdf(fake_pages(docx, {"表1.1": 29}))
+    result = continue_tables(docx, tmp_path / "x.pdf", load_profile("wust"), tmp_path / "out.docx")
+    assert [(s.rows_before, s.rows_after) for s in result.splits] == [(28, 2)]
