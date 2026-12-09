@@ -102,6 +102,7 @@ class _Text:
 class _Table:
     element: etree._Element
     label: str  # 表5.1
+    title: str  # the caption without its label: 数据集统计
     section: int
     header: int  # header rows
     continues: bool  # the rest of a table already split (a continuation line above it)
@@ -124,7 +125,7 @@ def _tables(doc, profile: Profile) -> list[_Table]:
     found: list[_Table] = []
     section = 0
     previous: Optional[etree._Element] = None  # the last paragraph with text
-    last_label = ""
+    last_label, last_title = "", ""
     for child in body:
         if child.tag == W + "p":
             if child.find(f"{W}pPr/{W}sectPr") is not None:
@@ -140,15 +141,28 @@ def _tables(doc, profile: Profile) -> list[_Table]:
             continue
         lead_text = norm(para_text(previous)) if previous is not None else ""
         if pat.CONTINUED_RE.match(lead_text) and last_label:
-            found.append(_Table(child, last_label, section, header, True, previous))
+            found.append(_Table(child, last_label, last_title, section, header, True, previous))
         else:
             match = caption_rx.match(lead_text)
             if not match:
                 continue  # a table without a caption above it (the symbol list): not numbered, left alone
             last_label = match.group(0)
-            found.append(_Table(child, last_label, section, header, False, previous))
+            last_title = _after_label(para_text(previous), len(last_label))
+            found.append(_Table(child, last_label, last_title, section, header, False, previous))
         previous = None
     return found
+
+
+def _after_label(text: str, chars: int) -> str:
+    """``text`` after its first ``chars`` characters that are not blank (the label), stripped: the caption's title,
+    with the spaces inside it kept (Smart Grid, not SmartGrid)."""
+    seen = 0
+    for pos, ch in enumerate(text):
+        if seen == chars:
+            return text[pos:].strip()
+        if not ch.isspace():
+            seen += 1
+    return ""
 
 
 def _row_keys(row: etree._Element) -> list[str]:
@@ -271,13 +285,13 @@ def _continued_style(doc, profile: Profile) -> str:
     return sid
 
 
-def _continuation_line(doc, profile: Profile, label: str) -> etree._Element:
+def _continuation_line(doc, profile: Profile, label: str, title: str) -> etree._Element:
     fmt = profile.numbering.table_continued
     number = label
     prefix = profile.numbering.table.split("{", 1)[0]
     if prefix and number.startswith(prefix):
         number = number[len(prefix):]
-    text = fmt.format(label=label, number=number)
+    text = fmt.format(label=label, number=number, title=title)
     p = el("p", el("pPr", el("pStyle", val=_continued_style(doc, profile)), el("pageBreakBefore")))
     p.append(text_run(text))
     return p
@@ -299,7 +313,7 @@ def _split(doc, profile: Profile, table: _Table, cut: int) -> None:
         rest.append(row)  # moved, with everything in it
     _restart_merges(rows[cut], rows[table.header:cut])
     _set_bottom(rows[cut - 1], _eighths(profile.table.bottom_rule))
-    line = _continuation_line(doc, profile, table.label)
+    line = _continuation_line(doc, profile, table.label, table.title)
     tbl.addnext(line)
     line.addnext(rest)
 

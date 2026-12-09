@@ -79,7 +79,7 @@ def test_markdown_three_line_table_rules(markdown_pdf):
     caption_y = page.search_for("表3-1")[0].y0
     below = [thickness for y, thickness in horizontal_rules(page) if y > caption_y]
     assert len(below) >= 3
-    assert below[:3] == pytest.approx([1.5, 0.75, 1.5], abs=0.3)  # top, header and bottom rule
+    assert below[:3] == pytest.approx([1.5, 0.5, 1.5], abs=0.2)  # top, header and bottom rule
 
 
 def test_markdown_both_declarations_are_on_the_last_page(markdown_pdf):

@@ -274,13 +274,13 @@ def edge(row, side: str):
 
 
 def test_header_rows_switched_off_with_val_false_are_not_header_rows_and_the_three_lines_are_in_place(run_source, tmp_path):
-    """The real draft: row 0 was ``<w:tblHeader/>``, rows 1-12 ``<w:tblHeader w:val="false"/>``: 12 header rows, the 0.75 pt rule at the bottom."""
+    """The real draft: row 0 was ``<w:tblHeader/>``, rows 1-12 ``<w:tblHeader w:val="false"/>``: 12 header rows, the 0.5 pt rule at the bottom."""
     result = build_tiny(run_source, tmp_path, H1, thirteen_rows("<w:tblHeader/>", '<w:tblHeader w:val="false"/>'))
     tbl = out_table(result)
     rows = tbl.findall(W + "tr")
     assert len(rows) == 13
     assert edge(rows[0], "top") == ("single", "12")      # top rule 1.5 pt
-    assert edge(rows[0], "bottom") == ("single", "6")    # header rule 0.75 pt under the only header row
+    assert edge(rows[0], "bottom") == ("single", "4")    # header rule 0.5 pt under the only header row
     assert edge(rows[12], "bottom") == ("single", "12")  # bottom rule 1.5 pt
     for n in range(1, 12):
         assert edge(rows[n], "top")[0] == ("single" if n == 1 else "nil"), n
@@ -296,7 +296,7 @@ def test_header_rows_switched_off_with_val_false_are_not_header_rows_and_the_thr
 def test_every_off_spelling_of_tblheader_means_no_header_and_every_on_spelling_means_header(run_source, tmp_path, off):
     result = build_tiny(run_source, tmp_path, H1, thirteen_rows(f'<w:tblHeader w:val="{off}"/>', f'<w:tblHeader w:val="{off}"/>'))
     rows = out_table(result).findall(W + "tr")
-    assert edge(rows[0], "bottom") == ("single", "6")  # at least one header row: the first
+    assert edge(rows[0], "bottom") == ("single", "4")  # at least one header row: the first
     on = build_tiny(run_source, tmp_path / "on", H1, thirteen_rows('<w:tblHeader w:val="true"/>', '<w:tblHeader w:val="1"/>')) \
         if (tmp_path / "on").mkdir() is None else None
     rows = out_table(on).findall(W + "tr")

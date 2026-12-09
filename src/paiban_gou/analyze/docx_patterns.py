@@ -14,9 +14,10 @@ SECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$", re.S)
 H1_LOOSE_RE = re.compile(rf"^(?:[{_CN}]+\s*[、.．]|\d+\s*[、.．]|\d+\s+)\s*")
 H2_LOOSE_RE = re.compile(rf"^(?:[（(][{_CN}]+[)）]|[{_CN}]+\s*[、.．])\s*")
 APPENDIX_RE = re.compile(r"^附录\s*([A-Z]|[1-9]\d?(?![\d.．]))\s*[:：、.．]?\s*(.*)$", re.S)  # 附录A, 附录1
-#: the line above the rest of a table split across pages: （续表4.1）, 续表 4-1, 表1-1（续表）, 表4.1 （续）
+#: the line above the rest of a table split across pages: （续表4.1）, 续表 4-1, 表1-1（续表）, 表4.1 （续）, and with the
+#: title after it as BIGC writes it, 表1-1（续表）数据集统计
 CONTINUED_RE = re.compile(r"^[（(]?\s*续表\s*([A-Z]|\d+)\s*[-.－–—]\s*\d+\s*[）)]?$"
-                          r"|^表\s*([A-Z]|\d+)\s*[-.－–—]\s*\d+\s*[（(]\s*续表?\s*[）)]$")
+                          r"|^表\s*([A-Z]|\d+)\s*[-.－–—]\s*\d+\s*[（(]\s*续表?\s*[）)].{0,80}$", re.S)
 CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$", re.S)
 #: "图1 标题", "表 1 实验统计": a caption without the hyphen; only trusted next to a figure or a table
 LOOSE_CAPTION_RE = re.compile(r"^(图|表)\s*(\d+)(?![\d\-.－–—A-Za-z])\s*(\S.*)$", re.S)

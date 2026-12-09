@@ -280,8 +280,8 @@ def test_restyle_table_makes_a_three_line_table_and_keeps_merges_text_and_the_re
         return {b.tag.split("}")[1]: b.get(W + "val") + (b.get(W + "sz") or "") for b in tcpr.find(W + "tcBorders")}
 
     assert edges(0, 0)["top"] == "single12" and edges(0, 0)["bottom"] == "nil"
-    assert edges(1, 1)["bottom"] == "single6" and edges(1, 1)["top"] == "nil"  # header rule under the last header row
-    assert edges(3, 0)["bottom"] == "single12" and edges(2, 0)["top"] == "single6"
+    assert edges(1, 1)["bottom"] == "single4" and edges(1, 1)["top"] == "nil"  # header rule under the last header row
+    assert edges(3, 0)["bottom"] == "single12" and edges(2, 0)["top"] == "single4"
     # only the header rows get a trPr (tblHeader); no cantSplit is forced
     assert [tr.find(W + "trPr") is not None and tags(tr.find(W + "trPr")) for tr in tbl.findall(W + "tr")] == [["tblHeader"]] * 2 + [False] * 2
     assert [tags(tc.find(W + "tcPr")) for tc in tbl.findall(f"{W}tr")[0].findall(W + "tc")] == [
@@ -427,9 +427,9 @@ def test_the_rules_stay_three_lines_and_the_bottom_rule_runs_through_a_merged_la
     last = len(tbl.findall(W + "tr")) - 1
     assert edges(last)["bottom"] == ("single", "12") and edges(last - 1)["bottom"] == ("single", "12")  # whole merged block
     # the cells of a merged block agree: the header rule on top of the first block, no line between the two blocks
-    assert [edges(r)["top"] for r in (1, 2, 3)] == [("single", "6")] * 3 and [edges(r)["bottom"][0] for r in (1, 2, 3)] == ["nil"] * 3
+    assert [edges(r)["top"] for r in (1, 2, 3)] == [("single", "4")] * 3 and [edges(r)["bottom"][0] for r in (1, 2, 3)] == ["nil"] * 3
     assert edges(4)["top"][0] == "nil" and edges(5)["top"][0] == "nil"
-    assert edges(0)["bottom"] == ("single", "6")
+    assert edges(0)["bottom"] == ("single", "4")
     assert edges(last, 1)["bottom"] == ("single", "12")
 
 

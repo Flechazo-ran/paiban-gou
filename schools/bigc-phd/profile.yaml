@@ -74,7 +74,8 @@ numbering:
   equation_ref: "式{number}"
   appendix: "附录{letter}"
   caption_separator: " "
-  table_continued: "{label}（续表）"   # 跨页时 「表1-1（续表）」, in the table caption style (spec 3.2)
+  # 规范 4.7.5: 表上居中注明编号，编号后加「（续表）」，并重复表头; its example: 表1-1（续表）XXXXX, in the caption style
+  table_continued: "{label}（续表）{title}"
 
 styles:
   normal:   {name: Normal, size: 小四, font: body, line: single}
@@ -116,11 +117,15 @@ references:
     - {indent: 0.9cm}
 
 table:
+  # three-line table, as the example table of 规范 4.7.5 draws it (its PDF: 1.44, 0.48, 1.44 pt): 1.5 pt at the top,
+  # 0.5 pt under the header, 1.5 pt at the bottom (the text gives no width)
   top_rule: 1.5pt
-  header_rule: 0.75pt
+  header_rule: 0.5pt
   bottom_rule: 1.5pt
   space_after: 20pt
   symbol_widths: [30mm, 90mm, 30mm]
+  # 规范 4.7.5: 一般情况下插表不能拆开两页编排，如某表在一页内安排不下时，才可转页，以续表形式接排
+  keep_whole_up_to: 1
 
 equation:
   wide_threshold: 75mm     # wider formulas switch to the 3-column table layout
