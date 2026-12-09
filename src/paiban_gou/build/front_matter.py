@@ -227,6 +227,7 @@ class FrontMatter:
     cover_setup: Optional[etree._Element] = None  # the sectPr that governs the cover in the source
     cover_blocks: tuple[int, int] = (0, 0)  # 1-based, for the messages
     declaration: list[etree._Element] = field(default_factory=list)
+    declaration_setup: Optional[etree._Element] = None  # the sectPr that governs the declaration in the source
 
 
 def locate(path: Path, *, draft: bool) -> FrontMatter:
@@ -255,6 +256,8 @@ def locate(path: Path, *, draft: bool) -> FrontMatter:
             if (limit.index, limit.inside) < (end.index, end.inside):
                 end = limit
         found.declaration = _trim(_region(blocks, declaration_start, end))
+        found.declaration_setup = next((s for b in blocks[titles[0]:] if (s := _sect_of(b)) is not None),
+                                       body.find(W + "sectPr"))
     # the cover ends where the abstract (or the contents, or the first chapter) or a declaration in front begins
     hard_start = None
     if first_hard is not None:
@@ -275,6 +278,100 @@ def locate(path: Path, *, draft: bool) -> FrontMatter:
         setup = next((s for b in blocks[max(0, last):] if (s := _sect_of(b)) is not None), None)
         found.cover_setup = setup if setup is not None else body.find(W + "sectPr")
     return found
+
+
+#: a text that is only a format description: 仿宋_GB2312三号加粗靠下居中, Times New Roman, 宋体五号
+_FORMAT_WORD = (r"(?:仿宋_GB2312|楷体_GB2312|华文[\u4e00-\u9fff]{2}|宋体|黑体|仿宋|楷体|隶书|幼圆|Times\s*New\s*Roman|新罗马|Arial|"
+                r"小?[初一二三四五六七八]号|小初|\d+(?:\.\d+)?\s*(?:号|磅|pt)|不?加粗|居中|居左|居右|靠下|靠上|靠左|靠右|"
+                r"两端对齐|斜体|下划线|字体|字号|行距|[、，,/／\s])")
+FORMAT_ONLY_RE = re.compile(rf"^{_FORMAT_WORD}+$")
+_RED = {"FF0000", "C00000", "E60000", "FF0101", "RED"}
+
+
+def _own_texts(p: etree._Element) -> list[etree._Element]:
+    """The w:t of ``p`` itself (not of a text box or a nested table inside it)."""
+    out = []
+    for t in p.iter(W + "t"):
+        holder = t.getparent()
+        while holder is not None and holder.tag != W + "p":
+            holder = holder.getparent()
+        if holder is p:
+            out.append(t)
+    return out
+
+
+def _is_red(run: Optional[etree._Element]) -> bool:
+    color = run.find(f"{W}rPr/{W}color") if run is not None else None
+    return color is not None and (color.get(W + "val") or "").upper() in _RED
+
+
+def strip_instructions(node: etree._Element) -> list[str]:
+    """Take a template's instructions out of ``node``: red text (the schools write their instructions in red), a
+    parenthesis that describes a format or tells what to do (（黑体一号加粗居中）, （二选一）, （填写实际答辩时间）), and a
+    paragraph that is nothing but a format description (仿宋_GB2312三号加粗靠下居中, where the value goes). Underlined
+    blanks, tabs and the rest stay. A paragraph left without text keeps the format of what was taken out on its
+    paragraph mark, so what the user types there gets it. Returns the texts taken out."""
+    removed: list[str] = []
+    paragraphs = [node] if node.tag == W + "p" else []
+    paragraphs += [p for p in node.iter(W + "p") if p is not node]
+    for p in paragraphs:
+        texts = _own_texts(p)
+        if not texts:
+            continue
+        full = "".join(t.text or "" for t in texts)
+        drop = [False] * len(full)
+        at = 0
+        for t in texts:
+            n = len(t.text or "")
+            if _is_red(t.getparent()):
+                drop[at:at + n] = [True] * n
+            at += n
+        for m in INSTRUCTION_RE.finditer(full):
+            drop[m.start():m.end()] = [True] * (m.end() - m.start())
+        left = "".join(ch for ch, gone in zip(full, drop) if not gone)
+        if left.strip() and FORMAT_ONLY_RE.match(left):
+            drop = [True] * len(full)
+        if not any(drop):
+            continue
+        piece, pieces = [], []
+        for ch, gone in zip(full, drop):
+            if gone:
+                piece.append(ch)
+            elif piece:
+                pieces.append("".join(piece)); piece = []
+        if piece:
+            pieces.append("".join(piece))
+        removed += [x.strip() for x in pieces if x.strip()]
+        first_format = None
+        at = 0
+        for t in texts:
+            text = t.text or ""
+            kept = "".join(ch for ch, gone in zip(text, drop[at:at + len(text)]) if not gone)
+            if kept != text and first_format is None and t.getparent().find(W + "rPr") is not None:
+                first_format = t.getparent().find(W + "rPr")
+            at += len(text)
+            t.text = kept
+            if kept != kept.strip():
+                t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        for t in texts:  # a run that held only removed text goes; runs with tabs, breaks, pictures stay
+            run = t.getparent()
+            if not (t.text or ""):
+                run.remove(t)
+                if run.tag == W + "r" and not [c for c in run if c.tag != W + "rPr"] and run.getparent() is not None:
+                    run.getparent().remove(run)
+        if not norm(_text(p)) and first_format is not None:
+            ppr = p.find(W + "pPr")
+            if ppr is None:
+                ppr = el("pPr")
+                p.insert(0, ppr)
+            mark = copy.deepcopy(first_format)
+            for color in mark.findall(W + "color"):
+                mark.remove(color)
+            for old in ppr.findall(W + "rPr"):
+                ppr.remove(old)
+            ppr.append(mark)
+            _sort(ppr, _PPR_ORDER)
+    return removed
 
 
 def instructions(blocks) -> list[str]:
@@ -332,6 +429,7 @@ class Copier:
         self.styles: dict[str, str] = {}  # source style id -> id in the target
         self.parts: dict[str, Part] = {}  # source partname -> the copy in the target
         self.dropped: list[str] = []  # what could not come along, for a warning
+        self.removed: list[str] = []  # the template's instructions taken out (strip_instructions)
         self.theme = _theme_fonts(source)
         self._source_styles = {s.get(W + "styleId"): s for s in source.styles.element.findall(W + "style")}
         defaults = source.styles.element.find(W + "docDefaults")
@@ -471,14 +569,20 @@ class Copier:
                     del element.attrib[attr]
 
     # elements
-    def copy(self, elements: list[etree._Element]) -> list[etree._Element]:
+    def copy(self, elements: list[etree._Element], *, keep_sections: bool = False,
+             strip: bool = False) -> list[etree._Element]:
+        """Copies of ``elements`` for the target. ``keep_sections``: a section break inside stays a section break
+        (the cover: two columns, a continuous break), without the source's header and footer; otherwise it goes.
+        ``strip``: the template's instructions are taken out (strip_instructions), the removed text in ``removed``."""
         default = self.default_paragraph_style()
         out = []
         for element in elements:
             node = copy.deepcopy(element)
             self._clean(node)
+            if strip:
+                self.removed += strip_instructions(node)
             for p in ([node] if node.tag == W + "p" else []) + list(node.iter(W + "p"))[1 if node.tag == W + "p" else 0:]:
-                self._paragraph(p, default)
+                self._paragraph(p, default, keep_sections)
             for ref in node.iter(W + "rStyle"):
                 mapped = self.style(ref.get(W + "val"))
                 if mapped:
@@ -497,7 +601,7 @@ class Copier:
             out.append(node)
         return out
 
-    def _paragraph(self, p: etree._Element, default: Optional[str]) -> None:
+    def _paragraph(self, p: etree._Element, default: Optional[str], keep_sections: bool = False) -> None:
         ppr = p.find(W + "pPr")
         if ppr is None:
             ppr = el("pPr")
@@ -512,11 +616,12 @@ class Copier:
         elif ref is not None:
             ppr.remove(ref)
         sect = ppr.find(W + "sectPr")
-        if sect is not None:  # a section break inside the cover: the copy has one section for it
-            kind = sect.find(W + "type")
-            ppr.remove(sect)
-            if kind is None or kind.get(W + "val") != "continuous":
-                p.append(el("r", el("br", type="page")))
+        if sect is not None:
+            if keep_sections:  # its header and footer are written by the build (the cover has none)
+                for ref in [c for c in sect if etree.QName(c).localname in ("headerReference", "footerReference")]:
+                    sect.remove(ref)
+            else:
+                ppr.remove(sect)
         for numbering in ppr.findall(W + "numPr"):
             ppr.remove(numbering)
             self.dropped.append("自动编号")
@@ -553,11 +658,13 @@ class Copier:
                 ole.set("ShapeID", renamed[ole.get("ShapeID")])
 
 
-def apply_setup(sect: etree._Element, setup: Optional[etree._Element]) -> None:
-    """Give the cover's section of the copy the page set-up of the source's cover (size, margins, alignment, grid)."""
+def apply_setup(sect: etree._Element, setup: Optional[etree._Element], tags=_SECT_SETUP + ("type",)) -> None:
+    """Give a section of the copy the page set-up of the source's section: for the cover everything (size, margins,
+    columns, alignment, grid, and the type, so a continuous break stays continuous); for the declaration only the
+    grid (``tags``), which sets its line and character pitch, and the margins of the profile stay."""
     if setup is None:
         return
-    for tag in _SECT_SETUP:
+    for tag in tags:
         wanted = setup.find(W + tag)
         if wanted is None:
             continue
@@ -583,6 +690,9 @@ class Pages:
     cover: list[etree._Element] = field(default_factory=list)
     cover_setup: Optional[etree._Element] = None
     declaration: list[etree._Element] = field(default_factory=list)
+    declaration_setup: Optional[etree._Element] = None
+    #: the file the cover came from: its layout settings (compat options, punctuation, fonts) go into the copy too
+    layout_source: object = None
     notes: list[tuple[str, str]] = field(default_factory=list)  # (kind, message) for the warnings of the build
 
 
@@ -608,26 +718,97 @@ def prepare(target, *, template: Optional[Path], draft: Optional[Path], own_decl
     cover = next(((label, f) for label, f in sources if f.cover), None)
     if cover is not None:
         label, found = cover
-        pages.cover = copier(label, found).copy(found.cover)
+        c = copier(label, found)
+        before = len(c.removed)
+        pages.cover = c.copy(found.cover, keep_sections=True, strip=label == "模板")
+        last_block = pages.cover[-1] if pages.cover else None
+        if last_block is not None and _sect_of(last_block) is not None:  # it ends the cover: cover_setup has it
+            last_block.find(W + "pPr").remove(_sect_of(last_block))
         pages.cover_setup = copy.deepcopy(found.cover_setup) if found.cover_setup is not None else None
+        pages.layout_source = found.doc
         first, last = found.cover_blocks
         if label == "初稿":
             pages.notes.append(("cover", f"封面用的是初稿自己的（第 {first}～{last} 个块），原样保留，没有改格式"))
         else:
-            left = instructions(_text(b) for b in found.cover)
             note = f"封面从模板 {found.source.name} 原样搬过来了，请在 WPS 里填上自己的信息"
-            if left:
-                note += "，并删掉模板的说明文字：" + "、".join(dict.fromkeys(left))
+            gone = c.removed[before:]
+            if gone:
+                note += "。已删掉模板的说明文字：" + "、".join(dict.fromkeys(gone))
             pages.notes.append(("cover", note))
     elif template is not None:
         pages.notes.append(("cover", f"模板 {template.name} 里没有找到封面（「摘要」之前没有内容），封面要另做"))
     declaration = None if own_declaration else next(((label, f) for label, f in sources if f.declaration), None)
     if declaration is not None:
         label, found = declaration
-        pages.declaration = copier(label, found).copy(found.declaration)
+        pages.declaration = copier(label, found).copy(found.declaration, strip=label == "模板")
+        pages.declaration_setup = copy.deepcopy(found.declaration_setup) if found.declaration_setup is not None else None
         where = "初稿自己的" if label == "初稿" else f"模板 {found.source.name} 里的"
         pages.notes.append(("declaration", f"声明页用的是{where}，原文原样搬过来了；签名、日期请打印后手写"))
     for label, c in copiers.items():
         if c.dropped:
             pages.notes.append(("cover", f"{label}的封面、声明页里有{'、'.join(dict.fromkeys(c.dropped))}，没有搬过来"))
     return pages
+
+
+def inner_sections(elements: list[etree._Element]) -> list[etree._Element]:
+    """The section breaks kept inside a copied cover (copy(keep_sections=True)), in order."""
+    out = []
+    for element in elements:
+        for p in ([element] if element.tag == W + "p" else []) + list(element.iter(W + "p")):
+            sect = _sect_of(p)
+            if sect is not None and sect not in out:
+                out.append(sect)
+    return out
+
+
+def apply_layout(target, source) -> None:
+    """The document-wide settings the cover of ``source`` was laid out with: the compatibility options (underline the
+    blanks at the end of a line, balance half- and full-width characters, …), the punctuation compression, the
+    default tab stop, and the fonts it names (with their substitution data). The compatibility mode itself stays the
+    copy's, which the rest of the layout relies on."""
+    if source is None:
+        return
+    src, dst = source.settings.element, target.settings.element
+    src_compat, dst_compat = src.find(W + "compat"), dst.find(W + "compat")
+    if src_compat is not None:
+        if dst_compat is None:
+            dst_compat = el("compat")
+            dst.append(dst_compat)
+        have = {c.tag for c in dst_compat}
+        first_setting = dst_compat.find(W + "compatSetting")
+        for flag in src_compat:
+            if flag.tag == W + "compatSetting" or flag.tag in have:
+                continue
+            if first_setting is not None:
+                first_setting.addprevious(copy.deepcopy(flag))
+            else:
+                dst_compat.append(copy.deepcopy(flag))
+    for tag in ("defaultTabStop", "characterSpacingControl"):
+        wanted, here = src.find(W + tag), dst.find(W + tag)
+        if wanted is not None and here is not None:
+            here.set(W + "val", wanted.get(W + "val"))
+    _merge_fonts(target, source)
+
+
+def _font_table(doc):
+    try:
+        return doc.part.part_related_by(RT.FONT_TABLE)
+    except KeyError:
+        return None
+
+
+def _merge_fonts(target, source) -> None:
+    src_part, dst_part = _font_table(source), _font_table(target)
+    if src_part is None or dst_part is None:
+        return
+    src_root = src_part.element if hasattr(src_part, "element") else etree.fromstring(src_part.blob)
+    dst_root = dst_part.element if hasattr(dst_part, "element") else etree.fromstring(dst_part.blob)
+    have = {f.get(W + "name") for f in dst_root.findall(W + "font")}
+    for font in src_root.findall(W + "font"):
+        if font.get(W + "name") not in have:
+            keep = copy.deepcopy(font)
+            for embedded in [c for c in keep if etree.QName(c).localname.startswith("embed")]:
+                keep.remove(embedded)  # embedded font data refers to parts of the other file
+            dst_root.append(keep)
+    if not hasattr(dst_part, "element"):
+        dst_part._blob = etree.tostring(dst_root, xml_declaration=True, encoding="UTF-8", standalone=True)

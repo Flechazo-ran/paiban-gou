@@ -33,9 +33,12 @@ def make_template(path: Path, png: Path, *, page_break_inside: bool = False) -> 
     run.bold, run.font.size = True, Pt(14)
     doc.add_paragraph().add_run().add_picture(str(png))
     doc.add_paragraph("论文题目（黑体一号加粗居中）")
+    red = doc.add_paragraph().add_run("（论文封面为浅绿色）")
+    red.font.color.rgb = __import__("docx").shared.RGBColor(0xFF, 0, 0)
     table = doc.add_table(rows=2, cols=2)
-    for row, (label, value) in enumerate((("作者姓名：", ""), ("导师姓名：", ""))):
+    for row, (label, value) in enumerate((("作者姓名：", "仿宋_GB2312三号加粗靠下居中"), ("导师姓名：", ""))):
         table.cell(row, 0).text, table.cell(row, 1).text = label, value
+        table.cell(row, 1).paragraphs[0].runs[0].bold = True if value else None
     doc.add_section(WD_SECTION.NEW_PAGE)  # a section break inside the cover
     doc.add_paragraph("English Title")
     doc.add_paragraph("学科名称：        学位级别：硕士")
@@ -165,12 +168,19 @@ def test_the_declaration_comes_from_the_template_with_its_contents_entry(built):
     assert any(w.kind == "declaration" and "模板" in w.message for w in result.warnings)
 
 
-def test_check_accepts_the_copied_cover_and_declaration_and_lists_the_instructions(built):
+def test_check_accepts_the_copied_cover_and_declaration(built):
     out, _ = built
     report = run_check(out, load_profile(SHIPPED))
     assert report.codes(ERROR) == [], report.markdown()
-    manual = [f for f in report.of(MANUAL) if f.code == "manual.cover_instructions"]
-    assert manual and "（黑体一号加粗居中）" in manual[0].message
+
+
+def test_the_instructions_of_the_template_are_taken_out_and_named(built):
+    out, result = built
+    all_texts = texts(out)
+    assert "论文题目" in all_texts and not any("黑体一号加粗居中" in t for t in all_texts)
+    note = next(w.message for w in result.warnings if w.kind == "cover")
+    assert "已删掉模板的说明文字：（黑体一号加粗居中）" in note
+    assert not [f for f in run_check(out, load_profile(SHIPPED)).of(MANUAL) if f.code == "manual.cover_instructions"]
 
 
 def test_a_profile_with_the_users_own_wording_keeps_it(tmp_path, template, make_figures):
@@ -197,3 +207,98 @@ def test_the_command_takes_the_template_and_refuses_a_doc_file(tmp_path, templat
     assert main(["format", str(source), "--school", str(SHIPPED), "--template", str(tmp_path / "无.docx"),
                  "-o", str(tmp_path / "y.docx")]) == 1
     assert "找不到模板" in capsys.readouterr().err
+
+
+def test_a_red_line_and_a_format_only_value_go_and_the_value_cell_keeps_its_format(built):
+    out, _ = built
+    all_texts = texts(out)
+    assert not any("浅绿色" in t for t in all_texts) and not any("仿宋_GB2312" in t for t in all_texts)
+    table = Document(str(out)).tables[0]
+    assert table.cell(0, 0).text == "作者姓名：" and table.cell(0, 1).text == ""
+    mark = table.cell(0, 1).paragraphs[0]._p.find(f"{W}pPr/{W}rPr")
+    assert mark is not None and mark.find(W + "b") is not None  # what the user types there is bold, as the template's
+
+
+def test_the_section_breaks_inside_the_cover_stay_and_the_cover_has_no_header_anywhere(built):
+    out, result = built
+    doc = Document(str(out))
+    keys = [p.key for p in result.plans]
+    assert keys[:2] == ["cover", "cover"]  # the template's cover has a section break inside
+    for section in doc.sections[:2]:
+        assert [p.text for p in section.header.paragraphs] == [""] and "PAGE" not in section.footer._element.xml
+    assert texts(out).index("English Title") > texts(out).index("论文题目")
+
+
+def test_two_columns_and_a_continuous_break_of_a_cover_are_kept(tmp_path, write_png, make_figures):
+    """The BIGC template: 学校代码 and 密级 in two columns at the top, the cover continuing on the same page."""
+    from docx.oxml.ns import qn
+
+    png = tmp_path / "logo.png"
+    write_png(png, 20, 20)
+    doc = Document()
+    doc.add_paragraph("学校代码：10015")
+    doc.add_paragraph("密级：公开")
+    first = doc.sections[0]._sectPr
+    first.find(qn("w:cols")).set(qn("w:num"), "2")
+    second = doc.add_section(WD_SECTION.CONTINUOUS)
+    second._sectPr.find(qn("w:cols")).set(qn("w:num"), "1")
+    doc.add_paragraph("硕士学位论文")
+    doc.add_paragraph("作者姓名：")
+    doc.add_paragraph("导师姓名：")
+    doc.add_section(WD_SECTION.NEW_PAGE)
+    doc.add_paragraph("摘要")
+    template = tmp_path / "two.docx"
+    doc.save(str(template))
+    shutil.copy(ROOT / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
+    out = tmp_path / "out.docx"
+    result = build_from_markdown(tmp_path / "structure.json", load_profile(SHIPPED), out, lists=[], template=template)
+    assert result.problems == []
+    built_doc = Document(str(out))
+    cols = [s._sectPr.find(qn("w:cols")).get(qn("w:num")) for s in built_doc.sections[:2]]
+    kinds = [s._sectPr.find(qn("w:type")) for s in built_doc.sections[:2]]
+    assert cols == ["2", "1"] and kinds[1] is not None and kinds[1].get(qn("w:val")) == "continuous"
+    assert [t for t in texts(out) if t][:3] == ["学校代码：10015", "密级：公开", "硕士学位论文"]
+    cover = list(built_doc.element.body)[:4]
+    assert not [br for b in cover for br in b.iter(f"{W}br") if br.get(f"{W}type") == "page"]  # no page break added
+    errors = run_check(out, load_profile(SHIPPED)).codes(ERROR)
+    assert [c for c in errors if c != "placeholder.left"] == []  # this template has no declaration: its placeholders
+
+
+def test_the_layout_settings_of_the_template_come_along(tmp_path, template, make_figures):
+    from docx.oxml import parse_xml
+
+    doc = Document(str(template))
+    settings = doc.settings.element
+    compat = settings.find(f"{W}compat")
+    if compat is None:
+        compat = parse_xml(f'<w:compat xmlns:w="{W[1:-1]}"/>')
+        settings.append(compat)
+    for flag in ("ulTrailSpace", "balanceSingleByteDoubleByteWidth"):
+        compat.insert(0, parse_xml(f'<w:{flag} xmlns:w="{W[1:-1]}"/>'))
+    doc.save(str(template))
+    shutil.copy(ROOT / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
+    make_figures(tmp_path / "figures")
+    analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
+    out = tmp_path / "out.docx"
+    build_from_markdown(tmp_path / "structure.json", load_profile(SHIPPED), out, lists=[], template=template)
+    flags = {c.tag.split("}")[1] for c in Document(str(out)).settings.element.find(f"{W}compat")}
+    assert {"ulTrailSpace", "balanceSingleByteDoubleByteWidth", "useFELayout"} <= flags
+    mode = Document(str(out)).settings.element.find(f'{W}compat/{W}compatSetting[@{W}name="compatibilityMode"]')
+    assert mode.get(W + "val") == "15"  # the copy's own mode stays
+
+
+def test_strip_instructions_keeps_the_text_around_them():
+    from docx.oxml import parse_xml
+
+    from paiban_gou.build.front_matter import strip_instructions
+
+    ns = f'xmlns:w="{W[1:-1]}"'
+    p = parse_xml(f'<w:p {ns}><w:r><w:t>June, 2022</w:t></w:r><w:r><w:t>（填写实际答辩时间）</w:t></w:r></w:p>')
+    assert strip_instructions(p) == ["（填写实际答辩时间）"] and _text(p) == "June, 2022"
+    p = parse_xml(f'<w:p {ns}><w:r><w:t>全日制/非全日制</w:t></w:r><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr>'
+                  f'<w:t>（二选</w:t></w:r><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>一）</w:t></w:r></w:p>')
+    assert strip_instructions(p) == ["（二选一）"] and _text(p) == "全日制/非全日制"
+    p = parse_xml(f'<w:p {ns}><w:r><w:rPr><w:u w:val="thick"/></w:rPr><w:tab/></w:r><w:r><w:t>学号</w:t></w:r></w:p>')
+    assert strip_instructions(p) == [] and p.find(f".//{W}tab") is not None
