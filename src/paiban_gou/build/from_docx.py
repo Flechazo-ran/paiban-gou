@@ -36,13 +36,13 @@ from paiban_gou.build.docx_renumber import RenumberReport, renumber
 from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
-from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, inner_sections, prepare
+from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, finish_front, prepare
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
 from paiban_gou.layout.declaration import add_declaration
 from paiban_gou.layout.footnotes import _AFTER_FOOTNOTE_PR
 from paiban_gou.layout.package import save_document
-from paiban_gou.layout.sections import SectionPlan, close_section, fill_section, plan_section
+from paiban_gou.layout.sections import SectionPlan, close_section, plan_section
 from paiban_gou.layout.settings import apply_settings
 from paiban_gou.layout.styles import EQUATION_GAP_ID, reference_style_id, style_id, text_style_id
 from paiban_gou.layout.toc import add_list, add_toc
@@ -85,7 +85,6 @@ class _Part:
     header: str
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
-    setup: object = None  # the cover copied from the draft or the template: the page set-up of its source (sectPr)
     grid: object = None  # the declaration copied from them: the section whose grid it was laid out on (sectPr)
 
 
@@ -656,18 +655,17 @@ def missing_parts(profile: Profile, front: dict[str, list[Item]], units: list[_U
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]], units: list[_Unit],
                 lists: list[str]) -> list[_Part]:
     parts: list[_Part] = []
-    if builder.pages.cover:
-        parts.append(_Part("cover", "", lambda: [append_to_body(builder.doc, e) for e in builder.pages.cover], False,
-                           builder.pages.cover_setup))
     by_key: dict[str, list[_Unit]] = {}
     for unit in units:
         by_key.setdefault(unit.key, []).append(unit)
 
     for key in profile.front_order:
         header = profile.part_header(key)
+        if key == "declaration" and builder.pages.declaration_in_file:
+            continue  # it went into the cover file with the cover
         if key == "declaration":  # right after the cover: neither header nor page number
             parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               None, builder.pages.declaration_setup))
+                               builder.pages.declaration_setup))
         elif key in ("abstract", "abstract_en"):
             if not front.get(key) and key not in builder.fill:
                 continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
@@ -710,7 +708,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
         elif key == "declaration":
             parts.append(_Part("body", profile.part_header("declaration"),
                               lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               None, builder.pages.declaration_setup))
+                               builder.pages.declaration_setup))
     return parts
 
 
@@ -872,11 +870,12 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     builder = _Builder(doc, profile, styles, labels)
     builder.pages = prepare(doc, template=template, draft=source,
-                            own_declaration=not declaration_placeholders(profile))
-    if builder.pages.cover:  # the dropped start of the draft is not "no cover" any more
+                            own_declaration=not declaration_placeholders(profile),
+                            declaration_in_front=profile.declaration_in_front)
+    if builder.pages.cover_source is not None:  # the dropped start of the draft is not "no cover" any more
         dropped = [w for w in warnings if w.kind == "cover"]
         warnings = [w for w in warnings if w.kind != "cover"]
-        if dropped and template is not None and not any("初稿自己的" in m for _, m in builder.pages.notes):
+        if dropped and builder.pages.cover_source[0] == "模板":
             warnings.append(BuildWarning("cover", "初稿开头这几块不像填好的封面，没有排进副本，封面用的是模板的",
                                          dropped[0].location))
     warnings += [BuildWarning(kind, message) for kind, message in builder.pages.notes]
@@ -897,17 +896,8 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
                 append_to_body(doc, marker)
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
-        if part.setup is not None:  # a copied cover: the section breaks inside it come first
-            for inner in inner_sections(builder.pages.cover):
-                inner_plan = plan_section(profile, "cover", "", previous_group)
-                fill_section(inner, doc, profile, inner_plan)
-                plans.append(inner_plan)
-                previous_group = "cover"
-            plan = plan_section(profile, part.group, part.header, previous_group)
         section = close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
-        if part.setup is not None:
-            apply_setup(section._sectPr, part.setup)
-        elif part.grid is not None:
+        if part.grid is not None:
             apply_setup(section._sectPr, part.grid, tags=("docGrid",))
         plans.append(plan)
 
@@ -924,9 +914,13 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     _restore_note_settings(doc, old_settings)
     if builder.pages.layout_source is not None and builder.pages.layout_source is not doc:
         apply_layout(doc, builder.pages.layout_source)
+    front = finish_front(builder.pages, doc, output, builder.warnings)
     drop_unreferenced_relationships(doc.part, doc.element)
     settings_part = next(rel.target_part for rel in doc.part.rels.values() if rel.reltype == RT.SETTINGS)
     drop_unreferenced_relationships(settings_part, settings_part.element)
     problems, written = _save_checked(doc, output, profile, plans, lists)
+    if not written and front is not None:
+        front.unlink(missing_ok=True)  # the thesis was not written: no cover file without it
+        front = None
     return DocxBuildResult(output, builder.warnings, plans, problems, lists, written=written, renumber=report,
-                           placeholders=[m.name for m in fill])
+                           placeholders=[m.name for m in fill], front_file=front)

@@ -9,7 +9,7 @@ from typing import Callable, Optional
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_preflight import find_textboxes
-from paiban_gou.build.front_matter import instructions
+from paiban_gou.build.front_matter import front_file_of, instructions
 from paiban_gou.analyze.docx_reader import W, is_formula_object, norm
 from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
@@ -58,6 +58,10 @@ def check_declaration(ctx: Context) -> None:
     paragraphs = [b for b in ctx.blocks if not b.is_table]
     start = next((i for i, b in enumerate(paragraphs) if norm(b.text) == wanted[0]), None)
     if start is None:
+        front = front_file_of(ctx.doc)
+        if front and ctx.profile.declaration_in_front:  # it went with the cover into a file of its own
+            ctx.report.add(MANUAL, "manual.front_file", f"封面和声明页在单独的文件 {front} 里，交稿时放在论文最前面")
+            return
         ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
         return
     if any(DECLARATION_PLACEHOLDER_RE.search(f.text) for f in declaration.fragments):
@@ -119,6 +123,9 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
 def add_manual_items(ctx: Context) -> None:
     """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
     report, blocks = ctx.report, ctx.blocks
+    front = front_file_of(ctx.doc)
+    if front and not ctx.profile.declaration_in_front:
+        report.add(MANUAL, "manual.front_file", f"封面在单独的文件 {front} 里，交稿时放在论文最前面")
     cover = []  # the blocks before the abstract or the contents that analyze discards: the cover
     for block in blocks:
         if block.role != "discard" or pat.CONTINUED_RE.match(norm(block.text)) or _front_title(ctx, block):
