@@ -879,12 +879,12 @@ def finish_front(pages: Pages, doc, output: Path, warnings: list) -> Optional[Pa
 
     if pages.cover_source is None:
         return None
-    from paiban_gou.backup import make_backup
+    from paiban_gou.backup import make_backup, work_folder
 
     label, found = pages.cover_source
     path = front_file_name(output)
     refuse_overwrite(path, found.source)
-    backup = make_backup(path) if path.is_file() else None  # the user may have filled in the old one
+    backup = make_backup(path, work_folder(output)) if path.is_file() else None  # the user may have filled it in
     removed = write_front_file(pages, path)
     mark_front_file(doc, path.name)
     what = "封面和声明页" if pages.declaration_in_file else "封面"
@@ -896,6 +896,6 @@ def finish_front(pages: Pages, doc, output: Path, warnings: list) -> Optional[Pa
             message += "。已删掉模板的说明文字：" + "、".join(dict.fromkeys(removed))
     message += "。交稿时放在论文最前面（打印时一起打，或导出 PDF 后合并）"
     if backup is not None:
-        message += f"。原来的 {path.name} 已备份到 {backup.name}，里面填过的信息请从备份里抄回来"
+        message += f"。原来的 {path.name} 已备份到 {backup.parent.name}/{backup.name}，里面填过的信息请从备份里抄回来"
     warnings.append(BuildWarning("cover", message))
     return path

@@ -42,7 +42,7 @@ def test_the_command_prints_the_summary_and_writes_the_list_next_to_the_output(r
     code = main(["build", str(result.structure), "--school", "bigc", "-o", str(out), "--partial"])
     printed = capsys.readouterr()
     assert code == 0
-    listing = tmp_path / "cli_out.renumber.txt"
+    listing = tmp_path / "cli_out过程" / "cli_out.renumber.txt"
     assert "重新编号：4 个表题、2 个图题、0 个公式；改了正文引用 1 处，未改 0 处" in printed.out
     assert str(listing) in printed.out
     assert "表1 → 表5-1" in listing.read_text(encoding="utf-8")

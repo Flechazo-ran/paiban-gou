@@ -31,14 +31,14 @@ def md(tmp_path, root, make_figures):
 def test_a_second_format_keeps_the_first_output(md, tmp_path, capsys):
     assert main(["format", str(md), "--school", "bigc"]) == 0
     first = (tmp_path / "thesis_排版.docx").read_bytes()
-    assert not (tmp_path / "thesis_排版.bak.docx").exists()
+    assert not (tmp_path / "thesis_排版过程" / "thesis_排版.bak.docx").exists()
     capsys.readouterr()
     assert main(["format", str(md), "--school", "bigc"]) == 0
     out = capsys.readouterr().out
-    backup = tmp_path / "thesis_排版.bak.docx"
+    backup = tmp_path / "thesis_排版过程" / "thesis_排版.bak.docx"
     assert backup.read_bytes() == first and str(backup) in out
     assert main(["format", str(md), "--school", "bigc"]) == 0
-    assert (tmp_path / "thesis_排版.bak.2.docx").is_file() and backup.read_bytes() == first
+    assert (tmp_path / "thesis_排版过程" / "thesis_排版.bak.2.docx").is_file() and backup.read_bytes() == first
 
 
 def test_the_build_command_backs_up_the_same_way(md, tmp_path, capsys):
@@ -48,8 +48,8 @@ def test_the_build_command_backs_up_the_same_way(md, tmp_path, capsys):
     first = output.read_bytes()
     capsys.readouterr()
     assert main(["build", str(structure), "--school", "bigc", "-o", str(output)]) == 0
-    assert (tmp_path / "t.bak.docx").read_bytes() == first
-    assert str(tmp_path / "t.bak.docx") in capsys.readouterr().out
+    assert (tmp_path / "t过程" / "t.bak.docx").read_bytes() == first
+    assert str(tmp_path / "t过程" / "t.bak.docx") in capsys.readouterr().out
 
 
 def test_a_failed_build_leaves_the_old_output_alone_and_makes_no_backup(md, tmp_path, monkeypatch):
@@ -62,7 +62,7 @@ def test_a_failed_build_leaves_the_old_output_alone_and_makes_no_backup(md, tmp_
 
     monkeypatch.setattr(cli, "build_from_markdown", broken)
     assert main(["format", str(md), "--school", "bigc"]) == 1
-    assert output.read_bytes() == before and not list(tmp_path.glob("*.bak*.docx"))
+    assert output.read_bytes() == before and not list(tmp_path.glob("**/*.bak*.docx"))
 
 
 class FakeReport:
@@ -84,5 +84,5 @@ def test_format_exit_codes_tell_the_cases_apart(md, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "build_from_markdown", lambda *a, **k: (_ for _ in ()).throw(BuildError("x")))
     assert main(["format", str(md), "--school", "bigc"]) == 1  # the build failed
     monkeypatch.setattr(cli, "_analyze", lambda args: 1)
-    (tmp_path / "thesis_排版.structure.json").unlink()
+    (tmp_path / "thesis_排版过程" / "thesis_排版.structure.json").unlink()
     assert main(["format", str(md), "--school", "bigc"]) == 1  # analyze failed

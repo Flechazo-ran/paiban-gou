@@ -58,6 +58,8 @@ paiban-gou build structure.json --school bigc -o draft_formatted.docx   # build
 paiban-gou check draft_formatted.docx --school bigc -o report.md        # and check
 ```
 
+Next to the draft `format` leaves only what you hand in: `thesis_排版.docx` and, with a cover, `thesis_排版_封面.docx`. The check report, `structure.json`, the renumbering list, the backups and the PDFs used for continued tables go into the folder `thesis_排版过程/` next to them.
+
 `format` exit codes: 0 done and no errors; 1 not built (school or degree not found, analyze or build failed); 2 usage error; 3 no longer used (uncertain blocks are built as guessed and listed as `[guess]` warnings); 4 built, but `check` found errors. `check` exits 0 or 1.
 
 ## Schools

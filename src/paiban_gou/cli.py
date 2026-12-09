@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from paiban_gou import __version__
-from paiban_gou.backup import make_backup
+from paiban_gou.backup import keep_aside, make_backup, work_folder
 from paiban_gou.analyze.docx_analyzer import analyze_docx
 from paiban_gou.analyze.markdown_analyzer import analyze_markdown
 from paiban_gou.build.continued import continue_tables
@@ -59,11 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--structure", help="这个文件自己的 structure.json（sha256 要对得上），给了就用它里面确认过的角色")
     check.add_argument("-o", "--output", help="报告（.md）的输出路径，不给就打印到屏幕")
     tables = sub.add_parser("continue-tables",
-                            help="续表：读 WPS 导出的 PDF，把跨页的表在断开处拆成续表，输出 <原名>_续表.docx")
+                            help="续表：读 WPS 导出的 PDF，把跨页的表在断开处拆成续表，直接改这个文件（旧的备份进过程文件夹）")
     tables.add_argument("docx", help="排版后的 .docx（在 WPS 里打开、更新、保存过的也行）")
     tables.add_argument("--school", required=True, help=SCHOOL_HELP)
     tables.add_argument("--pdf", help="用 WPS 或 Word 从这个 docx 导出的 PDF，默认是 docx 旁边同名的 .pdf")
-    tables.add_argument("-o", "--output", help="输出的 .docx，默认 <原名>_续表.docx（输入已经是它时，先备份再改）")
+    tables.add_argument("-o", "--output", help="输出的 .docx，默认就是输入的文件（先备份进 <原名>过程/ 再改）")
     fmt = sub.add_parser("format", help="依次执行 analyze、build、check；程序没把握的块按猜测排版，在警告里列出")
     fmt.add_argument("input", help="Markdown（.md）或 Word 初稿（.docx）")
     fmt.add_argument("--school", required=True, help=SCHOOL_HELP)
@@ -108,7 +108,8 @@ def _format(args) -> int:
     _load(args.school)  # first: a school that cannot be found stops the run before anything is written
     source = Path(args.input)
     output = Path(args.output) if args.output else source.with_name(f"{source.stem}_排版.docx")
-    structure_path = output.with_suffix(".structure.json")
+    work = work_folder(output)
+    structure_path = work / f"{output.stem}.structure.json"
     reused = _reusable(structure_path, source)
     if reused:
         print(f"沿用 {structure_path}（源文件没有变，里面确认过的角色都保留）")
@@ -123,7 +124,8 @@ def _format(args) -> int:
     if code:
         return code
     failed = _check(argparse.Namespace(docx=str(output), school=args.school, structure=None,
-                                       output=str(output.with_suffix(".check.md")), say_school=False))
+                                       output=str(work / f"{output.stem}.check.md"), say_school=False))
+    print(f"检查报告、structure.json 和备份在 {work.name}/ 里，交稿不用管它们")
     return EXIT_CHECK_ERRORS if failed else 0
 
 
@@ -158,37 +160,39 @@ def _continue_tables(args) -> int:
         print(f"错误：找不到 PDF {pdf}。请用 WPS 打开 {source.name}，按 F9 更新，保存，再「输出为 PDF」存在它旁边"
               "（文件名不改），然后重新运行", file=sys.stderr)
         return 1
-    base = source.stem[: -len("_续表")] if source.stem.endswith("_续表") else source.stem
-    output = Path(args.output) if args.output else source.with_name(f"{base}_续表.docx")
+    output = Path(args.output) if args.output else source
     in_place = output.resolve() == source.resolve()
     if not in_place:
         refuse_overwrite(output, pdf)
-    backup = make_backup(source) if in_place else (make_backup(output) if output.is_file() else None)
+    work = work_folder(output)
+    backup = make_backup(source, work) if in_place else (make_backup(output, work) if output.is_file() else None)
     result = continue_tables(source, pdf, profile, output)
     for label in result.not_found:
         print(f"警告：{label} 在 PDF 里没找到，没有处理。请核对 PDF 是不是从 {source.name} 导出的", file=sys.stderr)
     if result.output is None:
         if backup is not None:
             backup.unlink(missing_ok=True)
-        print("PDF 里没有跨页的表，不用拆，没有写新文件。")
+        print(f"PDF 里没有跨页的表，不用拆，{source.name} 没有改动。")
         return 0
+    # the PDF next to the file no longer matches it: out of the way of the one to hand in (one given with --pdf stays)
+    used = keep_aside(pdf, work, "续表前") if args.pdf is None else None
     if backup is not None:
-        print(f"原来的 {source if in_place else output} 已备份到 {backup}")
+        print(f"原来的 {source.name if in_place else output.name} 已备份到 {backup}")
     for split in result.splits:
         print(f"已拆开 {split.label}：前 {split.rows_before} 行留在上一页，后 {split.rows_after} 行做成续表，从第 {split.page} 页开始")
     for label in result.moved:
         print(f"{label} 在页尾只放得下表头和不到 2 行：已让整张表从下一页开始，不拆开")
-    print(f"已生成 {result.output}")
+    print(f"已写入 {result.output}" + (f"；用过的 PDF 挪到了 {work.name}/{used.name}" if used else ""))
     _check(argparse.Namespace(docx=str(result.output), school=args.school, structure=None,
-                              output=str(result.output.with_suffix(".check.md")), say_school=False))
+                              output=str(work / f"{result.output.stem}.check.md"), say_school=False))
+    name = result.output.name
     if result.deferred:
         listing = "、".join(dict.fromkeys(result.deferred))
         print(f"还有 {len(set(result.deferred))} 张表（{listing}）要等前面的表拆好后重新算断开的位置："
-              f"请用 WPS 打开 {result.output.name}，按 F9 更新，保存，再「输出为 PDF」（文件名不改），然后运行同一条命令，"
-              f"输入换成 {result.output.name}")
+              f"请用 WPS 打开 {name}，按 F9 更新，保存，再「输出为 PDF」（文件名不改），然后运行同一条命令")
         return EXIT_AGAIN
-    print(f"跨页的表都拆好了。请用 WPS 打开 {result.output.name}，按 F9 更新，再「输出为 PDF」看一遍；"
-          "如果还有表断在页中间，再运行一次同一条命令（输入换成它）")
+    print(f"跨页的表都拆好了。请用 WPS 打开 {name}，按 F9 更新，再「输出为 PDF」看一遍；"
+          "如果还有表断在页中间，再运行一次同一条命令")
     return 0
 
 
@@ -257,7 +261,8 @@ def _build(args) -> int:
     output = Path(args.output)
     refuse_overwrite(output, structure_path, (structure_path.parent / load_structure(structure_path).source),
                      *([template] if template else []))
-    backup = make_backup(output) if output.is_file() else None  # a copy: when the build fails the old file is still there
+    work = work_folder(output)
+    backup = make_backup(output, work) if output.is_file() else None  # a copy: when the build fails the old one is kept
     try:
         if word:
             result = build_from_docx(structure_path, profile, output, lists, args.partial, template=template)
@@ -278,7 +283,8 @@ def _build(args) -> int:
     if written and report is not None and (report.events or report.refs_left):
         print(report.summary())
         if report.events:  # the list of every change goes next to the output, so the screen stays readable
-            listing = Path(args.output).with_suffix(".renumber.txt")
+            listing = work / f"{output.stem}.renumber.txt"
+            listing.parent.mkdir(parents=True, exist_ok=True)
             listing.write_text(report.summary() + "\n" + "\n".join(report.lines()) + "\n", encoding="utf-8")
             print(f"逐条改动写在 {listing}")
     for warning in result.warnings:
