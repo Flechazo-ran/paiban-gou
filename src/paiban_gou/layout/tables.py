@@ -7,6 +7,7 @@ overridden by cell-level ``nil``.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -107,18 +108,55 @@ def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableC
                 p.append(node)
             tr.append(el("tc", tcpr, p))
         tbl.append(tr)
-    keep_rows_together(tbl)
+    keep_rows_together(tbl, profile)
     append_to_body(doc, tbl)
     return tbl
 
 
-def keep_rows_together(tbl: etree._Element) -> None:
-    """``keepNext`` on the paragraphs of every row but the last: a table that fits on one page is moved to the
-    next page whole instead of being split (the caption already keeps with the table). A table longer than a page
-    still breaks; its continuation ("续表") is left to the user, as check says.
+#: a table estimated at no more than this share of the text height is kept on one page (moved whole to the next
+#: page when it does not fit); a longer one breaks where the page ends, and its continuation (续表) is left to the user
+SHORT_TABLE_SHARE = 0.25
+
+
+def _text_em(text: str) -> float:
+    """Width of ``text`` in ems: a CJK character is one, anything else about half."""
+    return sum(1.0 if ord(ch) > 0x2E7F else 0.5 for ch in text)
+
+
+def estimated_height_pt(tbl: etree._Element, profile: Profile) -> float:
+    """A rough height of ``tbl`` (rows only): every row is as high as its fullest cell, wrapped at the cell width,
+    one line of table text at least, and no lower than the profile's minimum row height."""
+    spec = profile.styles["table_text"]
+    line = spec.size * 1.3  # single spacing of a CJK font
+    minimum = profile.table.row_height.pt() if profile.table.row_height is not None else 0.0
+    total = 0.0
+    for row in tbl.findall(W + "tr"):
+        tallest = line
+        for cell in row.findall(W + "tc"):
+            width = cell.find(f"{W}tcPr/{W}tcW")
+            dxa = width is not None and width.get(W + "type", "dxa") == "dxa" and width.get(W + "w", "").isdigit()
+            width_em = int(width.get(W + "w")) / 20 / spec.size if dxa else 0.0  # unknown width: one line a paragraph
+            lines = 0
+            for p in cell.findall(W + "p"):
+                em = _text_em("".join(t.text or "" for t in p.iter(W + "t")))
+                lines += max(1, math.ceil(em / width_em)) if width_em >= 1 else 1
+            tallest = max(tallest, lines * line)
+        total += max(tallest, minimum)
+    return total
+
+
+def keep_rows_together(tbl: etree._Element, profile: Profile) -> bool:
+    """For a short table (SHORT_TABLE_SHARE of the text height at most): ``keepNext`` on the paragraphs of every row
+    but the last, so the table is moved to the next page whole instead of being split (the caption already keeps
+    with the table). A longer table is left to break where the page ends: moving it whole would leave a large gap.
+    Returns whether the rows were kept together.
 
     Only the rows of ``tbl`` itself: a nested table is part of its cell. The mark goes right after ``pStyle``,
     where the schema wants it; the last row has none, or the table would be held to the paragraph after it."""
+    page = profile.page
+    text_height = page.height.pt() - page.margin_top.pt() - page.margin_bottom.pt()
+    if estimated_height_pt(tbl, profile) > SHORT_TABLE_SHARE * text_height:
+        return False
     rows = tbl.findall(W + "tr")
     for row in rows[:-1]:
         for cell in row.findall(W + "tc"):
@@ -134,3 +172,4 @@ def keep_rows_together(tbl: etree._Element) -> None:
                     style.addnext(el("keepNext"))
                 else:
                     ppr.insert(0, el("keepNext"))
+    return True

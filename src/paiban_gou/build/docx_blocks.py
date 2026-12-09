@@ -527,7 +527,7 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, me
     for p in tbl.iter(W + "p"):
         if not in_textbox(p):
             clean_paragraph(p, style_id("table_text"), styles, keep_numbering=True)
-    keep_rows_together(tbl)
+    keep_rows_together(tbl, profile)
     for shading in list(tbl.iter(W + "shd")):  # cells, rows (tblPrEx), nested tables: no background colour
         shading.getparent().remove(shading)
     return header_rows
