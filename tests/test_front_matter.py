@@ -302,3 +302,32 @@ def test_strip_instructions_keeps_the_text_around_them():
     assert strip_instructions(p) == ["（二选一）"] and _text(p) == "全日制/非全日制"
     p = parse_xml(f'<w:p {ns}><w:r><w:rPr><w:u w:val="thick"/></w:rPr><w:tab/></w:r><w:r><w:t>学号</w:t></w:r></w:p>')
     assert strip_instructions(p) == [] and p.find(f".//{W}tab") is not None
+
+
+def test_copied_titles_are_not_in_the_contents_and_keep_their_absolute_indents():
+    """The BIGC template's declaration titles have an outline level (the contents listed them besides the profile's
+    one TC entry); WUST indents its title in characters, which the copy's Normal size would widen."""
+    from docx.oxml import parse_xml
+
+    from paiban_gou.build.front_matter import fix_units
+
+    ns = f'xmlns:w="{W[1:-1]}"'
+    p = parse_xml(f'<w:p {ns}><w:pPr><w:spacing w:before="0" w:beforeLines="50"/><w:ind w:left="1132" w:leftChars="534"'
+                  f' w:firstLineChars="200"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>独创性声明</w:t></w:r></w:p>')
+    fix_units(p)
+    ind, spacing = p.find(f"{W}pPr/{W}ind"), p.find(f"{W}pPr/{W}spacing")
+    assert ind.get(W + "leftChars") is None and ind.get(W + "left") == "1132"
+    assert ind.get(W + "firstLineChars") == "200"  # no absolute value next to it: kept
+    assert spacing.get(W + "beforeLines") is None and p.find(f"{W}pPr/{W}outlineLvl") is None
+
+
+def test_the_character_grid_keeps_the_pitch_of_the_template():
+    """pitch = Normal size + charSpace/4096: the WUST template has Normal 10.5 pt and charSpace 614; the copy's Normal
+    is 12 pt, so charSpace becomes 614 - 1.5 * 4096."""
+    from docx.oxml import parse_xml
+
+    from paiban_gou.build.front_matter import compensate_grid
+
+    sect = parse_xml(f'<w:sectPr xmlns:w="{W[1:-1]}"><w:docGrid w:type="linesAndChars" w:linePitch="312" w:charSpace="614"/></w:sectPr>')
+    compensate_grid(sect, 10.5, 12)
+    assert sect.find(f"{W}docGrid").get(W + "charSpace") == str(614 - 6144)

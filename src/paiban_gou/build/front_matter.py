@@ -381,6 +381,52 @@ def instructions(blocks) -> list[str]:
 
 # -- copying into the formatted copy ------------------------------------------------------------------------------
 
+#: an indent or spacing in character or line units, and the absolute value Word wrote next to it
+_RELATIVE = (("leftChars", "left"), ("startChars", "start"), ("rightChars", "right"), ("endChars", "end"),
+             ("firstLineChars", "firstLine"), ("hangingChars", "hanging"), ("beforeLines", "before"),
+             ("afterLines", "after"))
+
+
+def fix_units(node: etree._Element) -> None:
+    """Indents and spacing in characters or lines (leftChars, firstLineChars, beforeLines…) depend on the Normal style
+    of the document they are in: one character is its font size plus the grid's spacing. In the copy the Normal style
+    is the thesis's, so 7.5 characters would come out wider. Where the source also wrote the absolute value (Word and
+    WPS always do), the relative one goes and the absolute one, as the source laid it out, stays. Outline levels go
+    too: the copied titles are not thesis headings, and the contents must not list them."""
+    for tag in ("ind", "spacing"):
+        for element in node.iter(W + tag):
+            for relative, absolute in _RELATIVE:
+                if element.get(W + relative) is not None and element.get(W + absolute) is not None:
+                    del element.attrib[W + relative]
+    for level in list(node.iter(W + "outlineLvl")):
+        level.getparent().remove(level)
+
+
+def normal_size(doc) -> float:
+    """The font size (pt) of the document's default paragraph style, which the character grid is measured in."""
+    styles = doc.styles.element
+    for style in styles.findall(W + "style"):
+        if style.get(W + "type") == "paragraph" and style.get(W + "default") in ("1", "true", "on"):
+            size = style.find(f"{W}rPr/{W}sz")
+            if size is not None and (size.get(W + "val") or "").isdigit():
+                return int(size.get(W + "val")) / 2
+            break
+    size = styles.find(f"{W}docDefaults/{W}rPrDefault/{W}rPr/{W}sz")
+    if size is not None and (size.get(W + "val") or "").isdigit():
+        return int(size.get(W + "val")) / 2
+    return 10.0
+
+
+def compensate_grid(sect: etree._Element, source_normal: float, target_normal: float) -> None:
+    """A character grid's pitch is the Normal size plus charSpace/4096 pt: with the copy's Normal size, charSpace is
+    changed so the pitch is the one of the source, and a line holds as many characters as in the template."""
+    grid = sect.find(W + "docGrid")
+    if grid is None or grid.get(W + "type") not in ("linesAndChars", "snapToChars"):
+        return
+    space = int(grid.get(W + "charSpace") or 0)
+    grid.set(W + "charSpace", str(space + round((source_normal - target_normal) * 4096)))
+
+
 def _theme_fonts(doc) -> dict[str, str]:
     """minorHAnsi -> the font name, from the theme of ``doc`` ({} when it has none)."""
     try:
@@ -430,6 +476,7 @@ class Copier:
         self.parts: dict[str, Part] = {}  # source partname -> the copy in the target
         self.dropped: list[str] = []  # what could not come along, for a warning
         self.removed: list[str] = []  # the template's instructions taken out (strip_instructions)
+        self.source_normal = normal_size(source)
         self.theme = _theme_fonts(source)
         self._source_styles = {s.get(W + "styleId"): s for s in source.styles.element.findall(W + "style")}
         defaults = source.styles.element.find(W + "docDefaults")
@@ -491,6 +538,7 @@ class Copier:
                 style.remove(following)
         for numbering in list(style.iter(W + "numPr")):
             numbering.getparent().remove(numbering)
+        fix_units(style)
         if based is None and style.get(W + "type") in ("paragraph", "character", "table"):
             self._fold_defaults(style)
         _resolve_fonts(style, self.theme)
@@ -581,6 +629,7 @@ class Copier:
             self._clean(node)
             if strip:
                 self.removed += strip_instructions(node)
+            fix_units(node)
             for p in ([node] if node.tag == W + "p" else []) + list(node.iter(W + "p"))[1 if node.tag == W + "p" else 0:]:
                 self._paragraph(p, default, keep_sections)
             for ref in node.iter(W + "rStyle"):
@@ -693,6 +742,8 @@ class Pages:
     declaration_setup: Optional[etree._Element] = None
     #: the file the cover came from: its layout settings (compat options, punctuation, fonts) go into the copy too
     layout_source: object = None
+    cover_normal: float = 0.0  # Normal size (pt) of the file the cover came from, for its character grid
+    declaration_normal: float = 0.0
     notes: list[tuple[str, str]] = field(default_factory=list)  # (kind, message) for the warnings of the build
 
 
@@ -726,6 +777,7 @@ def prepare(target, *, template: Optional[Path], draft: Optional[Path], own_decl
             last_block.find(W + "pPr").remove(_sect_of(last_block))
         pages.cover_setup = copy.deepcopy(found.cover_setup) if found.cover_setup is not None else None
         pages.layout_source = found.doc
+        pages.cover_normal = c.source_normal
         first, last = found.cover_blocks
         if label == "初稿":
             pages.notes.append(("cover", f"封面用的是初稿自己的（第 {first}～{last} 个块），原样保留，没有改格式"))
@@ -741,6 +793,7 @@ def prepare(target, *, template: Optional[Path], draft: Optional[Path], own_decl
     if declaration is not None:
         label, found = declaration
         pages.declaration = copier(label, found).copy(found.declaration, strip=label == "模板")
+        pages.declaration_normal = copier(label, found).source_normal
         pages.declaration_setup = copy.deepcopy(found.declaration_setup) if found.declaration_setup is not None else None
         where = "初稿自己的" if label == "初稿" else f"模板 {found.source.name} 里的"
         pages.notes.append(("declaration", f"声明页用的是{where}，原文原样搬过来了；签名、日期请打印后手写"))
