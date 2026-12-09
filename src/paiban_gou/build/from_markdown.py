@@ -11,7 +11,8 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, inner_sections, prepare
+from paiban_gou.build.front_matter import (Pages, apply_layout, apply_setup, compensate_grid, inner_sections,
+                                            normal_size, prepare)
 from paiban_gou.build.inline import InlineContext, plain_text, render_inline
 from paiban_gou.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from paiban_gou.build.selfcheck import selfcheck
@@ -410,14 +411,17 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
             for inner in inner_sections(builder.pages.cover):
                 inner_plan = plan_section(profile, "cover", "", previous_group)
                 fill_section(inner, builder.doc, profile, inner_plan)
+                compensate_grid(inner, builder.pages.cover_normal, normal_size(builder.doc))
                 plans.append(inner_plan)
                 previous_group = "cover"
             plan = plan_section(profile, part.group, part.header, previous_group)
         section = close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         if part.setup is not None:
             apply_setup(section._sectPr, part.setup)
+            compensate_grid(section._sectPr, builder.pages.cover_normal, normal_size(builder.doc))
         elif part.grid is not None:
             apply_setup(section._sectPr, part.grid, tags=("docGrid",))
+            compensate_grid(section._sectPr, builder.pages.declaration_normal, normal_size(builder.doc))
         plans.append(plan)
 
     for label in dict.fromkeys([*parsed.unreferenced_footnotes, *parsed.footnotes]):
