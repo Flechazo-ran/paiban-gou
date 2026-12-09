@@ -162,3 +162,12 @@ def test_a_profile_without_title_spacer_writes_none(root, tmp_path, make_figures
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     result = build_from_markdown(tmp_path / "structure.json", load_profile("bigc"), tmp_path / "bigc.docx", lists=[])
     assert result.problems == [] and "ThesisTitleSpacer" not in Document(str(tmp_path / "bigc.docx")).element.xml
+
+
+def test_the_rows_of_a_table_keep_together_except_the_last(built):
+    """A short table is moved to the next page whole instead of split across two (seen in WPS, 2026-12-09)."""
+    for table in Document(str(built[0])).tables:
+        rows = table._tbl.findall(f"{W}tr")
+        keeps = [all(p.find(f"{W}pPr/{W}keepNext") is not None for p in row.iter(f"{W}p")) for row in rows]
+        assert keeps[:-1] == [True] * (len(rows) - 1) and not any(
+            p.find(f"{W}pPr/{W}keepNext") is not None for p in rows[-1].iter(f"{W}p"))

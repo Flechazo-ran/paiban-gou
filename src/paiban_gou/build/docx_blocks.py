@@ -21,7 +21,7 @@ from paiban_gou.build.docx_text import (
 )
 from paiban_gou.layout.equations import _cell, _no_border_table, table_widths, truncation_warning
 from paiban_gou.layout.styles import reference_style_id, style_id
-from paiban_gou.layout.tables import _boundaries, _edge
+from paiban_gou.layout.tables import _boundaries, _edge, keep_rows_together
 from paiban_gou.layout.xmlutil import el, tab_run, text_run
 from paiban_gou.profile import Profile
 
@@ -527,6 +527,7 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, me
     for p in tbl.iter(W + "p"):
         if not in_textbox(p):
             clean_paragraph(p, style_id("table_text"), styles, keep_numbering=True)
+    keep_rows_together(tbl)
     for shading in list(tbl.iter(W + "shd")):  # cells, rows (tblPrEx), nested tables: no background colour
         shading.getparent().remove(shading)
     return header_rows
