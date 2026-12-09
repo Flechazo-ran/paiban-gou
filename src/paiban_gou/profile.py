@@ -440,16 +440,36 @@ STYLE_KEYS = (
     "decl_body", "decl_line",
 )
 #: styles a profile may leave out, and the style used in their place
-OPTIONAL_STYLES = {"abstract_body": "body", "abstract_en_body": "abstract_body"}
+#: optional style -> the style used in its place when the profile leaves it out (None: nothing is written instead).
+#: title_spacer: an empty paragraph above every level-1 title (摘要, 目录, the chapters, 参考文献, …), for schools
+#: whose template asks for a blank line there; space before a title is dropped at the top of a page, a paragraph is not.
+OPTIONAL_STYLES: dict[str, Optional[str]] = {"abstract_body": "body", "abstract_en_body": "abstract_body",
+                                             "title_spacer": None}
 FRONT_PARTS = ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")
 BACK_PARTS = ("references", "appendix", "acknowledgement", "declaration")
 #: may stand in front_order (as its first entry: right after the cover, without a page number) or in back_order
 MOVABLE_PARTS = ("declaration",)
 
 
+class Match(_Model):
+    """How a user names this profile in plain words (北京印刷学院专硕, 武科大): see paiban_gou.schools."""
+    names: list[str]  # the school's full name first, then short names and the English abbreviation
+    degree: Literal["本科", "硕士", "博士"]
+    kinds: list[Literal["学术", "专业"]] = ["学术", "专业"]  # the degree types this profile serves
+
+    @model_validator(mode="after")
+    def _check(self):
+        if not self.names or not all(n.strip() for n in self.names):
+            raise ValueError("names 至少写一个学校名，不能有空的")
+        if not self.kinds:
+            raise ValueError("kinds 至少写一个：学术、专业")
+        return self
+
+
 class Profile(_Model):
     school: str
     name: str
+    match: Optional[Match] = None
     page: Page
     fonts: Fonts
     header: HeaderCfg
@@ -513,6 +533,11 @@ class Profile(_Model):
     def declaration_in_front(self) -> bool:
         """The declaration page comes right after the cover, before the abstract, and has no page number."""
         return "declaration" in self.front_order
+
+    @property
+    def title_spacer(self) -> bool:
+        """Whether an empty paragraph (styles.title_spacer) goes above every level-1 title."""
+        return "title_spacer" in self.styles
 
     def style_key(self, key: str) -> str:
         """``key`` itself, or for an optional style the profile leaves out, the style used in its place."""
@@ -628,14 +653,17 @@ def schools_dir() -> Path:
 
 
 def load_profile(school: str | Path) -> Profile:
-    """Load a profile by school name (``bigc``) or by path to a profile.yaml."""
+    """Load a profile by its folder name (``bigc``), by plain words (``北京印刷学院专硕``, see paiban_gou.schools)
+    or by path to a profile.yaml."""
     candidate = Path(school)
-    path = candidate if candidate.suffix in (".yaml", ".yml") else schools_dir() / str(school) / "profile.yaml"
-    if not path.is_file():
-        if candidate.suffix in (".yaml", ".yml"):
+    if candidate.suffix in (".yaml", ".yml"):
+        path = candidate
+        if not path.is_file():
             raise ProfileError(path, [ProfileIssue("", None, "找不到配置文件")])
-        available = sorted(p.parent.name for p in schools_dir().glob("*/profile.yaml"))
-        raise ProfileError(path, [ProfileIssue("", None, f"找不到学校「{school}」，可用的学校：{'、'.join(available) or '（无）'}")])
+    else:
+        from paiban_gou.schools import resolve  # the plain-words lookup reads the shipped profiles
+
+        path = resolve(str(school))
     profile = _validate(Profile, path, path.read_text(encoding="utf-8"))
     decl_path = path.parent / profile.declaration_file
     if not decl_path.is_file():

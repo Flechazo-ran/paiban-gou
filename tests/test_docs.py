@@ -17,7 +17,7 @@ def test_readme_has_the_sections_and_the_english_summary():
     assert "不能代替 Word 和 WPS 的人工验收" in README
     assert "没有在 Word 里验证过" in README
     assert "未实测" in README  # the Codex part
-    assert README.count("待实测") == 4  # Claude Code, Codex, WorkBuddy, Doubao: not tested yet
+    assert README.count("待实测") == 3  # Claude Code, Codex, Doubao: not tested yet (WorkBuddy: once, 2026-12-09)
 
 
 def test_readme_links_point_at_files_that_exist():

@@ -150,7 +150,7 @@ def test_unknown_school_error_names_the_school_and_lists_the_available_ones():
 
     with pytest.raises(ProfileError) as exc:
         load_profile("bgic")
-    assert "bgic" in str(exc.value) and "可用的学校" in str(exc.value) and "bigc" in str(exc.value)
+    assert "找不到学校「bgic」" in str(exc.value) and "bigc：北京印刷学院硕士学位论文" in str(exc.value)
 
 
 def test_equation_min_number_width_replaces_table_widths(tmp_path):

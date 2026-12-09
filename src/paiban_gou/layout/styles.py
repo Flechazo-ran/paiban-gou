@@ -24,6 +24,7 @@ STYLE_IDS: dict[str, str] = {
     "body": "ThesisBody",
     "abstract_body": "ThesisAbstractBody",        # optional
     "abstract_en_body": "ThesisAbstractEnBody",   # optional
+    "title_spacer": "ThesisTitleSpacer",          # optional
     "keywords": "ThesisKeywords",
     "appendix_body": "ThesisAppendixBody",
     "figure": "ThesisFigure",

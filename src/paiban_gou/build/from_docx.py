@@ -48,7 +48,7 @@ from paiban_gou.layout.toc import add_list, add_toc
 from paiban_gou.layout.xmlutil import append_to_body, new_paragraph, set_east_asia_hint, text_run
 from paiban_gou.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
-from paiban_gou.report import BuildWarning
+from paiban_gou.report import ROLE_NAMES, BuildWarning, guess_warnings
 from paiban_gou.structure import Structure, StructureError, load_structure, resolve_source
 
 _TABLE_ROLES = {"table", "symbol_table", "equation", "discard"}
@@ -82,6 +82,7 @@ class _Part:
     group: str  # "front" | "body"
     header: str
     emit: Callable[[], None]
+    titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
 
 
 def _check_structure(structure: Structure, blocks: list[etree._Element]) -> None:
@@ -369,10 +370,14 @@ class _Builder:
         self.simple_title(unit.lead, "references")
         counted: list[tuple[int, int]] = []  # (block index, label)  # entries that had no [n] of their own (Word numbers them): the position gives the label
         for item in unit.items:
+            if item.role in ("body", "list_item"):  # a note on the list: kept in its place as body text
+                self.warn("reference", item, f"这段在「参考文献」下面，但不是文献条目（识别为{ROLE_NAMES[item.role]}），按正文段落排在原位置。"
+                          "它是一条文献的话，在 structure.json 里改成 reference_item；是不该交上去的说明文字，就从初稿里删掉")
+                self.blocks([item])
+                continue
             if item.role != "reference_item":
-                raise BuildError(f"第 {item.index} 个块在「参考文献」下面，只能放参考文献条目（reference_item）或者丢弃（discard），现在是 {item.role}。"
-                                 "排版层没有给参考文献下面的其他文字准备样式。请在 structure.json 里把它改成 reference_item（它是一条文献），"
-                                 "或者改成 discard（它是说明文字，不进副本），再重新运行")
+                raise BuildError(f"第 {item.index} 个块在「参考文献」下面，只能放参考文献条目（reference_item）、正文段落（body）"
+                                 f"或者丢弃（discard），现在是 {item.role}。请在 structure.json 里改掉它，再重新运行")
             self.reference_count += 1
             if not pat.REFERENCE_LABEL_RE.match(para_text(item.element)):
                 counted.append((item.index, self.reference_count))
@@ -653,7 +658,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
     for key in profile.front_order:
         header = profile.part_header(key)
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings)))
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings), False))
         elif key in ("abstract", "abstract_en"):
             if not front.get(key) and key not in builder.fill:
                 continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
@@ -672,7 +677,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
             header = profile.part_header("conclusion")
         else:
             header = pat.strip_heading_number(para_text(unit.lead.element), 1)[1].strip()
-        parts.append(_Part("body", header, lambda u=unit: builder.chapter(u)))
+        parts.append(_Part("body", header, lambda u=unit: builder.chapter(u),
+                           unit.lead.role in ("heading_1", "conclusion")))
     if "conclusion" in builder.fill:  # the last chapter
         label = profile.numbering.chapter.format(n=len(by_key.get("chapter", [])) + 1)
         parts.append(_Part("body", profile.part_header("conclusion"), lambda: builder.conclusion_placeholder(label)))
@@ -693,7 +699,8 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
             if "acknowledgement" in builder.fill:
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
-            parts.append(_Part("body", profile.part_header("declaration"), lambda: add_declaration(builder.doc, profile, builder.warnings)))
+            parts.append(_Part("body", profile.part_header("declaration"),
+                              lambda: add_declaration(builder.doc, profile, builder.warnings), False))
     return parts
 
 
@@ -781,15 +788,10 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     doc = open_docx(io.BytesIO(source.read_bytes()))  # the original file is only read; this is the copy
     notices = preflight(doc)  # tracked changes and structures that cannot be placed stop the run first
-    pending = structure.needs_review()
-    if pending:
-        listing = "\n".join(f"  第 {b.index} 个块 {b.role}（{b.confidence}）：{b.text}" for b in pending)
-        raise BuildError(
-            f"还有 {len(pending)} 个块的置信度低于 0.8，需要先确认：\n{listing}\n"
-            "请在 structure.json 里把 role 改对（或者认可现在的 role），再把这些块的 confirmed 设为 true")
     blocks = [c for c in doc.element.body if c.tag in BLOCK_TAGS]
     _check_structure(structure, blocks)
-    warnings = [BuildWarning("comment", n) for n in notices]
+    warnings = guess_warnings(structure, "第 {} 个块")
+    warnings += [BuildWarning("comment", n) for n in notices]
     warnings += [BuildWarning("textbox", "文本框或形状里的文字没有套用格式，请在 WPS 里手动检查", f"第 {i} 个块")
                  for i in find_textboxes(doc)]
 
@@ -866,6 +868,8 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     plans: list[SectionPlan] = []
     previous_group = None
     for n, part in enumerate(parts):
+        if part.titled and profile.title_spacer:
+            builder.put(new_paragraph(style_id("title_spacer")))
         part.emit()
         if n == len(parts) - 1:
             for marker in trailing:

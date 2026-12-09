@@ -36,7 +36,7 @@ Then, for example:
 请使用排版狗，把我的论文初稿 初稿.docx 按北京印刷学院硕士学位论文格式排版，并给我一份格式检查报告。
 ```
 
-On first use, `SKILL.md` has the agent confirm it can run commands, find the skill folder, run `uv run --project <skill-folder> paiban-gou ...` (or help you install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh`, or fall back to `python -m pip install <skill-folder>`), and check `paiban-gou --version` before anything else. Python 3.10+.
+On first use, `SKILL.md` has the agent confirm it can run commands, find the skill folder, run `uv run --no-dev --project <skill-folder> paiban-gou ...` (`--no-dev` skips the test dependencies, about 200 MB) (or help you install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh`, or fall back to `python -m pip install <skill-folder>`), and check `paiban-gou --version` before anything else. Python 3.10+.
 
 ## What it fixes
 
@@ -44,24 +44,25 @@ Chapter numbering ("第1章"), a table of contents field that aligns itself, sec
 
 ## Try it
 
-`examples/demo/示例初稿.docx` is a deliberately messy, made-up draft. Ask the assistant to format it. Expect one uncertain block to confirm ("实验设置", answer: level-3 heading), then 9 errors from `check`: 3 are the declaration placeholders (the school's declaration text is not shipped), 6 are citation and cross-reference problems that the sample contains on purpose (it reports them, it does not rewrite your text).
+`examples/demo/示例初稿.docx` is a deliberately messy, made-up draft. Ask the assistant to format it. Expect one uncertain block ("实验设置"): it is built as the program guessed (level-2 heading) and listed for you to check; it is really a level-3 heading, so tell the assistant and it reruns. Then 9 errors from `check`: 3 are the declaration placeholders (the school's declaration text is not shipped), 6 are citation and cross-reference problems that the sample contains on purpose (it reports them, it does not rewrite your text).
 
 ## Command line
 
 ```bash
 uv tool install git+https://github.com/Flechazo-ran/paiban-gou
 paiban-gou --version
-paiban-gou format thesis.md --school bigc          # Markdown
-paiban-gou analyze draft.docx -o structure.json    # Word draft: analyze, confirm uncertain blocks in structure.json,
-paiban-gou build structure.json --school bigc -o draft_formatted.docx   # then build
+paiban-gou schools                                       # which schools and degrees there are
+paiban-gou format thesis.md --school 北京印刷学院专硕       # Markdown or a Word draft; --school bigc works too
+paiban-gou analyze draft.docx -o structure.json          # or step by step: analyze,
+paiban-gou build structure.json --school bigc -o draft_formatted.docx   # build
 paiban-gou check draft_formatted.docx --school bigc -o report.md        # and check
 ```
 
-`format` exit codes: 0 done and no errors; 1 analyze or build failed; 2 usage error; 3 stopped after analyze with unconfirmed blocks; 4 built, but `check` found errors. `check` exits 0 or 1.
+`format` exit codes: 0 done and no errors; 1 not built (school or degree not found, analyze or build failed); 2 usage error; 3 no longer used (uncertain blocks are built as guessed and listed as `[guess]` warnings); 4 built, but `check` found errors. `check` exits 0 or 1.
 
 ## Schools
 
-Beijing Institute of Graphic Communication works out of the box: `bigc` for master's theses (academic and professional degree) and `bigc-phd` for doctoral theses. Wuhan University of Science and Technology: `wust` for academic master's theses in science and engineering. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Beijing Institute of Graphic Communication works out of the box: `bigc` for master's theses (academic and professional degree) and `bigc-phd` for doctoral theses. Wuhan University of Science and Technology: `wust` for academic master's theses in science and engineering. `--school` also takes the school and degree in plain Chinese (北京印刷学院博士, 武科大学硕); when the words fit more than one profile it stops and asks. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI assistants
 
@@ -69,7 +70,7 @@ Beijing Institute of Graphic Communication works out of the box: `bigc` for mast
 |---|---|
 | Claude Code | not tested yet |
 | Codex | not tested yet (the Codex files follow its documentation) |
-| WorkBuddy | not tested yet |
+| WorkBuddy | worked once (2026-12-09, model hy4-flash-free, a Word draft for the BIGC master profile) |
 | Doubao | not tested yet |
 
 The assistant must be able to run commands on your computer.

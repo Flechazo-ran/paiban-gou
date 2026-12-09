@@ -25,13 +25,13 @@ SKILL_MAX_CHARACTERS = 12_000
 BOOTSTRAP_STEPS = (
     ("1. check that commands can be run, else stop", "这个 skill 需要能在你电脑上运行命令的助手"),
     ("2. locate the skill directory", "这份 `SKILL.md` 所在的文件夹"),
-    ("3. run with uv", "uv run --project <skill目录> paiban-gou"),
+    ("3. run with uv", "uv run --no-dev --project <skill目录> paiban-gou"),
     ("3. install uv when missing", "https://astral.sh/uv/install.sh"),
     ("3. pip fallback", "python -m pip install <skill目录>"),
     ("4. check the version first", "paiban-gou --version"),
 )
 README_MARKERS = (
-    ("uv run", "uv run --project"),
+    ("uv run", "uv run --no-dev --project"),
     ("uv install", "https://astral.sh/uv/install.sh"),
     ("pip fallback", "python -m pip install"),
     ("version check", "paiban-gou --version"),

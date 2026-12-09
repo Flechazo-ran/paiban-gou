@@ -8,6 +8,12 @@
 school: wust
 name: 武汉科技大学学术型硕士学位论文（理工类）
 
+# how a user names this profile (paiban-gou schools; --school 武汉科技大学学硕)
+match:
+  names: [武汉科技大学, 武科大, WUST]
+  degree: 硕士
+  kinds: [学术]            # 理工类 only: the name says so, and the CLI prints the name
+
 page:                      # template file (the instructions give no page set-up)
   width: 210mm
   height: 297mm
@@ -73,13 +79,15 @@ numbering:
 
 styles:
   normal:   {name: Normal, size: 小四, font: body, line: single}
-  # 黑体小二号加粗，段后1行，居中; above it the template keeps an empty 小四 line (15.6 pt)
-  heading_1: {name: heading 1, size: 小二, font: heading, bold: true, align: center, line: single, before: 15.6pt, after: 15.6pt, outline_level: 1, keep_next: true, keep_lines: true}
+  # 黑体小二号加粗，段后1行，居中; above it "(空小四字体一行)": a real empty paragraph (title_spacer), because WPS
+  # drops the space before a paragraph at the top of a page
+  title_spacer: {name: 标题前空行, size: 小四, font: body, line: single, keep_next: true}
+  heading_1: {name: heading 1, size: 小二, font: heading, bold: true, align: center, line: single, before: 0pt, after: 15.6pt, outline_level: 1, keep_next: true, keep_lines: true}
   # 黑体小三号字加粗，前后段间距0.5行，不空格 (no indent)
   heading_2: {name: heading 2, size: 小三, font: heading, bold: true, align: left, line: single, before: 7.8pt, after: 7.8pt, outline_level: 2, keep_next: true, keep_lines: true}
   # 黑体四号字加粗，前后段间距0.25行
   heading_3: {name: heading 3, size: 四号, font: heading, bold: true, align: left, line: single, before: 3.9pt, after: 3.9pt, outline_level: 3, keep_next: true, keep_lines: true}
-  toc_title: {name: TOC Heading, size: 小二, font: heading, bold: true, align: center, line: single, before: 15.6pt, after: 15.6pt, keep_next: true}
+  toc_title: {name: TOC Heading, size: 小二, font: heading, bold: true, align: center, line: single, before: 0pt, after: 15.6pt, keep_next: true}
   # 宋体/Times New Roman小四号，行距1.25; the indents of levels 2 and 3 are not given: the usual 2 and 4 characters
   toc_1: {name: toc 1, size: 小四, font: body, line: 1.25倍, tabs: [{pos: 150mm, align: right, leader: dot}]}
   toc_2: {name: toc 2, size: 小四, font: body, line: 1.25倍, left_indent: 2字符, tabs: [{pos: 150mm, align: right, leader: dot}]}

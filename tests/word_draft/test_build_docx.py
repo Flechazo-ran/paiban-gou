@@ -385,19 +385,21 @@ def test_a_block_whose_kind_does_not_match_the_draft_is_refused(run_draft, tmp_p
         build_from_docx(run.structure, load_profile("bigc"), tmp_path / "again.docx")
 
 
-def test_blocks_with_a_low_confidence_must_be_confirmed_before_build(make_draft, tmp_path):
+def test_blocks_with_a_low_confidence_are_built_as_guessed_and_listed(make_draft, tmp_path):
+    """A weak model or a new user cannot be relied on to confirm blocks: the guess is built and listed for checking."""
     from paiban_gou.analyze.docx_analyzer import analyze_docx
-    from paiban_gou.errors import BuildError
 
     analyze_docx(make_draft(), tmp_path / "s.json")
-    with pytest.raises(BuildError) as exc:
-        build_from_docx(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o.docx")
-    assert "还有 1 个块的置信度低于 0.8" in str(exc.value) and "第 40 个块 heading_2（0.5）：实验设置" in str(exc.value)
-    assert not (tmp_path / "o.docx").exists()
+    result = build_from_docx(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o.docx")
+    assert result.problems == [] and (tmp_path / "o.docx").is_file()
+    guessed = [w for w in result.warnings if w.kind == "guess"]
+    assert len(guessed) == 1 and guessed[0].location == "第 40 个块"
+    assert "按「二级标题」排了（置信度 0.5）" in guessed[0].message and "实验设置" in guessed[0].message
     data = json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))
     data["blocks"][39]["confirmed"] = True  # accepting the analyzer's guess is a decision too
     (tmp_path / "s.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    assert build_from_docx(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o.docx").problems == []
+    again = build_from_docx(tmp_path / "s.json", load_profile("bigc"), tmp_path / "o2.docx")
+    assert again.problems == [] and not [w for w in again.warnings if w.kind == "guess"]
 
 
 def test_the_output_must_not_be_the_draft_or_the_structure_file(run_draft):
