@@ -45,6 +45,10 @@ def test_the_word_draft_gets_the_wust_layout(built):
     assert any(p.style.style_id.startswith("ThesisAbstractBody") for p in doc.paragraphs)
     heights = {h.get(W + "val") for t in doc.tables for h in t._tbl.iter(W + "trHeight")}
     assert "454" in heights
+    for table in doc.tables:  # the draft's tables keep their rows together like the Markdown ones
+        rows = table._tbl.findall(f"{W}tr")
+        if len(rows) > 1 and table._tbl.find(f".//{W}pStyle[@{W}val='TableText']") is not None:
+            assert rows[0].find(f".//{W}keepNext") is not None and rows[-1].find(f".//{W}keepNext") is None
     above, missing = spacer_pairs(output)
     assert missing == [] and "参考文献" in above and "附录1网络结构参数" in above
 

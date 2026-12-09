@@ -14,8 +14,10 @@ from docx.document import Document
 from lxml import etree
 
 from paiban_gou.layout.styles import style_id
-from paiban_gou.layout.xmlutil import append_to_body, el, new_paragraph
+from paiban_gou.layout.xmlutil import W_NS, append_to_body, el, new_paragraph
 from paiban_gou.profile import Length, Profile
+
+W = f"{{{W_NS}}}"
 
 
 @dataclass
@@ -105,5 +107,30 @@ def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableC
                 p.append(node)
             tr.append(el("tc", tcpr, p))
         tbl.append(tr)
+    keep_rows_together(tbl)
     append_to_body(doc, tbl)
     return tbl
+
+
+def keep_rows_together(tbl: etree._Element) -> None:
+    """``keepNext`` on the paragraphs of every row but the last: a table that fits on one page is moved to the
+    next page whole instead of being split (the caption already keeps with the table). A table longer than a page
+    still breaks; its continuation ("续表") is left to the user, as check says.
+
+    Only the rows of ``tbl`` itself: a nested table is part of its cell. The mark goes right after ``pStyle``,
+    where the schema wants it; the last row has none, or the table would be held to the paragraph after it."""
+    rows = tbl.findall(W + "tr")
+    for row in rows[:-1]:
+        for cell in row.findall(W + "tc"):
+            for p in cell.findall(W + "p"):
+                ppr = p.find(W + "pPr")
+                if ppr is None:
+                    ppr = el("pPr")
+                    p.insert(0, ppr)
+                if ppr.find(W + "keepNext") is not None:
+                    continue
+                style = ppr.find(W + "pStyle")
+                if style is not None:
+                    style.addnext(el("keepNext"))
+                else:
+                    ppr.insert(0, el("keepNext"))

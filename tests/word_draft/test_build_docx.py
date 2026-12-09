@@ -287,7 +287,9 @@ def test_no_direct_formatting_is_left_on_paragraphs_and_runs(built_draft):
     document = xml_of(built_draft.output, "word/document.xml")
     for ppr in document.iter(W + "pPr"):
         if style_of(ppr.getparent()) != "DeclarationLine":  # the declaration page is written from the profile, with its own tab stops
-            assert {c.tag.split("}")[1] for c in ppr} <= {"pStyle", "numPr", "sectPr"}
+            # keepNext in a table cell: the rows of a table that fits on a page stay together (keep_rows_together)
+            keep = {"keepNext"} if style_of(ppr.getparent()) == "TableText" else set()
+            assert {c.tag.split("}")[1] for c in ppr} <= {"pStyle", "numPr", "sectPr"} | keep
     allowed = {"rStyle", "i", "iCs", "vanish", "vertAlign", "rFonts"}  # rFonts: only the hint of a numbered heading, see below
     for rpr in document.iter(W + "rPr"):
         if rpr.getparent().tag == W + "r":
