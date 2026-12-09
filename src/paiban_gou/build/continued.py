@@ -36,6 +36,9 @@ from paiban_gou.profile import Profile
 
 #: the ends of a match: a row is searched by its whole text, then by its longest cell
 _MIN_FRAGMENT = 2
+#: no lone row: fewer body rows than this at the foot of a page moves the whole table to the next page, and fewer at
+#: the top of the next page cuts the table that many rows earlier (cutting earlier always fits)
+MIN_ROWS = 2
 
 
 @dataclass
@@ -355,6 +358,10 @@ def continue_tables(source: Path, pdf: Path, profile: Profile, output: Path) -> 
         raise BuildError(f"在 {pdf.name} 里一张表也没找到，它和 {source.name} 对不上。"
                          f"请用 WPS 打开 {source.name}，按 F9 更新后「输出为 PDF」，再运行一遍")
     for table, at, body in plans:
+        if 0 < at < MIN_ROWS:  # a header and one row at the foot of a page: the whole table goes on
+            at = 0
+        elif len(body) - at < MIN_ROWS and at - (MIN_ROWS - (len(body) - at)) >= MIN_ROWS:
+            at -= MIN_ROWS - (len(body) - at)  # one row alone on the next page: cut earlier, so two go there
         if at == 0:
             _move_whole(table)
             result.moved.append(table.label)
