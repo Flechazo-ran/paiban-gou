@@ -36,8 +36,7 @@ from paiban_gou.build.docx_renumber import RenumberReport, renumber
 from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
-from paiban_gou.build.front_matter import (Pages, apply_layout, apply_setup, compensate_grid, inner_sections,
-                                            normal_size, prepare)
+from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, inner_sections, prepare
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
 from paiban_gou.layout.declaration import add_declaration
@@ -902,17 +901,14 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
             for inner in inner_sections(builder.pages.cover):
                 inner_plan = plan_section(profile, "cover", "", previous_group)
                 fill_section(inner, doc, profile, inner_plan)
-                compensate_grid(inner, builder.pages.cover_normal, normal_size(doc))
                 plans.append(inner_plan)
                 previous_group = "cover"
             plan = plan_section(profile, part.group, part.header, previous_group)
         section = close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         if part.setup is not None:
             apply_setup(section._sectPr, part.setup)
-            compensate_grid(section._sectPr, builder.pages.cover_normal, normal_size(doc))
         elif part.grid is not None:
             apply_setup(section._sectPr, part.grid, tags=("docGrid",))
-            compensate_grid(section._sectPr, builder.pages.declaration_normal, normal_size(doc))
         plans.append(plan)
 
     wrong = sorted(i.index for i in kept if i.index not in omitted and builder.emitted[i.index] != 1)
