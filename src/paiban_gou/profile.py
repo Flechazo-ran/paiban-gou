@@ -111,9 +111,30 @@ def parse_font_size(value: object) -> float:
     return pt
 
 
-def parse_line_spacing(value: object) -> Union[Literal["single"], Length]:
+@dataclass(frozen=True)
+class LineMultiple:
+    """A line spacing of ``value`` lines ("1.25倍"): Word's "multiple", ``lineRule="auto"``, ``line = 240 × value``."""
+
+    value: float
+
+    @property
+    def line(self) -> int:
+        return int(round(self.value * 240))
+
+
+_MULTIPLE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*倍\s*$")
+
+
+def parse_line_spacing(value: object) -> Union[Literal["single"], Length, LineMultiple]:
     if value == "single":
         return "single"
+    if isinstance(value, LineMultiple):
+        return value
+    if isinstance(value, str) and _MULTIPLE_RE.match(value):
+        multiple = float(_MULTIPLE_RE.match(value).group(1))
+        if not 0.5 <= multiple <= 5:
+            raise ValueError(f"倍数行距取 0.5～5 倍，收到 {value!r}")
+        return "single" if multiple == 1 else LineMultiple(multiple)
     length = parse_length(value)
     if length.unit == "char":
         raise ValueError("行距不能用字符作单位")
@@ -123,7 +144,7 @@ def parse_line_spacing(value: object) -> Union[Literal["single"], Length]:
 LengthT = Annotated[Length, PlainValidator(parse_length)]
 FontSizeT = Annotated[float, PlainValidator(parse_font_size)]
 LineSpacingT = Annotated[
-    Union[Literal["single"], Length], PlainValidator(parse_line_spacing)
+    Union[Literal["single"], Length, LineMultiple], PlainValidator(parse_line_spacing)
 ]
 
 
@@ -166,10 +187,34 @@ class Fonts(_Model):
 
 
 class HeaderCfg(_Model):
-    left_text: str
-    right_tab: LengthT
+    """Two layouts. ``left_text``: that text on the left and the part's or chapter's title on the right, at the
+    right tab stop ``right_tab``. ``center_text``: only that text, centred (the header style is centred)."""
+
+    left_text: Optional[str] = None
+    center_text: Optional[str] = None
+    right_tab: Optional[LengthT] = None
     border: LengthT
-    max_right_chars: int
+    max_right_chars: int = 25
+    #: False: the front matter (abstract .. lists) has an empty header; only the body has one
+    in_front: bool = True
+
+    @model_validator(mode="after")
+    def _check(self):
+        if (self.left_text is None) == (self.center_text is None):
+            raise ValueError("left_text（左边固定文字、右边章名）和 center_text（只有一段居中文字）要写一个，只能写一个")
+        if self.left_text is not None and self.right_tab is None:
+            raise ValueError("写了 left_text 就要写 right_tab（右侧章名的右对齐制表位，等于版心宽度）")
+        if self.center_text is not None and self.right_tab is not None:
+            raise ValueError("center_text 的页眉没有右侧章名，不要写 right_tab")
+        return self
+
+    @property
+    def centered(self) -> bool:
+        return self.center_text is not None
+
+    def text(self, right: str) -> str:
+        """The header text of a section whose part or chapter title is ``right``."""
+        return self.center_text if self.centered else f"{self.left_text}\t{right}"
 
 
 class PageNumbers(_Model):
@@ -191,6 +236,8 @@ class Labels(_Model):
     keywords_en: str
     keywords_sep: str
     keywords_en_sep: str
+    #: size of the bold label "关键词：" / "Keywords:" when it differs from the keywords after it; None = the same
+    keywords_label_size: Optional[FontSizeT] = None
 
 
 class Numbering(_Model):
@@ -202,8 +249,12 @@ class Numbering(_Model):
     table: str
     equation: str
     equation_ref: str
-    appendix: str
+    appendix: str  # "附录{letter}" (附录A) or "附录{n}" (附录1)
     caption_separator: str
+    #: False: "附录A" on a line of its own, the title on the next line (appendix_title style).
+    #: True: one line "附录1标题" in the heading 1 style, with appendix_title_separator in between.
+    appendix_title_inline: bool = False
+    appendix_title_separator: str = ""
 
     @model_validator(mode="after")
     def _check_placeholders(self):
@@ -215,7 +266,7 @@ class Numbering(_Model):
             "table": {"chapter", "n"},
             "equation": {"chapter", "n"},
             "equation_ref": {"number"},
-            "appendix": {"letter"},
+            "appendix": {"letter", "n"},
         }
         for key, names in allowed.items():
             fmt = getattr(self, key)
@@ -224,7 +275,21 @@ class Numbering(_Model):
                 raise ValueError(
                     f"numbering.{key} 里只能用占位符 {sorted(names)}，收到 {sorted(used - names)}"
                 )
+        used = {f for _, f, _, _ in string.Formatter().parse(self.appendix) if f}
+        if len(used) != 1:
+            raise ValueError("numbering.appendix 要有且只有一个占位符：{letter}（附录A）或 {n}（附录1）")
         return self
+
+    def appendix_label(self, ordinal: int) -> str:
+        """The label of the ``ordinal``-th appendix (1-based): 附录A or 附录1, as the profile writes it."""
+        return self.appendix.format(letter=chr(ord("A") + ordinal - 1), n=ordinal)
+
+    @staticmethod
+    def appendix_scope(ordinal: int) -> str:
+        """What stands for the chapter number in the figure, table and equation numbers of an appendix: always its
+        letter (表A-1, 图A.1), also when the appendix itself is numbered 附录1, so that they never repeat the numbers of
+        chapter 1."""
+        return chr(ord("A") + ordinal - 1)
 
 
 class TabStop(_Model):
@@ -236,7 +301,9 @@ class TabStop(_Model):
 class StyleSpec(_Model):
     name: str
     kind: Literal["paragraph", "character"] = "paragraph"
-    font: Literal["body", "heading"] = "body"
+    #: "body" / "heading": fonts.cjk_body / fonts.cjk_heading; anything else is the name of the Chinese font
+    #: itself (楷体_GB2312, 华文中宋). Latin letters and digits always take fonts.latin.
+    font: str = "body"
     size: FontSizeT
     bold: bool = False
     superscript: bool = False
@@ -294,6 +361,8 @@ class TableCfg(_Model):
     bottom_rule: LengthT
     space_after: LengthT
     symbol_widths: list[LengthT]
+    #: minimum height of every row ("at least"); None = as high as the text
+    row_height: Optional[LengthT] = None
 
 
 class EquationCfg(_Model):
@@ -370,8 +439,12 @@ STYLE_KEYS = (
     "header", "footer", "footnote_text", "footnote_ref", "decl_title",
     "decl_body", "decl_line",
 )
+#: styles a profile may leave out, and the style used in their place
+OPTIONAL_STYLES = {"abstract_body": "body", "abstract_en_body": "abstract_body"}
 FRONT_PARTS = ("abstract", "abstract_en", "toc", "figures", "tables", "symbols")
 BACK_PARTS = ("references", "appendix", "acknowledgement", "declaration")
+#: may stand in front_order (as its first entry: right after the cover, without a page number) or in back_order
+MOVABLE_PARTS = ("declaration",)
 
 
 class Profile(_Model):
@@ -405,15 +478,22 @@ class Profile(_Model):
         missing = [k for k in STYLE_KEYS if k not in self.styles]
         if missing:
             raise ValueError(f"styles 缺少 {missing}")
-        extra = [k for k in self.styles if k not in STYLE_KEYS]
+        extra = [k for k in self.styles if k not in STYLE_KEYS and k not in OPTIONAL_STYLES]
         if extra:
             raise ValueError(f"styles 里有不认识的键 {extra}")
         for order, allowed, label in (
             (self.front_order, FRONT_PARTS, "front_order"),
             (self.back_order, BACK_PARTS, "back_order"),
         ):
-            if sorted(order) != sorted(allowed):
-                raise ValueError(f"{label} 必须恰好包含 {list(allowed)} 各一次")
+            core = [k for k in order if k not in MOVABLE_PARTS]
+            if sorted(core) != sorted(k for k in allowed if k not in MOVABLE_PARTS):
+                raise ValueError(f"{label} 必须恰好包含 {[k for k in allowed if k not in MOVABLE_PARTS]} 各一次")
+        for key in MOVABLE_PARTS:
+            places = self.front_order.count(key) + self.back_order.count(key)
+            if places != 1:
+                raise ValueError(f"{key} 要在 front_order 或 back_order 里出现一次，现在是 {places} 次")
+            if key in self.front_order and self.front_order[0] != key:
+                raise ValueError(f"{key} 放在 front_order 里时要排第一个（紧跟封面，不编页码）")
         limit = self.page.text_width.mm() + 0.5
         for key, style in self.styles.items():
             for tab in style.tabs:
@@ -421,13 +501,31 @@ class Profile(_Model):
                     raise ValueError(
                         f"styles.{key} 的制表位 {tab.pos.mm():.1f}mm 超出版心宽度 {limit - 0.5:.1f}mm"
                     )
-        if self.header.right_tab.mm() > limit:
+        if self.header.right_tab is not None and self.header.right_tab.mm() > limit:
             raise ValueError("header.right_tab 超出版心宽度")
         if not 0 < self.equation.min_number_width.mm() < self.page.text_width.mm() / 3:
             raise ValueError("equation.min_number_width 必须大于 0，且小于版心宽度的三分之一")
         if len(self.table.symbol_widths) != 3:
             raise ValueError("table.symbol_widths 必须是三列（符号、含义、单位）")
         return self
+
+    @property
+    def declaration_in_front(self) -> bool:
+        """The declaration page comes right after the cover, before the abstract, and has no page number."""
+        return "declaration" in self.front_order
+
+    def style_key(self, key: str) -> str:
+        """``key`` itself, or for an optional style the profile leaves out, the style used in its place."""
+        while key not in self.styles and key in OPTIONAL_STYLES:
+            key = OPTIONAL_STYLES[key]
+        return key
+
+    def cjk_font(self, spec: StyleSpec) -> str:
+        if spec.font == "heading":
+            return self.fonts.cjk_heading
+        if spec.font == "body":
+            return self.fonts.cjk_body
+        return spec.font
 
     @property
     def declaration_toc_entry(self) -> Optional[str]:

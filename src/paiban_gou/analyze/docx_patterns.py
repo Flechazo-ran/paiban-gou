@@ -13,7 +13,7 @@ SECTION_RE = re.compile(r"^(\d+)\s*[.．]\s*(\d+)(?![.．]?\d)\s*(.*)$", re.S)
 #: numbers a heading carries although it is already known to be a heading (by its style)
 H1_LOOSE_RE = re.compile(rf"^(?:[{_CN}]+\s*[、.．]|\d+\s*[、.．]|\d+\s+)\s*")
 H2_LOOSE_RE = re.compile(rf"^(?:[（(][{_CN}]+[)）]|[{_CN}]+\s*[、.．])\s*")
-APPENDIX_RE = re.compile(r"^附录\s*([A-Z])\s*[:：、.．]?\s*(.*)$", re.S)
+APPENDIX_RE = re.compile(r"^附录\s*([A-Z]|[1-9]\d?(?![\d.．]))\s*[:：、.．]?\s*(.*)$", re.S)  # 附录A, 附录1
 CAPTION_RE = re.compile(r"^(图|表)\s*([A-Z]|\d+)\s*[-.－–—]\s*(\d+)(\s*)(.*)$", re.S)
 #: "图1 标题", "表 1 实验统计": a caption without the hyphen; only trusted next to a figure or a table
 LOOSE_CAPTION_RE = re.compile(r"^(图|表)\s*(\d+)(?![\d\-.－–—A-Za-z])\s*(\S.*)$", re.S)
@@ -32,10 +32,11 @@ ABSTRACT_TITLES = {"摘要", "中文摘要"}
 ABSTRACT_EN_TITLES = {"abstract", "英文摘要"}
 LIST_TITLES = {"目录", "图清单", "表清单", "图目录", "表目录", "插图目录", "附表目录", "插图清单", "附表清单", "图表目录"}
 SYMBOL_TITLES = {"主要符号说明", "符号说明", "主要符号表"}
-CONCLUSION_TITLES = {"结论"}
+CONCLUSION_TITLES = {"结论", "结论与展望", "总结与展望"}
 REFERENCE_TITLES = {"参考文献"}
 ACKNOWLEDGEMENT_TITLES = {"致谢"}
-DECLARATION_TITLES = {"独创性声明", "学位论文授权使用声明", "学位论文版权使用授权书", "版权使用授权书"}
+DECLARATION_TITLES = {"独创性声明", "学位论文授权使用声明", "学位论文版权使用授权书", "版权使用授权书",
+                      "研究生学位论文创新性声明", "学位论文创新性声明", "研究生学位论文版权使用授权声明", "学位论文版权使用授权声明"}
 SENTENCE_END = "。！？；;.!?，,：:"
 
 

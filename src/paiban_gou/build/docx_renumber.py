@@ -196,15 +196,15 @@ class _Renumberer:
     # ----- step 1: the new numbers ---------------------------------------------------------------
     def assign(self, units) -> list[tuple[object, list]]:
         """Walk the chapters; returns ``(unit, items)`` of the units that were numbered."""
-        chapter = 0
+        chapter = appendices = 0
         scanned = []
         for unit in units:
             if unit.key == "chapter":
                 chapter += 1
                 scope: Optional[str] = str(chapter)
-            elif unit.key == "appendix":
-                match = pat.APPENDIX_RE.match(para_text(unit.lead.element).strip())
-                scope = match.group(1) if match else None
+            elif unit.key == "appendix":  # the n-th appendix, as the profile numbers it (A or 1), not as the draft did
+                appendices += 1
+                scope = self.profile.numbering.appendix_scope(appendices)
             else:
                 scope = None
             items = [unit.lead, *unit.items]
@@ -304,7 +304,10 @@ class _Renumberer:
         new = self.profile.numbering.equation.format(chapter=scope, n=n)
         label = _Label(FORMULA, key, new, item.index, _label_key(new, FORMULA))
         self.register(label)
-        if key != label.new_key:
+        # a new number, or the same one in other brackets: （2-1） for (2-1). One written with a dot, (2.1), is left as it
+        # is: layout_equation warns about it.
+        other_brackets = norm(shown) != norm(new) and not re.search(r"\d\s*[.]\s*\d", shown)
+        if key != label.new_key or other_brackets:
             write(new)
             self.report.events.append(Event("公式", f"第 {item.index} 个块", shown, new))
 

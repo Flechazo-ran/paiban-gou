@@ -6,7 +6,7 @@ from paiban_gou.analyze.docx_reader import W
 from paiban_gou.build.docx_clean import (
     StyleMap, clean_note_part, clean_paragraph, clean_run, fix_numbering, italic_all_through, replace_styles,
 )
-from paiban_gou.layout.styles import STYLE_IDS
+from paiban_gou.layout.styles import STYLE_IDS, profile_style_ids
 from paiban_gou.profile import load_profile
 
 
@@ -158,7 +158,7 @@ def test_replace_styles_writes_the_profile_styles_and_keeps_the_drafts_other_sty
     sheet = doc.styles.element
     ids = [s.get(W + "styleId") for s in sheet.findall(W + "style")]
     assert len(ids) == len(set(ids))  # no id twice
-    for sid in STYLE_IDS.values():
+    for sid in profile_style_ids(profile).values():
         assert sid in ids
     # the draft's own style "我的正文" stays, without theme fonts; Word's built-ins that we redefine do not come back
     kept = sheet.xpath('w:style[@w:styleId="MyBody"]')[0]

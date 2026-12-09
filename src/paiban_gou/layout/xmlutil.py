@@ -24,8 +24,8 @@ def el(tag: str, *children, **attrs) -> etree._Element:
 
 def text_run(text: str, *, bold=False, italic=False, superscript=False,
              color: str | None = None, font: str | None = None,
-             style: str | None = None) -> etree._Element:
-    """A run with a single ``w:t`` and only the semantic direct formats."""
+             style: str | None = None, size_pt: float | None = None) -> etree._Element:
+    """A run with a single ``w:t`` and only the semantic direct formats (``size_pt``: a size of its own)."""
     rpr = el("rPr")
     if style:
         rpr.append(el("rStyle", val=style))
@@ -37,6 +37,10 @@ def text_run(text: str, *, bold=False, italic=False, superscript=False,
         rpr.append(el("i"))
     if color:
         rpr.append(el("color", val=color))
+    if size_pt is not None:
+        half = int(round(size_pt * 2))
+        rpr.append(el("sz", val=half))
+        rpr.append(el("szCs", val=half))
     if superscript:
         rpr.append(el("vertAlign", val="superscript"))
     run = el("r")

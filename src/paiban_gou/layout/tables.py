@@ -74,6 +74,8 @@ def add_three_line_table(doc: Document, profile: Profile, rows: list[list[TableC
     )
     for r, cells in enumerate(rows):
         trpr = el("trPr", el("cantSplit"))
+        if profile.table.row_height is not None:
+            trpr.append(el("trHeight", val=profile.table.row_height.twips(), hRule="atLeast"))
         if r < header_rows:
             trpr.append(el("tblHeader"))
         tr = el("tr", trpr)

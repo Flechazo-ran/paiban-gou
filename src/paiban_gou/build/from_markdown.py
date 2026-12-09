@@ -21,13 +21,13 @@ from paiban_gou.layout.figures import add_caption, add_figure
 from paiban_gou.layout.footnotes import FootnoteCollector, attach_footnotes
 from paiban_gou.layout.package import new_document, save_document
 from paiban_gou.layout.references import add_reference
-from paiban_gou.layout.sections import SectionPlan, close_section
+from paiban_gou.layout.sections import SectionPlan, close_section, plan_section
 from paiban_gou.layout.settings import apply_settings
 from paiban_gou.layout.styles import build_styles, reference_style_id, style_id, text_style_id
 from paiban_gou.layout.tables import TableCell, add_three_line_table
 from paiban_gou.layout.toc import add_list, add_toc
 from paiban_gou.layout.xmlutil import append_to_body, el, new_paragraph, set_east_asia_hint, text_run
-from paiban_gou.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
+from paiban_gou.placeholders import Missing, find_missing, keywords_label_run, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
 from paiban_gou.report import BuildWarning
 from paiban_gou.structure import load_structure, resolve_source
@@ -140,10 +140,11 @@ class _Builder:
     def abstract(self, key: str, blocks: list[MdBlock], keywords: Optional[MdBlock]) -> None:
         """Title, the paragraphs and the keywords line; what the thesis lacks is written as a red placeholder."""
         self._title(self.profile.parts[key].title)
+        text_key = self.profile.style_key(f"{key}_body")
         for b in blocks:
-            self._text_paragraph("body", self._scratch(b.tokens, b.index, citations=False))
+            self._text_paragraph(text_key, self._scratch(b.tokens, b.index, citations=False))
         if not blocks:
-            append_to_body(self.doc, placeholder_paragraph(text_style_id("body"), key))
+            append_to_body(self.doc, placeholder_paragraph(text_style_id(text_key), key))
         if keywords is None:
             append_to_body(self.doc, keywords_paragraph(self.profile, key))
             return
@@ -152,7 +153,7 @@ class _Builder:
         sep = labels.keywords_en_sep if en else labels.keywords_sep
         label = labels.keywords_en if en else labels.keywords
         words = sep.join(t.content for t in keywords.tokens)
-        self._paragraph(style_id("keywords"), [text_run(label, bold=True), text_run(words)])
+        self._paragraph(style_id("keywords"), [keywords_label_run(self.profile, label), text_run(words)])
 
     def heading(self, b: MdBlock) -> None:
         label = self.numbered.labels[b.index]
@@ -191,9 +192,14 @@ class _Builder:
 
     def appendix(self, unit: _Unit) -> None:
         _, title = split_appendix(plain_text(unit.lead.tokens))
-        self._title(self.numbered.labels[unit.lead.index], hint=True)
-        if title:
-            self._title(title, "appendix_title")
+        label = self.numbered.labels[unit.lead.index]
+        numbering = self.profile.numbering
+        if numbering.appendix_title_inline:
+            self._title(f"{label}{numbering.appendix_title_separator if title else ''}{title}", hint=True)
+        else:
+            self._title(label, hint=True)
+            if title:
+                self._title(title, "appendix_title")
         self.blocks(unit.blocks, appendix=True)
 
     def acknowledgement(self, unit: _Unit) -> None:
@@ -269,7 +275,7 @@ class _Builder:
 
 @dataclass
 class _Part:
-    group: str  # "front" (roman page numbers) | "body" (arabic page numbers)
+    group: str  # "cover" (no page number) | "front" (roman page numbers) | "body" (arabic page numbers)
     header: str
     emit: Callable[[], None]
 
@@ -283,7 +289,9 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
 
     for key in profile.front_order:
         header = profile.part_header(key)
-        if key in ("abstract", "abstract_en"):
+        if key == "declaration":  # right after the cover: neither header nor page number
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings)))
+        elif key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
             parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
                 k, front.get(k, []), front[r][0] if front.get(r) else None)))
@@ -370,8 +378,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     previous_group = None
     for n, part in enumerate(parts):
         part.emit()
-        fmt = profile.page_numbers.front_format if part.group == "front" else profile.page_numbers.body_format
-        plan = SectionPlan(part.group, part.header, fmt, 1 if part.group != previous_group else None)
+        plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
         close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         plans.append(plan)

@@ -49,9 +49,11 @@ class _Numbers:
         if block.role in ("heading_1", "conclusion"):
             match = self.chapter_rx.match(text)
             return match.group("n") if match else current
-        if block.role == "appendix_heading":
+        if block.role == "appendix_heading":  # 附录A -> "A"; 附录1 -> "A" too (its figures are 图A-1, see appendix_scope)
             match = self.appendix_rx.match(text)
-            return match.group("letter") if match else current
+            if not match:
+                return current
+            return match.groupdict().get("letter") or self.n.appendix_scope(int(match.group("n")))
         return current
 
     def take(self, block: Block, kind: str, fmt: str, label: str, chapter: str, number: int, scope: str | None) -> None:
@@ -117,7 +119,7 @@ def _equation(ctx: Context, state: _Numbers, block: Block, rx: re.Pattern, scope
     loose = _LOOSE_EQUATION.search(block.text)
     if loose:  # the number is there but written wrongly: it still exists for the references
         report.add(ERROR, "numbering.equation_format",
-                   f"公式编号 {loose.group(0)} 的写法不对，应为「{describe(fmt)[0]}」（全角括号），如「{describe(fmt)[1]}」", block.where)
+                   f"公式编号 {loose.group(0)} 的写法不对，应为「{describe(fmt)[0]}」（{'全角' if '（' in fmt else '半角'}括号），如「{describe(fmt)[1]}」", block.where)
         state.take(block, "式", fmt, loose.group(0), loose.group("chapter"), int(loose.group("n")), scope)
     elif total >= 2:
         report.add(ERROR, "numbering.equation_missing", f"公式没有编号（全文有 {total} 个公式，两个以上的公式都要编号）", block.where)

@@ -23,8 +23,13 @@ def is_symbol_heading(blocks: list[MdBlock], i: int) -> bool:
     return blocks[i].role == "heading_1" and i + 1 < len(blocks) and blocks[i + 1].role == "symbol_table"
 
 
+def appendix_ordinal(mark: str) -> int:
+    """"A" or "1" -> 1: the position of an appendix, whether the draft letters or numbers them."""
+    return int(mark) if mark.isdigit() else ord(mark) - ord("A") + 1
+
+
 def split_appendix(text: str) -> tuple[str, str]:
-    """"附录A 数据" -> ("A", "数据")."""
+    """"附录A 数据" -> ("A", "数据"); "附录1 数据" -> ("1", "数据")."""
     match = APPENDIX_RE.match(text)
     assert match, text
     return match.group(1), match.group(2) or ""
@@ -37,7 +42,7 @@ def number_blocks(blocks: list[MdBlock], profile: Profile) -> Numbered:
     chapter = section = subsection = 0
     scope = ""  # "3" for chapter 3, "A" for appendix A
     counters = {"fig": 0, "tbl": 0, "eq": 0}
-    last_letter = ""
+    appendices = 0
     for i, b in enumerate(blocks):
         if b.role in ("heading_1", "conclusion") and not is_symbol_heading(blocks, i):
             chapter += 1
@@ -53,13 +58,14 @@ def number_blocks(blocks: list[MdBlock], profile: Profile) -> Numbered:
             subsection += 1
             out.labels[b.index] = n.subsection.format(chapter=chapter, section=section, n=subsection)
         elif b.role == "appendix_heading":
-            letter, _ = split_appendix(b.text)
-            expected = chr(ord(last_letter) + 1) if last_letter else "A"
-            if letter != expected:
-                raise MarkdownError(b.index, f"附录要按 A、B、C 的顺序编号，这里应为附录{expected}")
-            last_letter = scope = letter
+            mark, _ = split_appendix(b.text)
+            appendices += 1
+            if appendix_ordinal(mark) != appendices:
+                raise MarkdownError(b.index, f"附录要按 A、B、C（或 1、2、3）的顺序编号，这里应为"
+                                    f"附录{chr(ord('A') + appendices - 1)}（或附录{appendices}）")
+            scope = n.appendix_scope(appendices)
             counters = dict.fromkeys(counters, 0)
-            out.labels[b.index] = n.appendix.format(letter=letter)
+            out.labels[b.index] = n.appendix_label(appendices)
         elif b.role == "figure":
             counters["fig"] += 1
             label = n.figure.format(chapter=scope, n=counters["fig"])

@@ -24,10 +24,27 @@ from paiban_gou.report import BuildWarning
 
 @dataclass
 class SectionPlan:
-    key: str                  # "abstract", "chapter", "references", ...
-    header_right: str         # right-hand header text
+    key: str                  # the group: "cover" (declaration after the cover), "front" or "body"
+    header_right: str         # right-hand header text (the part's or chapter's title)
     num_fmt: str              # "upperRoman" | "decimal" ...
     num_start: Optional[int]  # restart value; None continues the previous section
+    show_header: bool = True  # False: an empty header (no text, no border)
+    show_number: bool = True  # False: an empty footer (no PAGE field)
+
+    def header_text(self, profile: Profile) -> str:
+        """The text the header of this section has: "" when it has none."""
+        return profile.header.text(self.header_right) if self.show_header else ""
+
+
+def plan_section(profile: Profile, group: str, header_right: str, previous_group: Optional[str]) -> SectionPlan:
+    """The plan of a section of ``group``: "cover" has neither header nor page number; "front" pages are numbered
+    with front_format and have a header when header.in_front; "body" pages with body_format. The page number
+    restarts at 1 where the group changes."""
+    numbers = profile.page_numbers
+    fmt = numbers.body_format if group == "body" else numbers.front_format
+    start = 1 if group != previous_group and group != "cover" else None
+    show_header = group == "body" or (group == "front" and profile.header.in_front)
+    return SectionPlan(group, header_right, fmt, start, show_header=show_header, show_number=group != "cover")
 
 
 def page_twips(profile: Profile) -> tuple[int, int]:
@@ -62,28 +79,35 @@ def _sect_pr(plan: SectionPlan, profile: Profile) -> etree._Element:
     )
 
 
-def _fill_header(section: Section, profile: Profile, right_text: str) -> None:
+def _fill_header(section: Section, profile: Profile, plan: SectionPlan) -> None:
     header = section.header
     header.is_linked_to_previous = False
     hdr = header._element
     for p in list(hdr):
         hdr.remove(p)
+    if not plan.show_header:  # a plain paragraph: the header style would draw its bottom border
+        hdr.append(new_paragraph())
+        return
     p = new_paragraph(style_id("header"))
-    p.append(text_run(profile.header.left_text))
-    p.append(tab_run())
-    p.append(text_run(right_text))
+    if profile.header.centered:
+        p.append(text_run(profile.header.center_text))
+    else:
+        p.append(text_run(profile.header.left_text))
+        p.append(tab_run())
+        p.append(text_run(plan.header_right))
     hdr.append(p)
 
 
-def _fill_footer(section: Section, profile: Profile) -> None:
+def _fill_footer(section: Section, profile: Profile, plan: SectionPlan) -> None:
     footer = section.footer
     footer.is_linked_to_previous = False
     ftr = footer._element
     for p in list(ftr):
         ftr.remove(p)
     p = new_paragraph(style_id("footer"))
-    for run in complex_field("PAGE", "1"):
-        p.append(run)
+    if plan.show_number:
+        for run in complex_field("PAGE", "1"):
+            p.append(run)
     ftr.append(p)
 
 
@@ -110,9 +134,10 @@ def close_section(doc: Document, plan: SectionPlan, profile: Profile, *,
             tail.insert(0, ppr)
         ppr.append(sect_pr)
     section = Section(sect_pr, doc.part)
-    _fill_header(section, profile, plan.header_right)
-    _fill_footer(section, profile)
-    if warnings is not None and len(plan.header_right) > profile.header.max_right_chars:
+    _fill_header(section, profile, plan)
+    _fill_footer(section, profile, plan)
+    if (warnings is not None and plan.show_header and not profile.header.centered
+            and len(plan.header_right) > profile.header.max_right_chars):
         warnings.append(
             BuildWarning(
                 "header",

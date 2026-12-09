@@ -31,7 +31,7 @@ _ID_RULE = "id 只能用字母、数字、下划线、连字符"
 XREF_RE = re.compile(rf"\[@(fig|tbl|eq):({ID})\]")
 _CAPTION_RE = re.compile(rf"^Table:\s*(?P<cap>.*?)\s*(?:\{{#tbl:(?P<id>{ID})(?P<attrs>[^}}]*)\}})?\s*$")
 _EQ_TAIL_RE = re.compile(rf"^\s*(?:\{{#eq:(?P<id>{ID})\}})?\s*$")
-APPENDIX_RE = re.compile(r"^附录\s*([A-Z])(?:\s+(.*\S))?\s*$")
+APPENDIX_RE = re.compile(r"^附录\s*([A-Z]|[1-9]\d?)(?:\s+(.*\S))?\s*$")  # 附录A 标题, 附录1 标题
 _REF_LABEL_RE = re.compile(r"^\[(\d+)\]\s*")
 _PLACEHOLDER = "THESISEQ{}END"
 _PLACEHOLDER_RE = re.compile(r"THESISEQ(\d+)END")
@@ -337,6 +337,8 @@ class _Walker:
         appendix = APPENDIX_RE.match(text)
         table = {
             "结论": ("conclusion", "chapter"),
+            "结论与展望": ("conclusion", "chapter"),
+            "总结与展望": ("conclusion", "chapter"),
             "参考文献": ("references_heading", "references"),
             "致谢": ("acknowledgement", "acknowledgement"),
             "主要符号说明": ("heading_1", "symbols"),

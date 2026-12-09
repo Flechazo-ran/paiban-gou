@@ -270,3 +270,28 @@ def set_bold(run: etree._Element) -> bool:
             mark.attrib.pop(W + "val", None)
             changed = True
     return changed
+
+
+#: rPr children that come after w:sz / w:szCs in the schema
+_AFTER_SIZE = {W + t for t in ("highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em",
+                               "lang", "eastAsianLayout", "specVanish", "oMath")}
+
+
+def set_size(run: etree._Element, size_pt: float) -> bool:
+    """Give the run its own size ``w:sz`` / ``w:szCs`` (in schema order). Returns True."""
+    rpr = run.find(W + "rPr")
+    if rpr is None:
+        rpr = el("rPr")
+        run.insert(0, rpr)
+    for tag in ("sz", "szCs"):
+        for old in rpr.findall(W + tag):
+            rpr.remove(old)
+    half = str(int(round(size_pt * 2)))
+    marks = [el("sz", val=half), el("szCs", val=half)]
+    after = next((c for c in rpr if c.tag in _AFTER_SIZE), None)
+    for mark in marks:
+        if after is None:
+            rpr.append(mark)
+        else:
+            after.addprevious(mark)
+    return True

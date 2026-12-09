@@ -11,7 +11,7 @@ from paiban_gou.check.report import ERROR, MANUAL, WARNING
 from paiban_gou.check.resolve import ParaFormat
 from paiban_gou.layout.styles import HYPERLINK_ID, STYLE_IDS
 from paiban_gou.placeholders import PLACEHOLDER_COLOR, contains_placeholder
-from paiban_gou.profile import FONT_SIZE_PT, Length, StyleSpec
+from paiban_gou.profile import FONT_SIZE_PT, Length, LineMultiple, StyleSpec
 
 #: role -> (profile style key, what the messages call it)
 _ROLE_STYLE = {
@@ -101,6 +101,8 @@ def _target(ctx: Context, block: Block, declaration: dict[str, str]) -> Optional
     """``(style key, label)`` a paragraph has to follow, or None when it is not checked."""
     if block.role in ("body", "list_item") and block.in_appendix:
         return "appendix_body", "附录正文"
+    if block.role in ("abstract", "abstract_en"):  # the abstract's own style when the profile has one
+        return ctx.profile.style_key(f"{block.role}_body"), _ROLE_STYLE[block.role][1]
     if block.role in _ROLE_STYLE:
         return _ROLE_STYLE[block.role]
     if block.role == "discard":  # analyze discards these because build writes them again; their format still counts
@@ -162,6 +164,9 @@ def _paragraph_rules(ctx, block, key, spec: StyleSpec, fmt: ParaFormat, label, p
         if spec.line == "single":
             ok = fmt.line_rule == "auto" and fmt.line == 240
             want = "单倍行距"
+        elif isinstance(spec.line, LineMultiple):
+            ok = fmt.line_rule == "auto" and abs(fmt.line - spec.line.line) <= 1
+            want = f"{spec.line.value:g} 倍行距"
         else:
             twips = round(spec.line.pt() * 20)
             ok = abs(fmt.line - twips) <= 1 and (
@@ -215,7 +220,8 @@ def _run_rules(ctx: Context, block: Block, paragraph, spec: StyleSpec, label: st
     """
     profile = ctx.profile
     fonts = profile.fonts
-    cjk = fonts.cjk_heading if spec.font == "heading" else fonts.cjk_body
+    cjk = profile.cjk_font(spec)
+    label_size = profile.labels.keywords_label_size
     allowed_styles = {HYPERLINK_ID} | {STYLE_IDS[k] for k, v in profile.styles.items() if v.kind == "character"}
     sizes, total, italic, latex = set(), 0, 0, False
     for run in runs_of(paragraph):
@@ -240,15 +246,17 @@ def _run_rules(ctx: Context, block: Block, paragraph, spec: StyleSpec, label: st
                     emit.undetermined("西文字体")
                 elif not same_font(actual, fonts.latin):
                     emit("format.font_latin", f"{label}的西文字体是{actual}，应为{fonts.latin}")
+        lead = text.strip()  # the bold "关键词：" or "Keywords:" in front of the keywords
+        is_label = block.role in ("keywords", "keywords_en") and len(lead) <= 12 and bool(
+            pat.KEYWORDS_RE.match(lead) or pat.KEYWORDS_EN_RE.match(lead))
+        ok_here = {label_size} if is_label and label_size is not None else sizes_ok
         if fmt.size_pt is None or "size" in un:
             emit.undetermined("字号")
         else:
             sizes.add(fmt.size_pt)
-            if not any(abs(fmt.size_pt - ok) < 0.01 for ok in sizes_ok):
-                emit("format.size", f"{label}字号是{size_name(fmt.size_pt)}，应为{' 或 '.join(size_name(s) for s in sorted(sizes_ok, reverse=True))}")
-        lead = text.strip()  # the bold "关键词：" or "Keywords:" in front of the keywords
-        is_label = block.role in ("keywords", "keywords_en") and len(lead) <= 12 and bool(
-            pat.KEYWORDS_RE.match(lead) or pat.KEYWORDS_EN_RE.match(lead))
+            if not any(abs(fmt.size_pt - ok) < 0.01 for ok in ok_here):
+                emit("format.size", f"{label}{'的标签' if ok_here is not sizes_ok else ''}字号是{size_name(fmt.size_pt)}，"
+                     f"应为{' 或 '.join(size_name(s) for s in sorted(ok_here, reverse=True))}")
         if fmt.bold is None:
             emit.undetermined("加粗")
         elif fmt.bold and not spec.bold and not is_label:

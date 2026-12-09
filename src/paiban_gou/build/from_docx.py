@@ -33,6 +33,7 @@ from paiban_gou.build import docx_blocks as blocks_
 from paiban_gou.build.docx_citations import has_citation, superscript_citations
 from paiban_gou.build.docx_clean import StyleMap, clean_note_part, clean_paragraph, fix_numbering, replace_styles
 from paiban_gou.build.docx_renumber import RenumberReport, renumber
+from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
 from paiban_gou.build.selfcheck import selfcheck
@@ -40,7 +41,7 @@ from paiban_gou.errors import BuildError, refuse_overwrite
 from paiban_gou.layout.declaration import add_declaration
 from paiban_gou.layout.footnotes import _AFTER_FOOTNOTE_PR
 from paiban_gou.layout.package import save_document
-from paiban_gou.layout.sections import SectionPlan, close_section
+from paiban_gou.layout.sections import SectionPlan, close_section, plan_section
 from paiban_gou.layout.settings import apply_settings
 from paiban_gou.layout.styles import EQUATION_GAP_ID, reference_style_id, style_id, text_style_id
 from paiban_gou.layout.toc import add_list, add_toc
@@ -206,7 +207,7 @@ def _heading_labels(profile: Profile, units: list[_Unit]) -> dict[int, str]:
     for index in headings_without_parent(roles):
         raise BuildError(f"第 {index} 个块是三级标题，但它前面没有二级标题（缺少父级标题），编号会变成「1.0.1」。"
                          "请补上二级标题，或者在 structure.json 里改它的角色")
-    chapter = section = subsection = 0
+    chapter = section = subsection = appendices = 0
     for unit in units:
         if unit.key == "chapter":
             chapter += 1
@@ -221,15 +222,15 @@ def _heading_labels(profile: Profile, units: list[_Unit]) -> dict[int, str]:
                     subsection += 1
                     labels[item.index] = n.subsection.format(chapter=chapter, section=section, n=subsection)
         elif unit.key == "appendix":
-            letter = _appendix_parts(unit.lead)[0]
-            labels[unit.lead.index] = n.appendix.format(letter=letter)
+            appendices += 1
+            labels[unit.lead.index] = n.appendix_label(appendices)
     return labels
 
 
 def _appendix_parts(item: Item) -> tuple[str, str]:
     match = pat.APPENDIX_RE.match(para_text(item.element).strip())
     if not match:
-        raise BuildError(f"第 {item.index} 个块被标成附录标题，但文字不是「附录A …」的写法：{para_text(item.element)!r}")
+        raise BuildError(f"第 {item.index} 个块被标成附录标题，但文字不是「附录A …」或「附录1 …」的写法：{para_text(item.element)!r}")
     return match.group(1), match.group(2).strip()
 
 
@@ -271,6 +272,14 @@ class _Builder:
         append_to_body(self.doc, element)
         self.last_tag = element.tag
 
+    def drop(self, item: Item) -> None:
+        """Count ``item`` as emitted without putting its paragraph (its content went into another one); its
+        markers (bookmarks, comment ranges) are kept."""
+        self.flush(item)
+        for marker in item.markers:
+            append_to_body(self.doc, marker)
+        self.emitted[item.index] += 1
+
     def cite(self, element: etree._Element) -> None:
         """Citation marks as superscript in a paragraph, or in every paragraph of a table (not in its text boxes)."""
         for p in ([element] if element.tag == W + "p" else element.iter(W + "p")):
@@ -290,19 +299,20 @@ class _Builder:
         self.title(self.profile.parts[key].title)
         kw_role = "keywords" if key == "abstract" else "keywords_en"
         missing = self.fill.get(key)
+        text_key = self.profile.style_key(f"{key}_body")
         if missing is not None and missing.text:
-            self.put(placeholder_paragraph(text_style_id("body"), key))
+            self.put(placeholder_paragraph(text_style_id(text_key), key))
         other: list[Item] = []
         for item in stretch:
             if item.role in (key, kw_role):
                 self.blocks(other)
                 other = []
                 if item.role == key:
-                    clean_paragraph(item.element, text_style_id("body", math=_has_inline_object(item.element)), self.styles,
-                                    keep_numbering=True)
+                    clean_paragraph(item.element, text_style_id(text_key, math=_has_inline_object(item.element)),
+                                    self.styles, keep_numbering=True)
                 else:
                     clean_paragraph(item.element, style_id("keywords"), self.styles)
-                    blocks_.bold_keywords_label(item.element)
+                    blocks_.bold_keywords_label(item.element, self.profile.labels.keywords_label_size)
                 self.put(item.element, item)
             else:
                 other.append(item)
@@ -384,6 +394,9 @@ class _Builder:
         lead = unit.lead
         _, rest = _appendix_parts(lead)
         label_text = self.labels[lead.index]
+        if self.profile.numbering.appendix_title_inline:
+            self.blocks(self.inline_appendix_title(unit, rest, label_text), appendix=True)
+            return
         if rest:
             label = new_paragraph(style_id("heading_1"))
             label.append(text_run(label_text))
@@ -399,6 +412,37 @@ class _Builder:
             set_east_asia_hint(lead.element)
             self.put(lead.element, lead)
         self.blocks(unit.items, appendix=True)
+
+    def inline_appendix_title(self, unit: _Unit, rest: str, label_text: str) -> list[Item]:
+        """One heading line "附录1标题": the label goes in front of the title, whether the draft has the title in the
+        heading paragraph or in the next paragraph (then that paragraph becomes the heading and the bare "附录1"
+        paragraph is dropped, its bookmarks and comments kept). Returns the items that follow the heading."""
+        lead, items = unit.lead, list(unit.items)
+        separator = self.profile.numbering.appendix_title_separator
+        title = None
+        if rest:
+            title = lead
+            self.flush(lead)
+            blocks_.split_appendix_title(lead.element)
+        elif items and items[0].role == "appendix_title":
+            title, items = items[0], items[1:]
+            moved = [c for c in lead.element if c.tag in BODY_MARKER_TAGS
+                     or (c.tag == W + "r" and c.find(W + "commentReference") is not None)]
+            ppr = title.element.find(W + "pPr")
+            at = 0 if ppr is None else list(title.element).index(ppr) + 1
+            for k, node in enumerate(moved):  # the bookmarks and comments of the bare label go to the heading
+                title.element.insert(at + k, node)
+            self.drop(lead)
+        if title is None:  # no title at all: the label alone
+            clean_paragraph(lead.element, style_id("heading_1"), self.styles)
+            blocks_.retitle(lead.element, label_text)
+            title = lead
+        else:
+            clean_paragraph(title.element, style_id("heading_1"), self.styles)
+            insert_text_before_first_text(title.element, label_text + separator)
+        set_east_asia_hint(title.element)
+        self.put(title.element, title)
+        return items
 
     def acknowledgement(self, unit: _Unit) -> None:
         self.simple_title(unit.lead, "acknowledgement")
@@ -608,7 +652,9 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
 
     for key in profile.front_order:
         header = profile.part_header(key)
-        if key in ("abstract", "abstract_en"):
+        if key == "declaration":  # right after the cover: neither header nor page number
+            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings)))
+        elif key in ("abstract", "abstract_en"):
             if not front.get(key) and key not in builder.fill:
                 continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
             parts.append(_Part("front", header, lambda k=key: builder.abstract(k, front.get(k, []))))
@@ -812,7 +858,8 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     builder = _Builder(doc, profile, styles, labels)
     builder.warnings = warnings
-    builder.equation_numbers = blocks_.equation_numbers(i.element for i in kept if i.role == "equation")
+    builder.equation_numbers = blocks_.equation_numbers((i.element for i in kept if i.role == "equation"),
+                                                        profile.numbering.equation)
     builder.fill = {m.key: m for m in fill}
     parts = _plan_parts(profile, builder, front, units, lists)
 
@@ -823,8 +870,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
         if n == len(parts) - 1:
             for marker in trailing:
                 append_to_body(doc, marker)
-        fmt = profile.page_numbers.front_format if part.group == "front" else profile.page_numbers.body_format
-        plan = SectionPlan(part.group, part.header, fmt, 1 if part.group != previous_group else None)
+        plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
         close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
         plans.append(plan)

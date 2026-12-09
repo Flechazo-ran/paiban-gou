@@ -108,6 +108,11 @@ def keywords_paragraph(profile: Profile, key: str) -> etree._Element:
     labels = profile.labels
     label = labels.keywords_en if key == "abstract_en" else labels.keywords
     p = new_paragraph(style_id("keywords"))
-    p.append(text_run(label, bold=True))
+    p.append(keywords_label_run(profile, label))
     p.append(placeholder_run(_KEYWORDS_ROLE[key]))
     return p
+
+
+def keywords_label_run(profile: Profile, label: str) -> etree._Element:
+    """The bold label "关键词：" / "Keywords:", in labels.keywords_label_size when the profile sets one."""
+    return text_run(label, bold=True, size_pt=profile.labels.keywords_label_size)

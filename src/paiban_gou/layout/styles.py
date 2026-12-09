@@ -9,7 +9,7 @@ from __future__ import annotations
 from docx.document import Document
 
 from paiban_gou.layout.xmlutil import el
-from paiban_gou.profile import Length, Profile, StyleSpec, TabStop
+from paiban_gou.profile import OPTIONAL_STYLES, Length, LineMultiple, Profile, StyleSpec, TabStop
 
 #: profile style key -> w:styleId
 STYLE_IDS: dict[str, str] = {
@@ -22,6 +22,8 @@ STYLE_IDS: dict[str, str] = {
     "toc_2": "TOC2",
     "toc_3": "TOC3",
     "body": "ThesisBody",
+    "abstract_body": "ThesisAbstractBody",        # optional
+    "abstract_en_body": "ThesisAbstractEnBody",   # optional
     "keywords": "ThesisKeywords",
     "appendix_body": "ThesisAppendixBody",
     "figure": "ThesisFigure",
@@ -43,7 +45,7 @@ STYLE_IDS: dict[str, str] = {
 #: Derived text styles. "after table": space above (a blank line below a table).
 #: "math": the paragraph holds an inline formula, so the fixed line height becomes
 #: an "at least" line height and tall formulas are not clipped.
-TEXT_KEYS = ("body", "appendix_body")
+TEXT_KEYS = ("body", "appendix_body", "abstract_body", "abstract_en_body")
 _VARIANT_SUFFIX = {(True, False): "AfterTable", (False, True): "Math", (True, True): "AfterTableMath"}
 HYPERLINK_ID = "Hyperlink"
 EQUATION_GAP_ID = "ThesisEquationGap"  # 1 pt separator between two adjacent equation tables
@@ -53,8 +55,13 @@ def style_id(key: str) -> str:
     return STYLE_IDS[key]
 
 
+def profile_style_ids(profile: Profile) -> dict[str, str]:
+    """The entries of STYLE_IDS that a document built with ``profile`` has: all but the optional styles it leaves out."""
+    return {k: v for k, v in STYLE_IDS.items() if k in profile.styles or k not in OPTIONAL_STYLES}
+
+
 def text_style_id(key: str, *, after_table: bool = False, math: bool = False) -> str:
-    """Style id for a text paragraph: ``key`` is ``body`` or ``appendix_body``."""
+    """Style id for a text paragraph: ``key`` is one of TEXT_KEYS that the profile has (see ``Profile.style_key``)."""
     suffix = _VARIANT_SUFFIX.get((after_table, math), "")
     return STYLE_IDS[key] + suffix
 
@@ -66,15 +73,15 @@ def reference_style_id(tier: int) -> str:
 _JC = {"left": "left", "center": "center", "right": "right", "justify": "both"}
 
 
-def _rfonts(profile: Profile, font: str):
-    cjk = profile.fonts.cjk_heading if font == "heading" else profile.fonts.cjk_body
+def _rfonts(profile: Profile, spec: StyleSpec):
+    cjk = profile.cjk_font(spec)
     latin = profile.fonts.latin
     return el("rFonts", ascii=latin, hAnsi=latin, eastAsia=cjk, cs=latin)
 
 
 def _rpr(profile: Profile, spec: StyleSpec):
     half_points = int(round(spec.size * 2))
-    rpr = el("rPr", _rfonts(profile, spec.font))
+    rpr = el("rPr", _rfonts(profile, spec))
     if spec.bold:
         rpr.append(el("b"))
         rpr.append(el("bCs"))
@@ -120,6 +127,8 @@ def _ppr(spec: StyleSpec, *, hanging: Length | None = None, extra_tabs=(),
         ppr.append(el("autoSpaceDN", val=0))
     if spec.line == "single":
         line = dict(line=240, lineRule="auto")
+    elif isinstance(spec.line, LineMultiple):  # Word grows such a line for a tall formula: no "at least" needed
+        line = dict(line=spec.line.line, lineRule="auto")
     else:
         line = dict(line=spec.line.twips(), lineRule="atLeast" if at_least else "exact")
     ppr.append(
@@ -219,7 +228,7 @@ def build_styles(doc: Document, profile: Profile) -> None:
     )
 
     body_id = STYLE_IDS["body"]
-    for key, sid in STYLE_IDS.items():
+    for key, sid in profile_style_ids(profile).items():
         spec = profile.styles[key]
         if key == "normal":
             styles.append(_style(sid, spec, profile, default=True, based_on=None))
@@ -233,7 +242,7 @@ def build_styles(doc: Document, profile: Profile) -> None:
         else:
             styles.append(_style(sid, spec, profile))
 
-    for key in TEXT_KEYS:
+    for key in (k for k in TEXT_KEYS if k in profile.styles):
         for (after_table, math), suffix in _VARIANT_SUFFIX.items():
             base = profile.styles[key]
             name = base.name + ("（表后）" if after_table else "") + ("（含行内公式）" if math else "")

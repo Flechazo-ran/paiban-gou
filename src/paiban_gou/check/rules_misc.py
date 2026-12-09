@@ -50,7 +50,9 @@ def check_declaration(ctx: Context) -> None:
         ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
         return
     actual = [(b, norm(b.text)) for b in paragraphs[start:] if norm(b.text)]
-    if len(actual) > len(wanted):  # the page is the last one: what comes after it is not part of it
+    if ctx.profile.declaration_in_front:  # right after the cover: the abstract follows it
+        actual = actual[:len(wanted)]
+    elif len(actual) > len(wanted):  # the page is the last one: what comes after it is not part of it
         ctx.report.add(WARNING, "declaration.extra", f"声明页后面还有 {len(actual) - len(wanted)} 段内容，声明页应该是文档的最后一部分",
                        actual[len(wanted)][0].where)
     for k, text in enumerate(wanted, start=1):
@@ -87,8 +89,10 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
         return
     # whole family names only: "宋体-简" and "华文黑体" are other fonts
     families = {name.strip().lower() for line in listing.splitlines() for name in line.split(",") if name.strip()}
-    fonts = ctx.profile.fonts
-    for name in dict.fromkeys((fonts.cjk_body, fonts.cjk_heading)):
+    profile = ctx.profile
+    fonts = profile.fonts
+    named = [profile.cjk_font(spec) for spec in profile.styles.values()]  # 楷体_GB2312 of a header, 华文中宋 …
+    for name in dict.fromkeys((fonts.cjk_body, fonts.cjk_heading, *named)):
         if not {name.lower(), _ENGLISH_NAME.get(name, name).lower()} & families:
             ctx.report.add(WARNING, "env.font_missing", f"本机没有{name}：在本机导出的 PDF 会用替代字体，docx 本身不受影响")
 
@@ -113,5 +117,6 @@ def add_manual_items(ctx: Context) -> None:
         report.add(MANUAL, "manual.toc", "更新目录后，核对页码、层级、缩进和字体")
     report.add(MANUAL, "manual.italic", "物理量符号是否用斜体、单位是否用正体（程序不判断）")
     report.add(MANUAL, "manual.terms", "全文的术语、简称是否统一")
-    report.add(MANUAL, "manual.header_wrap", "页眉右侧的章名在一行里放不放得下，要看渲染后的页面")
+    if not ctx.profile.header.centered:
+        report.add(MANUAL, "manual.header_wrap", "页眉右侧的章名在一行里放不放得下，要看渲染后的页面")
     report.add(MANUAL, "manual.declaration_page", "两个声明是否在同一页（只有渲染后才看得出）")
