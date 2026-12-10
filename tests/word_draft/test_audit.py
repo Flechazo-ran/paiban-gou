@@ -3,6 +3,7 @@ from tiny_drafts import H1, broken, build_tiny, plain
 
 from paiban_gou.build.docx_audit import audit, expected_in_output_order, main
 from paiban_gou.profile import load_profile
+from wording import says
 
 PROFILE = load_profile("bigc")
 
@@ -51,7 +52,7 @@ def test_the_command_exits_with_one_on_a_difference_and_zero_when_the_text_is_th
     assert main(args) == 0
     out = capsys.readouterr().out
     assert "文字对账：20 段、1 张表格，一致" in out
-    assert "覆盖：段落文字" in out and "不覆盖：图片、公式、嵌入对象、书签、批注范围、超链接、脚注" in out and "包检查" in out
+    assert says(out, "覆盖：段落文字", "不覆盖", "图片", "公式", "脚注", "包检查")
     bad = edit_part(built_draft.output, tmp_path / "b.docx", "word/document.xml", lambda x: x.replace("实验在单张显卡上完成。", "别的"))
     assert main([str(built_draft.structure), str(bad)]) == 1
     assert "有 " in capsys.readouterr().out

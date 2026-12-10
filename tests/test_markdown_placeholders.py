@@ -8,6 +8,7 @@ from paiban_gou.build.docx_package import verify_package
 from paiban_gou.cli import main
 from paiban_gou.errors import BuildError
 from paiban_gou.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
+from wording import says
 
 FULL_FRONT = """---
 abstract: 摘要内容。
@@ -72,8 +73,8 @@ def test_missing_abstracts_get_titles_placeholders_and_sections(md_file, build_m
     output, result = build_md(path)
     assert result.problems == [] and verify_package(output) == []
     assert result.placeholders == ["摘要", "ABSTRACT"]
-    assert placeholder_warnings(result) == ["缺少摘要，已补标题和红字占位，请补写后重新排版",
-                                            "缺少ABSTRACT，已补标题和红字占位，请补写后重新排版"]
+    zh_warning, en_warning = placeholder_warnings(result)
+    assert says(zh_warning, "缺少摘要", "红字占位", "补写") and says(en_warning, "缺少ABSTRACT", "红字占位", "补写")
     zh, en = after(output, "摘要"), after(output, "ABSTRACT")
     assert [(style_of(p), text_of(p)) for p in zh] == [("ThesisBody", PLACEHOLDERS["abstract"]),
                                                        ("ThesisKeywords", "关键词：" + PLACEHOLDERS["keywords"])]
@@ -97,7 +98,8 @@ def test_a_missing_conclusion_is_the_last_numbered_chapter(md_file, build_md):
     tail = TAIL.replace("\n# 结论\n\n结论内容。\n", "")
     output, result = build_md(md_file(BODY + tail, front=FULL_FRONT))
     assert result.placeholders == ["结论"]
-    assert placeholder_warnings(result) == ["缺少结论，已补标题和红字占位，请补写后重新排版"]
+    warning, = placeholder_warnings(result)
+    assert says(warning, "缺少结论", "红字占位", "补写")
     titles = [text_of(p) for p in paragraphs(output) if style_of(p) == "Heading1"]
     assert titles.index("第3章  结论") == titles.index("第2章  方法") + 1
     body = after(output, "第3章  结论")

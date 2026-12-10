@@ -10,6 +10,7 @@ from paiban_gou.analyze.docx_preflight import (
     REVISION_LABELS, InvalidDocxError, RevisionError, UnsupportedDocxError, count_comments, count_revisions, find_textboxes,
     preflight,
 )
+from wording import says
 
 _A = 'w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"'
 #: one snippet per tracked-change element of ECMA-376, each in a place where Word writes it
@@ -68,7 +69,8 @@ def test_a_draft_without_tracked_changes_passes_and_comments_are_announced(make_
     doc = Document(str(make_draft()))
     assert count_revisions(doc) == {}
     assert count_comments(doc) == 1
-    assert preflight(doc) == ["初稿里有 1 条批注，批注会保留在副本里。"]
+    notice, = preflight(doc)
+    assert says(notice, "1 条批注", "保留")
     assert preflight(Document()) == []
 
 

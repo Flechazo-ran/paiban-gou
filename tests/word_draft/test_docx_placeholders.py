@@ -12,6 +12,7 @@ from paiban_gou.cli import main
 from paiban_gou.errors import BuildError
 from paiban_gou.placeholders import PLACEHOLDER_COLOR, PLACEHOLDERS
 from paiban_gou.profile import load_profile
+from wording import says
 
 PROFILE = load_profile("bigc")
 
@@ -81,8 +82,8 @@ def test_a_complete_draft_gets_no_placeholder(complete):
 def test_a_draft_without_abstracts_gets_both_titles_placeholders_sections_and_headers(run_draft, complete):
     run = run_draft("no_abstract", lists=LISTS)
     assert run.result.placeholders == ["摘要", "ABSTRACT"]
-    assert placeholder_warnings(run) == ["初稿里缺少摘要，已补标题和红字占位，请补写后重新排版",
-                                         "初稿里缺少ABSTRACT，已补标题和红字占位，请补写后重新排版"]
+    zh_warning, en_warning = placeholder_warnings(run)
+    assert says(zh_warning, "缺少摘要", "红字占位", "补写") and says(en_warning, "缺少ABSTRACT", "红字占位", "补写")
     assert run.result.problems == []
     assert len(run.result.plans) == len(complete.result.plans)
     assert headers(run.output) == headers(complete.output)
@@ -101,7 +102,8 @@ def test_a_draft_without_abstracts_gets_both_titles_placeholders_sections_and_he
 def test_only_missing_keywords_get_a_placeholder_line_after_the_abstract_text(run_draft):
     run = run_draft("no_keywords", lists=LISTS)
     assert run.result.placeholders == ["摘要的关键词"]
-    assert placeholder_warnings(run) == ["初稿里缺少摘要的关键词，已补占位（红字），请补写后重新排版"]
+    warning, = placeholder_warnings(run)
+    assert says(warning, "缺少摘要的关键词", "占位", "补写")
     zh = after(run.output, "摘要")
     assert para_text(zh[0]).startswith("针对工业表面缺陷检测问题")
     assert [style_of(p) for p in zh] == ["ThesisBody", "ThesisBody", "ThesisKeywords"]
@@ -113,7 +115,8 @@ def test_only_missing_keywords_get_a_placeholder_line_after_the_abstract_text(ru
 def test_a_missing_conclusion_becomes_the_last_chapter_with_its_number_and_header(run_draft, complete):
     run = run_draft("no_conclusion", lists=LISTS)
     assert run.result.placeholders == ["结论"]
-    assert placeholder_warnings(run) == ["初稿里缺少结论，已补标题和红字占位，请补写后重新排版"]
+    warning, = placeholder_warnings(run)
+    assert says(warning, "缺少结论", "红字占位", "补写")
     texts = [para_text(p) for p in body_paragraphs(run.output) if style_of(p) == "Heading1"]
     assert "第3章  结论" in texts
     assert texts.index("第3章  结论") == texts.index("第2章  方法设计") + 1

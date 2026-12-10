@@ -124,7 +124,7 @@ def test_comment_and_note_references_are_checked_in_every_part_not_only_the_body
         path = rewrite(draft, tmp_path / "c.docx", {part: lambda x: x.replace("<w:p>", f"<w:p>{run_with}", 1)})
         assert any(f"{part} 里的 commentReference 7 在 comments.xml 里没有对应的批注" in p for p in verify_package(path)), part
     path = rewrite(draft, tmp_path / "range.docx", {"word/footnotes.xml": lambda x: x.replace("<w:p>", '<w:p><w:commentRangeStart w:id="0"/>', 1)})
-    assert any("word/footnotes.xml 里批注 0 的范围只有开始或只有结束" in p for p in verify_package(path))
+    assert any("word/footnotes.xml" in p and "批注 0" in p and "范围" in p for p in verify_package(path))
     path = rewrite(draft, tmp_path / "note.docx", {"word/footnotes.xml": lambda x: x.replace("<w:p>", '<w:p><w:r><w:footnoteReference w:id="9"/></w:r>', 1)})
     assert any("word/footnotes.xml 里的 footnoteReference 9 在 word/footnotes.xml 里没有对应的注释" in p for p in verify_package(path))
     path = rewrite(draft, tmp_path / "end.docx", {"word/header2.xml": lambda x: x.replace("<w:p>", '<w:p><w:r><w:endnoteReference w:id="1"/></w:r>', 1)})

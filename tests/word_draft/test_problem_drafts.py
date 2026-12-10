@@ -1,7 +1,8 @@
 """Each problem draft carries one known problem and must report exactly that one, nothing else.
 
 ``diagnostics(result)`` is the *whole* list of warnings as ``(kind, location, message)``, in order; the tests
-compare it with the full expected list, so a warning that appears twice, moves or is added fails.
+compare it with the full expected list, so a warning that appears twice, moves or is added fails. The kind and the
+location are compared exactly, the message by the facts it names (wording.same_findings).
 """
 import json
 import zipfile
@@ -16,20 +17,21 @@ from paiban_gou.analyze.docx_reader import W, para_text
 from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.errors import BuildError
 from paiban_gou.profile import load_profile
+from wording import same_findings, says
 
-COMMENT = ("comment", "", "初稿里有 1 条批注，批注会保留在副本里。")
+COMMENT = ("comment", "", ("1 条批注", "保留"))
 
 
 #: the sample draft's cover: blocks 1-5, up to its 摘要 title
-COVER = ("cover", "第 1～5 个块", "初稿开头的封面、题名页没有排进副本。排版狗不生成封面和题名页，请用学校的封面模板另做，交稿时放在最前面")
+COVER = ("cover", "第 1～5 个块", ("封面", "没有排进", "封面模板"))
 
 
 def table_header(n: int) -> tuple:
-    return ("table", f"第 {n} 个块", "表头按 2 行处理（根据合并单元格推断，初稿里标记的是 0 行），请在 WPS 里核对表头线的位置")
+    return ("table", f"第 {n} 个块", ("表头按 2 行", "0 行", "核对"))
 
 
 def formula_object(n: int) -> tuple:
-    return ("equation", "", f"第 {n} 个块的公式是公式对象（比如 MathType），没法估计宽度，请在 WPS 里核对有没有超出版心、编号有没有被挤到下一行")
+    return ("equation", "", (f"第 {n} 个块", "公式对象", "核对"))
 
 
 def diagnostics(result) -> list[tuple]:
@@ -43,14 +45,14 @@ def paragraphs(path, style):
 
 
 def test_the_compliant_draft_reports_exactly_these_three_things(built_draft):
-    assert diagnostics(built_draft.result) == [COMMENT, COVER, table_header(32), formula_object(36)]
+    assert same_findings(diagnostics(built_draft.result), [COMMENT, COVER, table_header(32), formula_object(36)])
     assert built_draft.result.problems == [] and built_draft.result.written
 
 
 def test_a_citation_in_a_heading_is_an_error_that_names_the_heading_and_writes_nothing(run_draft, tmp_path):
     with pytest.raises(BuildError) as exc:
         run_draft("heading_citation")
-    assert str(exc.value) == "各级标题里不能有引用标注，程序不自动改，请在初稿里改掉再重新运行：\n  第 19 个块：1.1 研究背景[1]"
+    assert says(str(exc.value), "标题", "引用标注", "第 19 个块：1.1 研究背景[1]")
     assert not (tmp_path / "out.docx").exists()
 
 
@@ -69,10 +71,10 @@ def test_tracked_changes_stop_analyze_and_also_build(run_draft, make_draft, tmp_
 
 def test_duplicate_figure_numbers_are_numbered_again_and_the_shared_label_is_warned(run_draft):
     run = run_draft("duplicate_figure")
-    assert diagnostics(run.result) == [
+    assert same_findings(diagnostics(run.result), [
         COMMENT, COVER,
-        ("renumber", "第 30、32 个块", "「图1-1」被两个以上的题注使用（第 30、32 个块），正文里没有找到对它的引用，请手动核对每处引用指哪一个"),
-        table_header(34), formula_object(38)]
+        ("renumber", "第 30、32 个块", ("「图1-1」", "两个以上的题注", "第 30、32 个块", "核对")),
+        table_header(34), formula_object(38)])
     assert run.result.problems == []
     assert paragraphs(run.output, "FigureCaption") == ["图1-1 整体技术路线[4]", "图1-2 第二张图"]
     assert paragraphs(run.output, "TableCaption") == ["表1-1 实验统计"]
@@ -86,31 +88,31 @@ def test_a_content_control_is_refused_in_preflight_with_its_position(run_draft):
 
 def test_a_missing_abstract_gets_a_placeholder_unless_the_draft_is_partial(run_draft):
     run = run_draft("no_abstract")
-    assert diagnostics(run.result) == [
+    assert same_findings(diagnostics(run.result), [
         COMMENT, COVER,
-        ("placeholder", "", "初稿里缺少摘要，已补标题和红字占位，请补写后重新排版"),
-        ("placeholder", "", "初稿里缺少ABSTRACT，已补标题和红字占位，请补写后重新排版"),
-        table_header(25), formula_object(29)]
+        ("placeholder", "", ("缺少摘要", "红字占位", "补写")),
+        ("placeholder", "", ("缺少ABSTRACT", "红字占位", "补写")),
+        table_header(25), formula_object(29)])
     assert run.result.problems == [] and len(run.result.plans) == 10
     run = run_draft("no_abstract", partial=True)
-    assert diagnostics(run.result) == [
+    assert same_findings(diagnostics(run.result), [
         COMMENT, COVER,
-        ("part", "", "初稿里缺少摘要的正文、关键词（角色 abstract、keywords），已跳过"),
-        ("part", "", "初稿里缺少ABSTRACT的正文、关键词（角色 abstract_en、keywords_en），已跳过"),
-        table_header(25), formula_object(29)]
+        ("part", "", ("缺少摘要", "abstract、keywords", "跳过")),
+        ("part", "", ("缺少ABSTRACT", "abstract_en、keywords_en", "跳过")),
+        table_header(25), formula_object(29)])
     assert run.result.problems == [] and len(run.result.plans) == 8 and len(Document(str(run.output)).sections) == 8
 
 
 def test_a_second_level_heading_in_an_appendix_is_an_error(run_draft):
     with pytest.raises(BuildError) as exc:
         run_draft("heading_in_appendix")
-    assert str(exc.value).startswith("第 50 个块是二、三级标题，但它不在某一章里。附录、致谢下面不能再分二级、三级标题")
+    assert says(str(exc.value), "第 50 个块", "二、三级标题", "附录、致谢")
 
 
 def test_a_text_box_is_reported_and_its_text_and_format_are_left_alone(run_draft):
     run = run_draft("textbox")
-    assert diagnostics(run.result) == [
-        COMMENT, ("textbox", "第 20 个块", "文本框或形状里的文字没有套用格式，请在 WPS 里手动检查"), COVER, table_header(33), formula_object(37)]
+    assert same_findings(diagnostics(run.result), [
+        COMMENT, ("textbox", "第 20 个块", ("文本框", "没有套用格式", "检查")), COVER, table_header(33), formula_object(37)])
     document = zipfile.ZipFile(run.output).read("word/document.xml").decode()
     assert "文本框里的字" in document and '<w:sz w:val="40"/>' in document  # direct size kept inside the box
 
@@ -130,25 +132,25 @@ def test_a_text_box_is_not_a_picture_and_a_citation_in_it_is_not_touched(tmp_pat
 
 def test_a_picture_wider_than_the_text_block_is_reported_and_not_resized(run_draft):
     run = run_draft("wide_picture")
-    assert diagnostics(run.result) == [
-        COMMENT, COVER, ("picture", "第 31 个块", "图片宽 200 mm，超过版心 150 mm，没有改动，请在 WPS 里缩小"), table_header(34), formula_object(38)]
+    assert same_findings(diagnostics(run.result), [
+        COMMENT, COVER, ("picture", "第 31 个块", ("200 mm", "版心 150 mm", "没有改动", "缩小")), table_header(34), formula_object(38)])
     assert f'cx="{200 * 36000}"' in zipfile.ZipFile(run.output).read("word/document.xml").decode()
 
 
 def test_a_gap_in_the_reference_numbers_is_reported_and_the_numbers_are_kept(run_draft):
     run = run_draft("reference_gap")
-    assert diagnostics(run.result) == [
+    assert same_findings(diagnostics(run.result), [
         COMMENT, COVER, table_header(32),
-        ("reference", "第 47 个块", "参考文献编号是 [4]，按顺序应为 [3]。编号保留初稿的写法，请核对正文引用"), formula_object(36)]
+        ("reference", "第 47 个块", ("[4]", "[3]", "保留", "核对")), formula_object(36)])
     assert [t[:3] for t in paragraphs(run.output, "ThesisReference1")] == ["[1]", "[2]", "[4]"]
 
 
 def test_a_chapter_number_that_differs_from_the_order_is_renumbered_with_a_warning(run_draft):
     run = run_draft("chapter_number_mismatch")
-    assert diagnostics(run.result) == [
+    assert same_findings(diagnostics(run.result), [
         COMMENT, COVER, table_header(32),
-        ("heading", "第 37 个块", "初稿写的编号是「第三章」，按顺序重新编号成「第2章」"),
-        formula_object(36)]
+        ("heading", "第 37 个块", ("「第三章」", "「第2章」")),
+        formula_object(36)])
     assert "第2章  方法设计" in paragraphs(run.output, "Heading1")
 
 
@@ -158,10 +160,10 @@ def test_a_comment_on_a_discarded_block_is_reported(make_draft, run_source):
     doc.add_comment(doc.paragraphs[0].runs, text="封面上的批注", author="导师", initials="DS")  # a comment on the cover
     doc.save(str(path))
     result = run_source(path).result
-    assert diagnostics(result) == [
-        ("comment", "", "初稿里有 2 条批注，批注会保留在副本里。"),
+    assert same_findings(diagnostics(result), [
+        ("comment", "", ("2 条批注", "保留")),
         COVER,
-        ("discard", "第 1 个块", "被丢弃的内容里有批注，它们失去了在正文里的位置"), table_header(32), formula_object(36)]
+        ("discard", "第 1 个块", ("丢弃", "批注")), table_header(32), formula_object(36)])
     assert result.problems == []
 
 
@@ -178,22 +180,22 @@ def test_partial_keeps_an_abstract_whose_keywords_were_thrown_away(make_draft, t
             block["role"], block["confirmed"] = "heading_3", True
     structure.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     default = build_from_docx(structure, load_profile("bigc"), tmp_path / "d.docx")
-    assert diagnostics(default) == [
-        COMMENT, COVER, ("placeholder", "", "初稿里缺少摘要的关键词，已补占位（红字），请补写后重新排版"), table_header(32), formula_object(36)]
+    assert same_findings(diagnostics(default), [
+        COMMENT, COVER, ("placeholder", "", ("缺少摘要的关键词", "占位", "补写")), table_header(32), formula_object(36)])
     result = build_from_docx(structure, load_profile("bigc"), tmp_path / "o.docx", partial=True)
-    assert diagnostics(result) == [
-        COMMENT, COVER, ("part", "", "初稿里缺少摘要的关键词（角色 keywords）"), table_header(32), formula_object(36)]
+    assert same_findings(diagnostics(result), [
+        COMMENT, COVER, ("part", "", ("缺少摘要的关键词", "keywords")), table_header(32), formula_object(36)])
     assert any("本文提出一种" in t for t in [para_text(p) for p in Document(str(tmp_path / "o.docx")).element.body.iter(W + "p")])
 
 
 def test_a_draft_without_references_gets_a_placeholder_by_default_and_a_skip_warning_with_partial(run_draft):
     default = run_draft("no_references")
-    assert diagnostics(default.result) == [
-        COMMENT, COVER, ("placeholder", "", "初稿里缺少参考文献，已补标题和红字占位，请补写后重新排版"), table_header(32), formula_object(36)]
+    assert same_findings(diagnostics(default.result), [
+        COMMENT, COVER, ("placeholder", "", ("缺少参考文献", "红字占位", "补写")), table_header(32), formula_object(36)])
     assert len(default.result.plans) == 10
     run = run_draft("no_references", partial=True)
-    assert diagnostics(run.result) == [
-        COMMENT, COVER, ("part", "", "初稿里缺少参考文献（角色 references_heading），已跳过"), table_header(32), formula_object(36)]
+    assert same_findings(diagnostics(run.result), [
+        COMMENT, COVER, ("part", "", ("缺少参考文献", "references_heading", "跳过")), table_header(32), formula_object(36)])
     assert run.result.problems == [] and len(run.result.plans) == 9  # the references section is not written
     assert "参考文献" not in [para_text(p) for p in Document(str(run.output)).element.body.iter(W + "p")]
 

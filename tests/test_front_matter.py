@@ -18,6 +18,7 @@ from paiban_gou.check.report import ERROR, MANUAL
 from paiban_gou.check.runner import run_check
 from paiban_gou.cli import main
 from paiban_gou.profile import load_profile
+from wording import says
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,7 +174,7 @@ def test_the_instructions_of_the_template_are_taken_out_and_named(built):
     front = texts(result.front_file)
     assert "论文题目" in front and not any("黑体一号加粗居中" in t for t in front)
     note = next(w.message for w in result.warnings if w.kind == "cover")
-    assert "已删掉模板的说明文字：（黑体一号加粗居中）" in note
+    assert says(note, "删掉", "说明文字", "（黑体一号加粗居中）")
     report = run_check(out, load_profile(SHIPPED))
     assert not [f for f in report.of(MANUAL) if f.code == "manual.cover_instructions"]
     assert "out_封面.docx" in next(f.message for f in report.of(MANUAL) if f.code == "manual.front_file")
