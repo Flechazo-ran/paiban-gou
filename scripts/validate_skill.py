@@ -6,6 +6,7 @@ Run from anywhere: python3 scripts/validate_skill.py
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -115,6 +116,33 @@ def check_readme(readme: str) -> None:
         fail(f"README.md still points at the old repository name: {stale}")
 
 
+def source_roles() -> list[str] | None:
+    """The roles of structure.json, read from the ``Role = Literal[...]`` of the source (no import: needs pydantic)."""
+    path = ROOT / "src" / "paiban_gou" / "structure.py"
+    if not path.is_file():  # a copy of a few files only (the tests of this script)
+        return None
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "Role" for t in node.targets):
+            return [c.value for c in ast.walk(node.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+    fail("src/paiban_gou/structure.py has no Role = Literal[...]")
+    return None
+
+
+def check_roles(skill: str, readme: str) -> None:
+    """SKILL.md lists exactly the roles a block can have (the first column of its role table); README.md names them all."""
+    roles = source_roles()
+    if roles is None:
+        return
+    rows = [line.split("|")[1] for line in skill.splitlines() if re.match(r"\| `[a-z_0-9]+`", line)]
+    listed = [name for row in rows for name in re.findall(r"`([a-z_0-9]+)`", row)]
+    if sorted(listed) != sorted(roles):
+        missing, extra = sorted(set(roles) - set(listed)), sorted(set(listed) - set(roles))
+        fail(f"the role table of SKILL.md differs from ROLES in structure.py: missing {missing}, not roles {extra}")
+    lost = [role for role in roles if f"`{role}`" not in readme]
+    if lost:
+        fail(f"README.md does not name these roles of structure.json: {lost}")
+
+
 #: what the zip a user downloads must hold, and folders it must leave out (scripts/build_skill_zip.py)
 ZIP_NEEDS = ("SKILL.md", "agents/openai.yaml", "pyproject.toml", "uv.lock", "README.md", "LICENSE",
              "src/paiban_gou/cli.py", "schools/bigc/profile.yaml")
@@ -155,6 +183,8 @@ def main() -> int:
         check_openai_yaml(agent)
     if readme is not None:
         check_readme(readme)
+    if skill is not None and readme is not None:
+        check_roles(skill, readme)
     check_project_urls()
     check_zip()
     if ERRORS:

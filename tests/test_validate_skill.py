@@ -68,3 +68,34 @@ def test_each_problem_is_reported(tree, edit, expected):
     done = run(tree)
     assert done.returncode == 1
     assert expected in done.stdout, done.stdout
+
+
+def _with_structure_source(tree: Path) -> None:
+    (tree / "src" / "paiban_gou").mkdir(parents=True)
+    shutil.copy(ROOT / "src" / "paiban_gou" / "structure.py", tree / "src" / "paiban_gou" / "structure.py")
+
+
+def _replace(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_the_roles_of_the_skill_match_the_roles_of_the_program(tree):
+    _with_structure_source(tree)
+    assert run(tree).returncode == 0
+
+
+@pytest.mark.parametrize("edit, expected", [
+    # a role the program has, missing from the table of SKILL.md
+    (lambda t: _replace(t / "SKILL.md", "| `equation` | 公式 |\n", ""), "missing ['equation']"),
+    # a role the program does not have
+    (lambda t: _replace(t / "SKILL.md", "| `body` |", "| `bodyy` |"), "not roles ['bodyy']"),
+    # README.md has to name every role too
+    (lambda t: _replace(t / "README.md", "`symbol_table`、", ""), "README.md does not name these roles"),
+])
+def test_a_role_list_out_of_step_with_the_program_is_reported(tree, edit, expected):
+    _with_structure_source(tree)
+    edit(tree)
+    done = run(tree)
+    assert done.returncode == 1 and expected in done.stdout, done.stdout
