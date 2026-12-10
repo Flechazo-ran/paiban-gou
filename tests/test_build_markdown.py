@@ -99,10 +99,13 @@ def test_equations_normal_and_wide(built_sample):
     work, _, _ = built_sample
     doc = Document(str(work / "thesis.docx"))
     eq_paragraphs = [p for p in doc.paragraphs if p.style.style_id == "ThesisEquation"]
-    assert [p.text for p in eq_paragraphs] == ["\t\t（2-1）", "\t\t（2-3）"]  # tab, formula, tab, number
+    assert eq_paragraphs == []  # every numbered formula is in a table: beside a number on one line it would be laid out inline
     tables = doc.element.body.findall(qn("w:tbl"))
-    wide = [t for t in tables if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
-    assert len(wide) == 1 and text_of(wide[0]).endswith("（2-2）")
+    numbered = [t for t in tables if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']")]
+    assert [text_of(t)[-6:] for t in numbered] == ["（2-1）", "（2-2）", "（2-3）"]
+    # the formula of each is a display formula (m:oMathPara) alone in the middle cell
+    assert all(t.xpath("count(w:tr/w:tc[2]//m:oMathPara/m:oMath)") == 1 for t in numbered)
+    wide = [numbered[1]]
     # the sample's wide formula is wider than wide_threshold, so it takes the table, and it fits the formula column
     from paiban_gou.layout.equations import estimate_width_mm
     profile = built_sample[1]

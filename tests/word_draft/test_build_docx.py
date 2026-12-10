@@ -115,6 +115,16 @@ BODY_STYLES = {"ThesisBody", "ThesisBodyMath", "ThesisBodyAfterTable", "ThesisAp
 BODY_ROLES = {"body", "list_item", "abstract", "abstract_en", "keywords", "keywords_en", "figure_caption", "table_caption"}
 
 
+def is_equation_table(tbl) -> bool:
+    """The three-column table of a numbered formula: its paragraphs have the equation cell styles, it is no data table."""
+    style = tbl.find(f".//{W}pStyle")
+    return style is not None and style.get(W + "val") == "ThesisEquationCell"
+
+
+def data_tables(path):
+    return [t for t in Document(str(path)).tables if not is_equation_table(t._tbl)]
+
+
 def test_no_text_is_lost_or_added_in_body_text_captions_and_tables(built_draft):
     source = body_blocks(Document(str(built_draft.source)))
     expected = [para_text(source[b.index - 1]) for b in built_draft.analysis.structure.blocks if b.role in BODY_ROLES]
@@ -122,7 +132,8 @@ def test_no_text_is_lost_or_added_in_body_text_captions_and_tables(built_draft):
     assert actual == expected
     source_cells = [para_text(p) for b in built_draft.analysis.structure.blocks if b.kind == "table"
                     for p in source[b.index - 1].iter(W + "p")]
-    out_cells = [para_text(p) for t in xml_of(built_draft.output, "word/document.xml").iter(W + "tbl") for p in t.iter(W + "p")]
+    out_cells = [para_text(p) for t in xml_of(built_draft.output, "word/document.xml").iter(W + "tbl")
+                 if not is_equation_table(t) for p in t.iter(W + "p")]
     assert out_cells == source_cells == ["类别", "样本数", "", "训练", "测试", "划痕", "1200[5]", "300", "污点", "900", "225"]
 
 
@@ -249,8 +260,11 @@ def test_formulas_are_kept_and_equation_numbers_are_full_width_and_not_renumbere
     document = xml_of(built_draft.output, "word/document.xml")
     assert len(list(document.iter(M + "oMath"))) == 3 and len(list(document.iter(W + "object"))) == 1
     equations = [p for p in output_paragraphs(built_draft.output) if style_of(p) == "ThesisEquation"]
-    assert [para_text(p) for p in equations] == ["\t\t（1-1）", "\t\t（1-2）", "\t\t（1-3）"]
-    assert [len(p.findall(W + "r")) for p in equations] == [3, 3, 4]  # tab, number, tab (+ the object run)
+    # the two OMML formulas are in tables (formula cell, number cell); the one made with an equation object keeps the tab layout
+    tables = [t for t in document.iter(W + "tbl") if is_equation_table(t)]
+    assert [para_text(t.findall(f"{W}tr/{W}tc")[2]) for t in tables] == ["（1-1）", "（1-2）"]
+    assert [para_text(p) for p in equations] == ["\t\t（1-3）"]
+    assert [len(p.findall(W + "r")) for p in equations] == [4]  # tab, number, tab, the object run
 
 
 def test_the_table_is_a_three_line_table_with_its_merges_and_a_repeating_header(built_draft):
@@ -464,7 +478,7 @@ def test_a_symbol_list_with_a_note_and_a_second_table_keeps_every_block_once(run
     assert paragraphs.count("表中单位均为国际单位。") == 1 and paragraphs.count("主要符号说明") == 1
     cells = [para_text(p) for t in xml_of(run.output, "word/document.xml").iter(W + "tbl") for p in t.iter(W + "p")]
     assert cells[:5] == ["符号", "含义", "单位", "N", "样本数"] and "召回率" in cells and cells.count("个") == 1
-    assert len(Document(str(run.output)).tables) == 3 and len(run.result.plans) == 11
+    assert len(data_tables(run.output)) == 3 and len(run.result.plans) == 11
     assert [w.kind for w in run.result.warnings] == ["comment", "cover", "table", "table", "equation"]  # the two-row header and the symbol reminder
 
 
@@ -472,7 +486,7 @@ def test_a_symbol_list_that_is_switched_off_is_left_out_whole_and_says_so(run_dr
     run = run_draft("symbols_with_note", lists=["figures"])
     assert says([w for w in run.result.warnings if w.kind == "lists"][0].message, "主要符号说明", "第 18 个块", "symbols")
     paragraphs = [para_text(p) for p in output_paragraphs(run.output)]
-    assert "表中单位均为国际单位。" not in paragraphs and len(Document(str(run.output)).tables) == 1
+    assert "表中单位均为国际单位。" not in paragraphs and len(data_tables(run.output)) == 1
 
 
 def test_a_picture_and_its_caption_inside_the_abstract_stay_between_its_text_and_its_keywords(run_draft):
@@ -594,7 +608,7 @@ def test_a_good_build_replaces_an_older_output_and_leaves_no_temporary_file(run_
 
 # ----- a formula that is too wide for the tab layout ---------------------------------------------------
 
-def test_a_wide_omml_formula_goes_into_the_three_column_table_and_the_tab_layout_is_kept_for_the_others(make_draft, run_source, tmp_path):
+def test_every_numbered_omml_formula_goes_into_the_three_column_table_and_the_wide_one_is_not_special(make_draft, run_source, tmp_path):
     from docx_samples import edit_part
 
     wide = edit_part(make_draft(), tmp_path / "wide.docx", "word/document.xml", lambda xml: xml.replace("<m:t>E=mc</m:t>", "<m:t>" + "x" * 40 + "</m:t>"))
@@ -603,12 +617,13 @@ def test_a_wide_omml_formula_goes_into_the_three_column_table_and_the_tab_layout
     body = xml_of(run.output, "word/document.xml").find(W + "body")
     tables = [t for t in body.iter(W + "tbl") if t.find(f".//{W}pStyle") is not None and
               t.find(f".//{W}pStyle").get(W + "val") == "ThesisEquationCell"]
-    assert len(tables) == 1
+    assert len(tables) == 2  # not only the wide one: a number beside the formula in a line would make it inline
     cells = tables[0].findall(f"{W}tr/{W}tc")
     assert [len(list(c.iter(M + "oMath"))) for c in cells] == [0, 1, 0] and para_text(cells[2]) == "（1-1）"
+    assert all(len(list(t.iter(M + "oMathPara"))) == 1 for t in tables)  # a display formula alone in its cell
     assert len(list(body.iter(M + "oMath"))) == 3  # none lost
     equations = [para_text(p) for p in output_paragraphs(run.output) if style_of(p) == "ThesisEquation"]
-    assert equations == ["\t\t（1-2）", "\t\t（1-3）"]  # the other two keep the paragraph layout
+    assert equations == ["\t\t（1-3）"]  # the one made with an equation object cannot be moved: it keeps the paragraph layout
 
 
 @pytest.mark.parametrize("problem", ["symbols_with_note", "figure_in_abstract", "body_markers", "no_abstract", "no_keywords",
@@ -682,7 +697,7 @@ def test_a_note_in_front_of_the_symbol_table_belongs_to_the_symbol_list(run_draf
     at = flow.index(("p", "主要符号说明"))
     assert flow[at + 1] == ("p", "下表按英文字母排列。") and flow[at + 2][0] == "tbl"  # title, note, symbol table
     assert sum(1 for kind, text in flow if text == "下表按英文字母排列。") == 1
-    assert len(Document(str(run.output)).tables) == 2  # the symbol table and the table of chapter 1
+    assert len(data_tables(run.output)) == 2  # the symbol table and the table of chapter 1
 
 
 def test_a_heading_with_a_digit_in_its_words_is_numbered_but_a_sentence_with_a_number_stays_body_text(run_draft):

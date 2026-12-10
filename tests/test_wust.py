@@ -210,7 +210,9 @@ def test_numbers_captions_and_the_keywords_label(built):
     assert "第1章 引言" in texts and "1.1 研究背景" in texts and "1.2.1 技术路线" in texts
     assert "图1.1 整体技术路线" in texts and "表3.1 数据集中各类缺陷的数量" in texts
     assert "表A.1 网络各层的主要参数" in texts  # appendix 1 numbers its tables A.1: chapter 1 has 表1.1
-    assert any(t.endswith("(2-1)") for t in texts)  # half-width brackets, as numbering.equation writes them
+    # half-width brackets, as numbering.equation writes them; a numbered formula is in the table, its number in the last cell
+    numbers = [row.cells[-1].text for t in Document(str(built[0])).tables for row in t.rows if len(row.cells) == 3]
+    assert "(2-1)" in numbers
     keywords = next(p for p in paragraphs if p.text.startswith("关键词："))
     assert keywords.style.style_id == "ThesisKeywords"
     label, words = keywords.runs[0], keywords.runs[1]

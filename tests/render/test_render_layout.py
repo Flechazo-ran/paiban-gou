@@ -137,9 +137,17 @@ def test_markdown_formulas_are_not_cut_off(markdown_pdf, markdown_docx):
     from paiban_gou.profile import load_profile
 
     edges = formula_column_edges(markdown_docx, load_profile("bigc"))
-    assert list(edges) == ["（2-2）"], edges  # the sample's wide formula is the one set in a table
+    assert list(edges) == ["（2-1）", "（2-2）", "（2-3）"], edges  # every numbered formula is set in a table
     problems = formula_clipping(markdown_pdf, edges)
     assert not problems, problems
+
+
+def test_word_numbered_formulas_are_drawn_in_their_tables(word_pdf):
+    """The two OMML formulas of the draft are display formulas in a table (the third one is an equation object)."""
+    rows = [row for row in equation_rows(word_pdf) if row[1] in ("（1-1）", "（1-2）")]
+    assert [label for _, label, _ in rows] == ["（1-1）", "（1-2）"], rows
+    blank = [(page + 1, label) for page, label, area in rows if ink_pixels(word_pdf[page], area) < MIN_FORMULA_INK_PIXELS]
+    assert not blank, f"the formula area is empty (page, number): {blank}"
 
 
 def test_word_page_numbers(word_pdf):
