@@ -41,6 +41,9 @@ REFERENCE_TITLES = {"参考文献"}
 ACKNOWLEDGEMENT_TITLES = {"致谢"}
 DECLARATION_TITLES = {"独创性声明", "学位论文授权使用声明", "学位论文版权使用授权书", "版权使用授权书",
                       "研究生学位论文创新性声明", "学位论文创新性声明", "研究生学位论文版权使用授权声明", "学位论文版权使用授权声明"}
+#: words of a filled cover: a draft's first page is kept as its cover only when it has two of them
+COVER_WORDS = ("学号", "导师", "指导教师", "学位", "学科", "专业", "作者", "申请人", "学校代码", "分类号", "密级", "培养单位",
+               "答辩", "研究方向")
 SENTENCE_END = "。！？；;.!?，,：:"
 
 
