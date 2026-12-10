@@ -82,3 +82,47 @@ def test_a_placeholder_in_brackets_and_a_table_placeholder(edited, apply_rule):
 def test_not_equation_words_are_not_formula_references(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "图3-1", "由不等式（9）可知，本式（8）成立；见图3-1")), check_numbering)
     assert report.codes() == []
+
+
+def _keep_one_equation(doc, numbered: bool) -> None:
+    """Leave the first display formula of the sample alone in the thesis; with ``numbered`` False it also loses its number."""
+    from docx.oxml.ns import qn
+
+    labels = ("（2-1）", "（2-2）", "（2-3）")
+    cells = {t.text: t for t in doc.element.body.iter(qn("w:t")) if t.text in labels}
+    assert set(cells) == set(labels)
+    for label in labels[1:]:  # the whole block (a table or a paragraph) of the other two formulas
+        node = cells[label]
+        while node.getparent() is not doc.element.body:
+            node = node.getparent()
+        node.getparent().remove(node)
+    if not numbered:
+        cells[labels[0]].text = ""
+
+
+def test_the_only_formula_without_a_number_is_a_manual_check(edited, apply_rule):
+    from paiban_gou.check.report import MANUAL
+
+    report = apply_rule(edited(lambda d: _keep_one_equation(d, numbered=False)), check_numbering)
+    # the text still cites the two formulas that were removed: those dangling references are not what this tests
+    assert not [c for c in report.codes() if c.startswith("numbering.equation")]
+    assert report.codes(MANUAL) == ["manual.equation_number"]
+    finding = report.of(MANUAL)[0]
+    assert says(finding.where, "第 ", " 块")
+    assert says(finding.message, "只有一个公式", "没有编号", "「(1)」", "重新排版", "学校的格式")
+
+
+def test_the_only_formula_with_a_number_needs_no_hint(edited, apply_rule):
+    report = apply_rule(edited(lambda d: _keep_one_equation(d, numbered=True)), check_numbering)
+    assert [f.code for f in report.findings if f.code.startswith(("manual.equation", "numbering.equation"))] == []
+
+
+def test_two_formulas_without_numbers_stay_errors(edited, apply_rule):
+    from paiban_gou.check.report import MANUAL
+
+    def strip(doc):
+        replace_text(doc, "（2-2）", "")
+        replace_text(doc, "（2-3）", "")
+
+    report = apply_rule(edited(strip), check_numbering)
+    assert report.codes().count("numbering.equation_missing") == 2 and report.codes(MANUAL) == []
