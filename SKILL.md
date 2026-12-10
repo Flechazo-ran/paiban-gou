@@ -87,7 +87,28 @@ description: 排版狗：把毕业论文、学位论文、开题报告（Markdow
 
 ## 猜错了怎么改
 
-用户说某个 `[guess]` 块猜错了，问清楚它是什么（标题、正文、参考文献条目，还是不要的说明文字），然后打开 `论文_排版过程/论文_排版.structure.json`，找到 `index` 等于那个序号的块，只改两处：`role` 改成用户说的角色（标题 `heading_1`/`heading_2`/`heading_3`，正文 `body`，参考文献条目 `reference_item`，不要的 `discard`），`confirmed` 改成 `true`。别的字段不动。再运行同一条 `format` 命令，它会沿用这份 `structure.json`。
+用户说某个 `[guess]` 块猜错了，问清楚它是什么，然后打开 `论文_排版过程/论文_排版.structure.json`，找到 `index` 等于那个序号的块，只改两处：`role` 改成用户说的角色（从下面的表里选），`confirmed` 改成 `true`。别的字段不动。再运行同一条 `format` 命令，它会沿用这份 `structure.json`。
+
+可用的 `role`，只有这些：
+
+| role | 说明 |
+|---|---|
+| `abstract` / `abstract_en` | 中文摘要 / 英文摘要 |
+| `keywords` / `keywords_en` | 中文关键词 / 英文关键词 |
+| `heading_1` / `heading_2` / `heading_3` | 一级 / 二级 / 三级标题 |
+| `body` | 正文段落 |
+| `list_item` | 列表项 |
+| `figure` / `figure_caption` | 图 / 图题 |
+| `table` / `table_caption` | 表格 / 表题 |
+| `equation` | 公式 |
+| `symbol_table` | 主要符号说明表 |
+| `conclusion` | 结论 |
+| `acknowledgement` | 致谢 |
+| `references_heading` / `reference_item` | 参考文献标题 / 参考文献条目 |
+| `appendix_heading` / `appendix_title` | 附录标题（如「附录A」）/ 附录题名 |
+| `discard` | 不要的内容，不进排版副本 |
+
+只能按用户的回答改角色。程序没把握的块，以及看上去不像学位论文内容的块（作者、单位、基金项目、期刊稿的投稿信息这类），先问用户它是什么、要不要保留，再改。不要自己判成 `discard`，也不要为了让警告消失而改角色。
 
 原稿改过之后再运行，程序会重新识别，之前改过的块要重新改；旧的 `structure.json` 备份成 `.bak`（已有就加序号），程序会打印备份路径，把它告诉用户。
 
