@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 用户下载的 skill 只有运行要用的文件：每次发布版本时，CI 打一个约 300 KB 的 `paiban-gou.zip` 附在 Release 上（SKILL.md、程序、学校配置、`pyproject.toml`、`uv.lock`、README），测试、设计文档、示例、CI 脚本都不在里面。安装口令改成下载这个 zip：「请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。」原来的口令会克隆整个仓库。
 - 给了学校模板时，`analyze` 不再提示「排版狗不生成封面，请另做」，和 `build` 说的「封面从模板复制成单独的文件」不再矛盾。
 
 ## v0.2.0（2026-12-09）

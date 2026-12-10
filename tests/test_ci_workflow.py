@@ -92,3 +92,21 @@ def test_the_skill_job_runs_the_validator_without_installing_anything():
     runs = [s.get("run", "") for s in steps("skill")]
     assert "python3 scripts/validate_skill.py" in runs
     assert not any(run.startswith(("uv ", "pip ")) for run in runs)
+
+
+RELEASE = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+
+
+def test_a_published_release_gets_the_skill_zip_that_was_checked_to_run():
+    assert RELEASE[True]["release"]["types"] == ["published"]  # yaml reads the key "on" as True
+    assert RELEASE["permissions"] == {"contents": "read"}
+    job = RELEASE["jobs"]["skill-zip"]
+    assert job["permissions"] == {"contents": "write"} and 0 < job["timeout-minutes"] <= 60
+    runs = [s.get("run", "") for s in job["steps"]]
+    build = next(n for n, r in enumerate(runs) if "scripts/build_skill_zip.py" in r)
+    check = next(n for n, r in enumerate(runs) if "paiban-gou --version" in r and "--no-dev" in r)
+    upload = next(n for n, r in enumerate(runs) if r.startswith("gh release upload") and "paiban-gou.zip" in r)
+    assert build < check < upload
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    for action, comment in re.findall(r"^\s*(?:- )?uses: (\S+)(.*)$", text, flags=re.M):
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action) and re.fullmatch(r" # v\d+\.\d+\.\d+", comment)

@@ -15,7 +15,8 @@ ERRORS: list[str] = []
 
 SKILL_NAME = "paiban-gou"
 REPO_URL = "https://github.com/Flechazo-ran/paiban-gou"
-INSTALL_PROMPT = f"请将公开仓库 {REPO_URL} 下载并安装为本地 Skill。"
+ZIP_URL = f"{REPO_URL}/releases/latest/download/paiban-gou.zip"
+INSTALL_PROMPT = f"请下载 {ZIP_URL} ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。"
 # the SKILL.md is read in full on every run, so it stays short: it fits today's content with room for about 2x
 SKILL_MAX_LINES = 300
 SKILL_MAX_CHARACTERS = 12_000
@@ -114,6 +115,27 @@ def check_readme(readme: str) -> None:
         fail(f"README.md still points at the old repository name: {stale}")
 
 
+#: what the zip a user downloads must hold, and folders it must leave out (scripts/build_skill_zip.py)
+ZIP_NEEDS = ("SKILL.md", "agents/openai.yaml", "pyproject.toml", "uv.lock", "README.md", "LICENSE",
+             "src/paiban_gou/cli.py", "schools/bigc/profile.yaml")
+ZIP_LEAVES_OUT = ("tests/", "docs/", "ci/", "scripts/", "examples/", "assets/", ".github/")
+
+
+def check_zip() -> None:
+    if not (ROOT / "scripts" / "build_skill_zip.py").is_file():  # a copy of a few files only (the tests of this script)
+        return
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from build_skill_zip import ROOT as ZIP_ROOT, files
+
+    names = [p.relative_to(ZIP_ROOT).as_posix() for p in files()]
+    for needed in ZIP_NEEDS:
+        if needed not in names:
+            fail(f"the skill zip lacks {needed}")
+    extra = sorted({n for n in names if n.startswith(ZIP_LEAVES_OUT)})
+    if extra:
+        fail(f"the skill zip holds files a user does not need: {extra[:5]}")
+
+
 def check_project_urls() -> None:
     pyproject = read("pyproject.toml")
     if pyproject is None:
@@ -134,6 +156,7 @@ def main() -> int:
     if readme is not None:
         check_readme(readme)
     check_project_urls()
+    check_zip()
     if ERRORS:
         for error in ERRORS:
             print(f"ERROR: {error}")

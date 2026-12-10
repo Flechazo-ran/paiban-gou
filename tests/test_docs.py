@@ -48,7 +48,7 @@ def test_license_and_metadata_agree():
 
 
 def test_the_install_prompt_is_the_same_everywhere():
-    prompt = "请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。"
+    prompt = "请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。"
     assert prompt in README
     assert prompt in (ROOT / "README_EN.md").read_text(encoding="utf-8")
 

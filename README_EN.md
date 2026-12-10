@@ -27,7 +27,7 @@ Paiban-gou formats a Chinese degree thesis into a school-compliant Word (`.docx`
 3. Open the result in WPS or Word, press Ctrl+A, then F9, to update the table of contents.
 
 ```text
-请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。
+请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。
 ```
 
 Then, for example:

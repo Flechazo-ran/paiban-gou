@@ -53,3 +53,25 @@ def test_an_installed_wheel_checks_a_document(wheel, tmp_path, built_sample, fak
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "## 错误（0）" in done.stdout
+
+
+def test_the_skill_zip_holds_only_what_runs_and_runs(root, tmp_path):
+    out = tmp_path / "paiban-gou.zip"
+    done = subprocess.run([sys.executable, str(root / "scripts" / "build_skill_zip.py"), "-o", str(out)],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        z.extractall(tmp_path)
+    assert all(n.startswith("paiban-gou/") for n in names)
+    inside = {n.split("/", 1)[1] for n in names}
+    for needed in ("SKILL.md", "agents/openai.yaml", "pyproject.toml", "uv.lock", "README.md", "LICENSE",
+                   "src/paiban_gou/cli.py", "schools/wust/profile.yaml"):
+        assert needed in inside, needed
+    assert not [n for n in inside if n.startswith(("tests/", "docs/", "scripts/", "examples/", "assets/", "ci/", "."))]
+    assert not [n for n in inside if "__pycache__" in n or n.endswith((".pyc", ".docx", ".pdf"))]
+    assert out.stat().st_size < 1_000_000
+    version = run_uv("run", "--no-dev", "--project", str(tmp_path / "paiban-gou"), "paiban-gou", "--version", cwd=tmp_path)
+    from paiban_gou import __version__
+
+    assert __version__ in version.stdout
