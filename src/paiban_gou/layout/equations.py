@@ -14,6 +14,7 @@ import re
 from typing import Iterable
 
 from docx.document import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from lxml import etree
 
@@ -181,6 +182,16 @@ def _no_border_table(widths_twips: list[int]) -> etree._Element:
     )
 
 
+def display_math(formula: etree._Element) -> etree._Element:
+    """``formula`` as a display formula: an ``m:oMath`` is wrapped in an ``m:oMathPara``, an ``m:oMathPara`` is returned as it is."""
+    if formula.tag != qn("m:oMath"):
+        return formula
+    para = OxmlElement("m:oMathPara")
+    formula.addprevious(para) if formula.getparent() is not None else None
+    para.append(formula)
+    return para
+
+
 def _cell(width: int, style_key: str, nodes: list[etree._Element]) -> etree._Element:
     p = new_paragraph(style_id(style_key))
     for node in nodes:
@@ -193,8 +204,11 @@ def add_equation(doc: Document, profile: Profile, latex: str, number: str | None
                  location: str, warnings: list[BuildWarning], numbers: Iterable[str | None] = ()) -> None:
     """``numbers``: the numbers of all equations of the document (the tables share the width of the longest)."""
     nodes, converted = math_nodes(latex, display=True, location=location, warnings=warnings)
-    # the width estimate is meaningless for text that failed to convert: keep the normal layout
-    if not (converted and is_wide(latex, profile)):
+    # a number beside the formula in one line makes Word and WPS lay the formula out inline (limits of a sum at the
+    # side, small fractions): a numbered formula goes in the table, alone in its cell as a display formula. A formula
+    # without a number stays alone in its paragraph (the tab only centres it). The width estimate is meaningless
+    # for text that failed to convert: keep the normal layout.
+    if not (converted and (number or is_wide(latex, profile))):
         p = new_paragraph(style_id("equation"))
         p.append(tab_run())
         for node in nodes:
@@ -210,6 +224,7 @@ def add_equation(doc: Document, profile: Profile, latex: str, number: str | None
     if previous[0] is not None and previous[0].tag == qn("w:tbl"):
         # two adjacent tables would be merged into one by Word: separate them with a 1 pt paragraph
         append_to_body(doc, new_paragraph(EQUATION_GAP_ID))
+    nodes = [display_math(node) for node in nodes]
     widths = table_widths(profile, [*numbers, number])
     message = truncation_warning(number, estimate_width_mm(latex, profile), widths[1])
     if message:
