@@ -176,8 +176,9 @@ def test_the_formula_references_are_replaced_with_full_width_brackets(run_source
     blocks = [*filler(1), *chapter(2, plain("前文。"), eq("(1)"), eq("（2）"), plain("由式(1)、式（2）、公式(1)、公式（2）和式1可得。"))]
     result = build(run_source, tmp_path, blocks)
     assert "由式（2-1）、式（2-2）、公式（2-1）、公式（2-2）和式（2-1）可得。" in body_texts(result)
-    numbers = [para_text(p) for p in Document(str(result.output)).element.body.iterfind(W + "p")
-               if p.find(f".//{{http://schemas.openxmlformats.org/officeDocument/2006/math}}oMath") is not None]
+    # a numbered formula is in a table: the number is in the last cell
+    numbers = [para_text(t.findall(f"{W}tr/{W}tc")[2]) for t in Document(str(result.output)).element.body.iterfind(W + "tbl")
+               if t.find(f".//{{http://schemas.openxmlformats.org/officeDocument/2006/math}}oMath") is not None]
     assert [n.strip() for n in numbers] == ["（2-1）", "（2-2）"]
     assert result.result.renumber.summary().startswith("重新编号：0 个表题、0 个图题、2 个公式")
 

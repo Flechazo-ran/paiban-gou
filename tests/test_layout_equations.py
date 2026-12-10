@@ -31,16 +31,17 @@ def test_short_formula_is_not_wide_and_long_one_is(profile):
     assert is_wide(long, profile)
 
 
-def test_normal_layout_uses_center_and_right_tabs(profile):
+def test_a_numbered_formula_goes_into_the_table_as_a_display_formula_even_when_it_is_short(profile):
     doc = new_document()
     warnings = []
     add_equation(doc, profile, "E=mc^2", "（1-1）", location="t.md:5", warnings=warnings)
-    (p,) = doc.element.body.findall(qn("w:p"))
-    assert p.xpath("string(w:pPr/w:pStyle/@w:val)") == "ThesisEquation"
-    kinds = [c.tag.split("}")[1] for c in p if c.tag != qn("w:pPr")]
-    assert kinds == ["r", "oMath", "r", "r"]  # tab, formula, tab, number
-    assert p.findall(qn("w:r"))[0].find(qn("w:tab")) is not None
-    assert text_of(p) == "（1-1）"
+    assert doc.element.body.findall(qn("w:p")) == []  # not the paragraph "tab formula tab number": that is laid out inline
+    (tbl,) = doc.element.body.findall(qn("w:tbl"))
+    cells = tbl.find(qn("w:tr")).findall(qn("w:tc"))
+    assert [c.xpath("string(w:p/w:pPr/w:pStyle/@w:val)") for c in cells] == ["ThesisEquationCell", "ThesisEquationCell", "ThesisEquationNumber"]
+    assert [c.tag.split("}")[1] for c in cells[1].find(qn("w:p")) if c.tag != qn("w:pPr")] == ["oMathPara"]
+    assert len(cells[1].xpath("w:p/m:oMathPara/m:oMath")) == 1
+    assert text_of(cells[2]) == "（1-1）" and text_of(cells[0]) == ""
     assert warnings == []
 
 

@@ -191,7 +191,8 @@ def test_a_wide_formula_goes_into_the_borderless_three_column_table_with_its_anc
     cells = table.findall(f"{W}tr/{W}tc")
     assert len(cells) == 3 and [len(c.findall(f"{W}p")) for c in cells] == [1, 1, 1]
     middle = cells[1].find(W + "p")
-    assert tags(middle) == ["pPr", "bookmarkStart", "oMath", "bookmarkEnd"]
+    assert tags(middle) == ["pPr", "bookmarkStart", "oMathPara", "bookmarkEnd"]  # alone in its cell: a display formula
+    assert middle.find(f"{M}oMathPara/{M}oMath") is not None
     assert para_text(cells[2]) == "（2-1）" and para_text(cells[0]) == ""
     assert [b.get(W + "val") for b in table.find(f"{W}tblPr/{W}tblBorders")] == ["nil"] * 6
 

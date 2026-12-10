@@ -178,24 +178,30 @@ def test_real_formulas_through_the_cli(built, capsys):
     assert kinds == ["先看行内求和 ", "math", " 的结果，再看不支持的 ", r"$\binom{n}{k}$", " 写法。"]
     assert runs[3].xpath("string(w:rPr/w:color/@w:val)", namespaces=NS) == "FF0000"
 
-    # display fraction: numerator a over denominator b, between the two tabs, then the number
     equations = [p for p in paragraphs if p.xpath("string(w:pPr/w:pStyle/@w:val)", namespaces=NS) == "ThesisEquation"]
-    assert len(equations) == 4
-    frac, summation, binom, broken = equations
-    f = frac.xpath("m:oMath/m:f", namespaces=NS)[0]
+    assert len(equations) == 2
+    binom, broken = equations
+
+    # numbered display formulas are in a three-column table (empty | formula as a display formula | number), so that
+    # Word and WPS keep the display style (a formula beside a number on one line is laid out inline)
+    tables = [t for t in root.findall(f".//{{{W}}}tbl") if t.xpath(".//w:pStyle[@w:val='ThesisEquationNumber']", namespaces=NS)]
+    assert len(tables) == 2
+    frac, summation = tables
+    cells = [c.findall(f"{{{W}}}p") for c in frac.find(f"{{{W}}}tr").findall(f"{{{W}}}tc")]
+    assert [len(c) for c in cells] == [1, 1, 1] and text(cells[2][0]) == "（1-1）"
+    assert [c.tag.split("}")[1] for c in cells[1][0] if not c.tag.endswith("pPr")] == ["oMathPara"]
+    f = frac.xpath(".//m:oMathPara/m:oMath/m:f", namespaces=NS)[0]
     assert (text(f.find(f"{{{M}}}num")), text(f.find(f"{{{M}}}den"))) == ("a", "b")
-    assert [c.tag.split("}")[1] for c in frac if not c.tag.endswith("pPr")] == ["r", "oMath", "r", "r"]
-    assert text(frac.findall(f"{{{W}}}r")[-1]) == "（1-1）"
 
     # display sum: limits above and below
-    assert summation.xpath("string(m:oMath/m:nary/m:naryPr/m:limLoc/@m:val)", namespaces=NS) == "undOvr"
+    assert summation.xpath("string(.//m:oMathPara/m:oMath/m:nary/m:naryPr/m:limLoc/@m:val)", namespaces=NS) == "undOvr"
 
     # display unsupported command and a malformed one: red source in the formula slot, number kept
     for paragraph, source, number in ((binom, r"$$\binom{n}{k}$$", "（1-3）"), (broken, r"$$\sqrt[3{x}$$", "（1-4）")):
         parts = [c for c in paragraph if not c.tag.endswith("pPr")]
         assert [("tab" if p.find(f"{{{W}}}tab") is not None else text(p)) for p in parts] == ["tab", source, "tab", number]
         assert parts[1].xpath("string(w:rPr/w:color/@w:val)", namespaces=NS) == "FF0000"
-    assert not root.findall(f".//{{{W}}}tbl")  # failed formulas are not moved into the wide-formula table
+    assert all(p.getparent().tag == f"{{{W}}}body" for p in (binom, broken))  # failed formulas are not moved into the table
 
 
 def test_warnings_name_the_lines(built, capsys):
