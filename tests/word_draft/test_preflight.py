@@ -170,3 +170,20 @@ def test_open_docx_turns_a_broken_package_into_a_chinese_error(tmp_path):
     for path in (bad, no_types, broken_xml):
         with pytest.raises(InvalidDocxError, match="不是有效的 .docx 文件"):
             open_docx(str(path))
+
+
+def test_opening_a_missing_encrypted_or_broken_file_gives_three_different_chinese_errors(tmp_path):
+    from paiban_gou.analyze.docx_preflight import InvalidDocxError, open_docx
+
+    with pytest.raises(InvalidDocxError, match="文件不存在"):
+        open_docx(str(tmp_path / "none.docx"))
+    ole = tmp_path / "locked.docx"
+    ole.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 512)
+    with pytest.raises(InvalidDocxError) as error:
+        open_docx(str(ole))
+    assert "加密" in str(error.value) and ".doc" in str(error.value) and "WPS" in str(error.value) and "另存为 .docx" in str(error.value)
+    junk = tmp_path / "junk.docx"
+    junk.write_bytes(b"this is not a zip file")
+    with pytest.raises(InvalidDocxError) as error:
+        open_docx(str(junk))
+    assert "不是有效的 .docx" in str(error.value) and "加密" not in str(error.value) and "不存在" not in str(error.value)

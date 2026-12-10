@@ -47,7 +47,7 @@ def test_every_numbered_heading_of_the_word_draft_output_has_the_hint_on_every_r
 
 
 def test_a_heading_with_a_subscript_gets_the_hint_before_the_vertical_alignment(run_source, tmp_path):
-    from test_review_fixes import make
+    from tiny_drafts import make
 
     path = make(tmp_path, para("第1章 绪论", style="Heading1", messy=False),
                 para([run("1.1 CO", messy=False) + run("2", sub=True, messy=False) + run(" 排放", messy=False)], messy=False))

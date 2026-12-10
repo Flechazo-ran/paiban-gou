@@ -1,4 +1,5 @@
 from docx_samples import edit_part
+from tiny_drafts import H1, broken, build_tiny, plain
 
 from paiban_gou.build.docx_audit import audit, expected_in_output_order, main
 from paiban_gou.profile import load_profile
@@ -70,3 +71,28 @@ def test_a_note_before_the_symbol_table_is_audited_in_its_place(run_draft):
     run = run_draft("symbols_note_first")
     assert audit(run.structure, run.output, PROFILE) == []
     assert "下表按英文字母排列。" in expected_in_output_order(run.structure, PROFILE)[0]
+
+
+# ----- the audit compares headings -------------------------------------------------------------------------
+
+def test_a_heading_text_that_was_changed_is_reported_by_the_audit(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, broken("1.1 研究", "背景"), plain("正文。"))
+    assert audit(result.structure, result.output, PROFILE) == []
+    flat = edit_part(result.output, tmp_path / "flat.docx", "word/document.xml", lambda x: x.replace("<w:br/>", ""))
+    problems = audit(result.structure, flat, PROFILE)
+    assert len(problems) == 1 and "标题" in problems[0] and "研究背景" in problems[0]
+
+
+def test_a_heading_that_is_missing_or_renamed_in_the_output_is_reported(built_draft, tmp_path):
+    renamed = edit_part(built_draft.output, tmp_path / "r.docx", "word/document.xml", lambda x: x.replace("网络结构</w:t>", "网络构造</w:t>", 1))
+    problems = audit(built_draft.structure, renamed, PROFILE, ["figures", "tables"])
+    assert any("标题" in p and "网络结构" in p and "网络构造" in p for p in problems)
+
+
+def test_the_audit_says_in_chinese_that_a_file_is_missing_and_does_not_print_a_traceback(built_draft, tmp_path, capsys):
+    from paiban_gou.build.docx_audit import main
+
+    assert main([str(tmp_path / "none.json"), str(built_draft.output)]) == 2
+    assert main([str(built_draft.structure), str(tmp_path / "none.docx")]) == 2
+    out = capsys.readouterr().out
+    assert out.count("文件不存在") == 2 and "none.json" in out and "none.docx" in out and "Traceback" not in out

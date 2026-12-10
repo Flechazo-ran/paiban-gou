@@ -129,3 +129,9 @@ def test_comment_and_note_references_are_checked_in_every_part_not_only_the_body
     assert any("word/footnotes.xml 里的 footnoteReference 9 在 word/footnotes.xml 里没有对应的注释" in p for p in verify_package(path))
     path = rewrite(draft, tmp_path / "end.docx", {"word/header2.xml": lambda x: x.replace("<w:p>", '<w:p><w:r><w:endnoteReference w:id="1"/></w:r>', 1)})
     assert any("word/header2.xml 里的 endnoteReference 1 在 word/endnotes.xml 里没有对应的注释" in p for p in verify_package(path))
+
+
+def test_the_dead_helpers_are_gone():
+    from paiban_gou.build import docx_package, from_docx
+
+    assert not hasattr(docx_package, "_owner_of") and not hasattr(from_docx, "_FRONT_ROLES")
