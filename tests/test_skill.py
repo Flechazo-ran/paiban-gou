@@ -51,7 +51,7 @@ def test_every_command_the_skill_runs_exists():
 def test_the_workflow_steps_and_where_to_install_are_there():
     _, body = read_skill()
     for needle in ("修订", "批注", "低置信度", "--partial", "更新域", "续表", "红字", "需人工核对",
-                   "~/.claude/skills/paiban-gou", "~/.agents/skills/paiban-gou", "AGENTS.md", "未实测"):
+                   "~/.claude/skills/paiban-gou", "~/.codex/skills/paiban-gou"):
         assert needle in body, needle
 
 

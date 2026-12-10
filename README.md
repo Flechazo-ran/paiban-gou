@@ -221,12 +221,16 @@ paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 报告.md
 
 ## 支持哪些 AI 助手
 
-| AI 助手 | 怎么装 | 实测状态 |
+| AI 助手 | 装在哪里 | 实测状态 |
 |---|---|---|
-| Claude Code | 发安装口令；或 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`（在解压出的 `paiban-gou` 文件夹里运行） | 待实测 |
-| Codex | 发安装口令；或在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。符号链接放进 `~/.agents/skills/` 和 `agents/openai.yaml` 都是照官方文档写的，**未实测** | 待实测 |
-| WorkBuddy | 发安装口令 | 2026-12-09 实测走通一次（模型 hy4-flash-free，Word 初稿按北印硕士排版） |
-| 豆包 | 发安装口令 | 待实测 |
+| Claude Code | 发安装口令，它会自己下载 zip，装到 `~/.claude/skills/paiban-gou`。新开一个对话就能用。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou` | ✅ 已实测（2026-12-10） |
+| Codex | 发安装口令，装到 `~/.codex/skills/paiban-gou`。新开对话后它会自己找到。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` | ✅ 已实测（2026-12-10） |
+| WorkBuddy | 发安装口令，装到 `~/.workbuddy/skills/paiban-gou`。国内直接下载 release 可能失败，它会改用 GitHub API 下载 | ✅ 已实测（2026-12-10） |
+| 豆包（桌面版） | 发安装口令，装到 `~/Doubao/skills/paiban-gou`。有两个前提：① 输入框下面的「本地电脑」要连着。没连上时，它在云端下载完，却装不到你的电脑上，会让你回一句「好了」再继续。② 装好后要新开一个对话 | ✅ 已实测（2026-12-10），有上面两个前提 |
+
+**怎么确认用的是排版狗。** 助手的回复以「交给我，汪」开头，或者提到了 paiban-gou。实测时，豆包在没装上排版狗的情况下没有告诉用户，而是自己写脚本排了版，排出来的东西不符合排版狗的规则。所以没看到这句话的话，先让它确认排版狗装上了没有。
+
+**下载失败怎么办。** 国内直接下载 GitHub release 有时会超时。可以对助手说「下载失败的话，换一种方式下载这个 zip」，助手一般会自己换成 GitHub API 或者镜像。
 
 前提：助手必须能在你的电脑上运行命令。网页版聊天机器人只能聊天、不能执行命令，用不了排版狗。
 

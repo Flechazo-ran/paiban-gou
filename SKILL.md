@@ -150,4 +150,4 @@ paiban-gou check 某篇论文.docx --school "<用户说的学校和学位>" -o �
 最省事的办法是对助手说：「请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。」zip 里只有运行要用的文件，助手把解压出的文件夹放进自己的 skills 目录。要手动装，下载并解压后在 `paiban-gou` 文件夹里运行，目录名必须叫 `paiban-gou`：
 
 - Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`
-- Codex：`mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`。如果 Codex 没有识别，在 `AGENTS.md` 里加一句：「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。Codex 这一部分（符号链接放进 `~/.agents/skills/`、`agents/openai.yaml` 能不能被加载）是照官方文档写的，**未实测**，第一次使用时请核实；仓库的测试只检查了 `openai.yaml` 的字段，没有在 Codex 里加载过。
+- Codex：`mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou`，新开对话后会自己找到。2026-12-10 实测过。
