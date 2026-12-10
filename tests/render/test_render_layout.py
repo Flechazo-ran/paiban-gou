@@ -146,7 +146,8 @@ def test_word_numbered_formulas_are_drawn_in_their_tables(word_pdf):
     """The two OMML formulas of the draft are display formulas in a table (the third one is an equation object)."""
     rows = [row for row in equation_rows(word_pdf) if row[1] in ("（1-1）", "（1-2）")]
     assert [label for _, label, _ in rows] == ["（1-1）", "（1-2）"], rows
-    blank = [(page + 1, label) for page, label, area in rows if ink_pixels(word_pdf[page], area) < MIN_FORMULA_INK_PIXELS]
+    least = {"（1-1）": MIN_FORMULA_INK_PIXELS, "（1-2）": 1}  # the second formula of the sample draft is the single letter x
+    blank = [(page + 1, label) for page, label, area in rows if ink_pixels(word_pdf[page], area) < least[label]]
     assert not blank, f"the formula area is empty (page, number): {blank}"
 
 
