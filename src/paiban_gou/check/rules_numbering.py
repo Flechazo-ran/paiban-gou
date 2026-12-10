@@ -7,7 +7,7 @@ import string
 from paiban_gou.build.docx_renumber import normalize_label
 from paiban_gou.refs import REF_RE, mask_placeholders, placeholders, ref_parts
 from paiban_gou.check.context import Block, Context
-from paiban_gou.check.report import ERROR, WARNING
+from paiban_gou.check.report import ERROR, MANUAL, WARNING
 
 _REFERENCING = {"body", "list_item", "abstract", "abstract_en"}  # "the text": a hint has to stand here
 _SCANNED = _REFERENCING | {"figure_caption", "table_caption", "table", "symbol_table"}
@@ -123,6 +123,10 @@ def _equation(ctx: Context, state: _Numbers, block: Block, rx: re.Pattern, scope
         state.take(block, "式", fmt, loose.group(0), loose.group("chapter"), int(loose.group("n")), scope)
     elif total >= 2:
         report.add(ERROR, "numbering.equation_missing", f"公式没有编号（全文有 {total} 个公式，两个以上的公式都要编号）", block.where)
+    else:  # the only display formula: the program does not number it for the user, it says so
+        report.add(MANUAL, "manual.equation_number",
+                   "全文只有一个公式，没有编号。学位论文的显示公式一般要编号；需要的话，"
+                   "请在初稿里加「(1)」这样的编号后重新排版，程序会按章改成学校的格式", block.where)
 
 
 def _references(ctx: Context, state: _Numbers, label_end: dict[int, int]) -> None:
