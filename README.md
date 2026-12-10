@@ -43,8 +43,10 @@
 把下面这句话发给你使用的 AI 助手（助手必须能在你的电脑上运行命令，见下面「支持哪些 AI 助手」）：
 
 ```text
-请将公开仓库 https://github.com/Flechazo-ran/paiban-gou 下载并安装为本地 Skill。
+请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。
 ```
+
+这个 zip 约 300 KB，只有运行要用的文件（SKILL.md、程序和学校配置）。仓库里的测试、设计文档、示例都不在里面，那些是改程序的人才用得上的，要的话克隆仓库。
 
 安装完成后，可以输入：
 
@@ -218,8 +220,8 @@ paiban-gou check 初稿_排版.docx --school 北京印刷学院专硕 -o 报告.
 
 | AI 助手 | 怎么装 | 实测状态 |
 |---|---|---|
-| Claude Code | 发安装口令；或 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`（在仓库根目录运行） | 待实测 |
-| Codex | 发安装口令；或 `mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。符号链接放进 `~/.agents/skills/` 和 `agents/openai.yaml` 都是照官方文档写的，**未实测** | 待实测 |
+| Claude Code | 发安装口令；或 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`（在解压出的 `paiban-gou` 文件夹里运行） | 待实测 |
+| Codex | 发安装口令；或在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.agents/skills && ln -s "$(pwd)" ~/.agents/skills/paiban-gou`，没有识别时在 `AGENTS.md` 里写一句「论文排版任务先读 `~/.agents/skills/paiban-gou/SKILL.md`」。符号链接放进 `~/.agents/skills/` 和 `agents/openai.yaml` 都是照官方文档写的，**未实测** | 待实测 |
 | WorkBuddy | 发安装口令 | 2026-12-09 实测走通一次（模型 hy4-flash-free，Word 初稿按北印硕士排版） |
 | 豆包 | 发安装口令 | 待实测 |
 
@@ -270,7 +272,7 @@ paiban-gou check 初稿_排版.docx --school 北京印刷学院专硕 -o 报告.
 
 不想每次都带模板，也可以把声明原文写进一份自己的配置，做一次就行。写了原文的配置优先，模板和初稿里的声明页就不用了：
 
-1. 取得仓库里的 `schools/bigc/` 文件夹（博士论文用 `schools/bigc-phd/`，武汉科技大学用 `schools/wust/`；克隆仓库，或从 GitHub 下载），复制到你自己的位置，比如 `~/thesis/bigc/`。
+1. 取得仓库里的 `schools/bigc/` 文件夹（博士论文用 `schools/bigc-phd/`，武汉科技大学用 `schools/wust/`；在下载的 zip 解压出的 `paiban-gou` 文件夹里就有，也可以克隆仓库），复制到你自己的位置，比如 `~/thesis/bigc/`。
 2. 在这个副本里，把 `declaration.example.yaml` 复制成 `declaration.yaml`。文件是 YAML：每个 `text:` 后面的【请从学校模板复制……见 README】换成括号里说的那一段。
 3. 打开副本里的 `profile.yaml`，把最后一行 `declaration_file: declaration.example.yaml` 改成 `declaration_file: declaration.yaml`。
 4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`。

@@ -57,7 +57,7 @@ def test_the_script_uses_only_the_standard_library():
     (lambda t: (t / "SKILL.md").write_text((t / "SKILL.md").read_text(encoding="utf-8") + "字" * 12000, encoding="utf-8"), "characters, the limit"),
     (lambda t: (t / "SKILL.md").write_text((t / "SKILL.md").read_text(encoding="utf-8").replace("paiban-gou --version", "x"), encoding="utf-8"), "first-run step missing"),
     (lambda t: (t / "SKILL.md").write_text((t / "SKILL.md").read_text(encoding="utf-8").replace("astral.sh/uv/install.sh", "x"), encoding="utf-8"), "install uv when missing"),
-    (lambda t: (t / "README.md").write_text((t / "README.md").read_text(encoding="utf-8").replace("下载并安装为本地 Skill", "x"), encoding="utf-8"), "install prompt"),
+    (lambda t: (t / "README.md").write_text((t / "README.md").read_text(encoding="utf-8").replace("安装为本地 Skill", "x"), encoding="utf-8"), "install prompt"),
     (lambda t: (t / "README_EN.md").write_text("x", encoding="utf-8"), "README_EN.md does not contain"),
     (lambda t: (t / "agents" / "openai.yaml").write_text((t / "agents" / "openai.yaml").read_text(encoding="utf-8").replace("$paiban-gou", "x"), encoding="utf-8"), "default_prompt"),
     (lambda t: (t / "skill").mkdir(), "skill/ directory must not exist"),
