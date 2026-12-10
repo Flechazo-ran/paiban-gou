@@ -29,6 +29,9 @@ from lxml import etree
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_preflight import UnsupportedDocxError, find_textboxes, open_docx, preflight
+from paiban_gou.analyze.journal_front import (
+    first_chapter, is_journal_front, journal_front_blocks, journal_front_message,
+)
 from paiban_gou.analyze.docx_reader import (
     MC, W, StyleIndex, body_blocks, field_kinds, formula_children, has_anchor, has_visible_content, heading_level,
     in_textbox, is_discardable_sdt, is_formula_object, is_on, norm, para_text, paragraph_style_id, runs_of,
@@ -206,20 +209,31 @@ class _Classifier:
     def cover_end(self) -> tuple[int, float]:
         """Position of the first "摘要" / "ABSTRACT" / "目录" title; everything before it is the cover.
 
-        The search stops at the first credible chapter heading ("第N章 …"): a "目录" that stands after the
-        first chapter is a table of contents inside the text, and the chapter is not a cover. Without
-        a title, the first chapter heading ends the cover, with a low confidence.
+        The search stops at the first credible chapter heading ("第N章 …", or "1 引言"): a "目录" that stands after
+        the first chapter is a table of contents inside the text, and the chapter is not a cover. Without a title,
+        the first "第N章" heading ends the cover, with a low confidence; a "1 引言" does so only when what stands in
+        front of it looks like a filled cover (two of COVER_WORDS), as the build decides it too. A journal's title,
+        authors and fund notes are never a cover: they stay where they are (journal_front).
         """
-        chapter = next((pos for pos in range(len(self.blocks)) if self._credible_chapter(pos)), None)
-        for pos, block in enumerate(self.blocks):
-            if chapter is not None and pos >= chapter:
-                break
-            if block.tag == W + "p" and pos not in self.toc_members \
-                    and self._title_key(block) in ("abstract", "abstract_en", "list"):
-                return pos, 0.9
-        if chapter is not None:
-            return chapter, 0.6
-        return 0, 1.0
+        strict = next((pos for pos in range(len(self.blocks)) if self._credible_chapter(pos)), None)
+        numbered = first_chapter(self.blocks, self.toc_members)
+        limit = min((p for p in (strict, numbered) if p is not None), default=None)
+        end, confidence = 0, 1.0
+        title = next((pos for pos, block in enumerate(self.blocks)
+                      if (limit is None or pos < limit) and block.tag == W + "p" and pos not in self.toc_members
+                      and self._title_key(block) in ("abstract", "abstract_en", "list")), None)
+        if title is not None:
+            end, confidence = title, 0.9
+        elif strict is not None:
+            end, confidence = strict, 0.6
+        elif limit is not None:
+            words = sum(1 for w in pat.COVER_WORDS
+                        if any(w in para_text(b) for b in self.blocks[:limit] if b.tag == W + "p"))
+            if words >= 2:
+                end, confidence = limit, 0.6
+        if end and is_journal_front(self.blocks, range(end)):
+            return 0, 1.0
+        return end, confidence
 
     # -- main entry
     def classify(self) -> list[Classified]:
@@ -510,6 +524,9 @@ def _collect_notices(doc, notices: list[str], blocks: list[etree._Element], stru
         notices.append(f"初稿开头第 1～{classifier.cover_blocks} 个块（从「{cover[0].text.strip()}」开始）"
                        "当作封面、题名页，没有排进论文。给了学校模板（--template）时封面用模板的，"
                        "否则请用学校的封面模板另做，交稿时放在最前面。")
+    front_blocks = journal_front_blocks(blocks, [b.role for b in structure_blocks], classifier.toc_members)
+    if front_blocks:
+        notices.append(journal_front_message(front_blocks))
     roles = {b.role for b in structure_blocks}
     for role, label in (("abstract", "摘要"), ("keywords", "关键词"), ("abstract_en", "ABSTRACT"),
                         ("keywords_en", "KEYWORDS"), ("heading_1", "正文章节"), ("conclusion", "结论"),

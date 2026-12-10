@@ -50,6 +50,8 @@ from paiban_gou.layout.xmlutil import append_to_body, new_paragraph, set_east_as
 from paiban_gou.placeholders import Missing, find_missing, keywords_paragraph, placeholder_paragraph
 from paiban_gou.profile import Profile
 from paiban_gou.placeholders import declaration_placeholders
+from paiban_gou.analyze.journal_front import block_ranges as _ranges
+from paiban_gou.analyze.journal_front import journal_front_blocks, journal_front_message
 from paiban_gou.report import ROLE_NAMES, BuildWarning, guess_warnings
 from paiban_gou.structure import Structure, StructureError, load_structure, resolve_source
 
@@ -566,17 +568,6 @@ def _is_landscape(sect: etree._Element) -> bool:
     return bool(width and height and width.isdigit() and height.isdigit() and int(width) > int(height))
 
 
-def _ranges(indexes: list[int]) -> str:
-    """[1, 2, 3, 7] -> "第 1～3、7 个块"."""
-    parts, start = [], 0
-    for n in range(1, len(indexes) + 1):
-        if n == len(indexes) or indexes[n] != indexes[n - 1] + 1:
-            first, last = indexes[start], indexes[n - 1]
-            parts.append(str(first) if first == last else f"{first}～{last}")
-            start = n
-    return "第 " + "、".join(parts) + " 个块"
-
-
 def _cover_warnings(structure) -> list[BuildWarning]:
     """The dropped blocks at the start of the draft, up to the abstract or the table of contents title: the cover and
     the title page. The copy starts with the abstract, and a student who does not know that thinks the cover was lost
@@ -807,6 +798,9 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     warnings += _landscape_warnings(doc)
     warnings += _cover_warnings(structure)
+    front_blocks = journal_front_blocks(blocks, [b.role for b in structure.blocks])
+    if front_blocks:
+        warnings.append(BuildWarning("journal", journal_front_message(front_blocks)))
     kept, dropped, trailing = _collect_items(structure, blocks, doc)
     _check_fields(blocks, {item.index for item in dropped})
     for item in dropped:

@@ -34,6 +34,7 @@ from lxml import etree
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_preflight import open_docx, preflight
 from paiban_gou.analyze.docx_reader import W, is_on, norm
+from paiban_gou.analyze.journal_front import first_chapter, is_journal_front
 from paiban_gou.layout.xmlutil import el
 
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -44,8 +45,7 @@ V = "{urn:schemas-microsoft-com:vml}"
 O = "{urn:schemas-microsoft-com:office:office}"
 
 #: words of a filled cover: a draft's first page is kept as its cover only when it has two of them
-COVER_WORDS = ("学号", "导师", "指导教师", "学位", "学科", "专业", "作者", "申请人", "学校代码", "分类号", "密级", "培养单位",
-               "答辩", "研究方向")
+COVER_WORDS = pat.COVER_WORDS
 #: a template's instructions left on the cover: （黑体一号加粗居中）, （二选一）, （填写实际答辩时间）
 INSTRUCTION_RE = re.compile(r"[（(][^（()）]*?(?:号|加粗|居中|靠下|二选一|填写|字体|Times New Roman|新罗马|宋体|黑体|仿宋|楷体|封面为)"
                             r"[^（()）]*[）)]")
@@ -271,13 +271,18 @@ def locate(path: Path, *, draft: bool) -> FrontMatter:
         hard_start = _page_start(blocks, first_hard)
         if hard_start.index == 0 and not hard_start.inside:  # no page break before it: the title itself ends the cover
             hard_start = _Start(first_hard)
+    # a draft's cover ends at the latest where its first chapter begins ("第1章 …" or "1 引言"): a draft without
+    # a "摘要" title must not give the whole text as its cover
+    chapter = first_chapter(blocks) if draft else None
     ends = [s for s in (hard_start,
-                        (declaration_start if titles and (first_hard is None or titles[0] < first_hard) else None))
+                        (declaration_start if titles and (first_hard is None or titles[0] < first_hard) else None),
+                        _Start(chapter) if chapter is not None else None)
             if s is not None]
     cover_end = min(ends, key=lambda s: (s.index, s.inside)) if ends else _Start(len(blocks))
     cover = _trim(_region(blocks, _Start(0), cover_end))
-    if draft and sum(1 for w in COVER_WORDS if any(w in _text(b) for b in cover)) < 2:
-        cover = []
+    if draft and (not ends or sum(1 for w in COVER_WORDS if any(w in _text(b) for b in cover)) < 2
+                  or is_journal_front(blocks, range(cover_end.index))):
+        cover = []  # no end to be found, no marks of a filled cover, or a journal's title and authors: no cover
     if cover:
         found.cover = cover
         found.cover_end = cover_end

@@ -136,7 +136,7 @@ paiban-gou format 论文.md --school 北京印刷学院专硕
 paiban-gou format 初稿.docx --school 武科大学硕 --template 学校模板.docx
 ```
 
-程序「没把握」的块（比如一行加粗的短句，是标题还是正文）先按它的猜测排好，在警告 `[guess]` 里逐个列出，请你在排版副本里核对。猜错了，就改 `初稿_排版过程/初稿_排版.structure.json` 里这个块的 `role`，把 `confirmed` 设为 `true`，再运行同一条命令（助手会替你改）。`role` 可选的值有：`abstract`、`abstract_en`、`keywords`、`keywords_en`、`heading_1`、`heading_2`、`heading_3`、`body`、`list_item`、`figure`、`figure_caption`、`table`、`table_caption`、`equation`、`symbol_table`、`conclusion`、`acknowledgement`、`references_heading`、`reference_item`、`appendix_heading`、`appendix_title`、`discard`（不要的内容，不进副本）。角色只按你的回答改：程序没把握的块，以及看上去不像论文内容的块（作者、单位、基金项目这类），助手会先问你，不会自己判成 `discard`。只排部分章节时加 `--partial`：缺的摘要、参考文献等只给警告，不补红字占位。初稿里有修订时程序会停下，请你先在 WPS 或 Word 里接受或拒绝。
+程序「没把握」的块（比如一行加粗的短句，是标题还是正文）先按它的猜测排好，在警告 `[guess]` 里逐个列出，请你在排版副本里核对。猜错了，就改 `初稿_排版过程/初稿_排版.structure.json` 里这个块的 `role`，把 `confirmed` 设为 `true`，再运行同一条命令（助手会替你改）。`role` 可选的值有：`abstract`、`abstract_en`、`keywords`、`keywords_en`、`heading_1`、`heading_2`、`heading_3`、`body`、`list_item`、`figure`、`figure_caption`、`table`、`table_caption`、`equation`、`symbol_table`、`conclusion`、`acknowledgement`、`references_heading`、`reference_item`、`appendix_heading`、`appendix_title`、`discard`（不要的内容，不进副本）。角色只按你的回答改：程序没把握的块，以及看上去不像论文内容的块（作者、单位、基金项目这类），助手会先问你，不会自己判成 `discard`。期刊式的初稿（开头有作者、单位、基金项目）会多一条「第 X～Y 个块不像学位论文的内容」的提示，这些块照原样留在排版副本里，需要去掉的，告诉助手，助手问过你之后把它们标成 `discard` 再重排。只排部分章节时加 `--partial`：缺的摘要、参考文献等只给警告，不补红字占位。初稿里有修订时程序会停下，请你先在 WPS 或 Word 里接受或拒绝。
 
 也可以分三步运行：
 
