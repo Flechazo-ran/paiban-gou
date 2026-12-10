@@ -188,7 +188,7 @@ def test_the_audit_does_not_count_placeholders_as_extra_text_but_still_sees_othe
 
 
 def test_a_draft_without_any_body_chapter_is_still_refused_in_the_default_mode(run_source, tmp_path):
-    from test_review_fixes import H1, make, plain  # noqa: F401
+    from tiny_drafts import H1, make, plain  # noqa: F401
     from docx_samples import para
 
     path = make(tmp_path, para("致谢", style="Heading1", messy=False), plain("感谢导师。"))

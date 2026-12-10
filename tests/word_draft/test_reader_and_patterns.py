@@ -122,3 +122,29 @@ def test_a_picture_inside_a_text_box_does_not_make_the_paragraph_visible_but_the
     assert has_visible_content(paragraph(_TEXTBOX))
     assert has_anchor(paragraph('<w:p><w:bookmarkStart w:id="1" w:name="b"/></w:p>')) and not has_anchor(paragraph("<w:p><w:r><w:t>x</w:t></w:r></w:p>"))
     assert has_anchor(paragraph('<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'))
+
+
+# ----- a soft line break in a heading, and on/off values ---------------------------------------------------
+
+def test_the_number_patterns_see_across_a_soft_line_break():
+    from paiban_gou.analyze import docx_patterns as pat
+
+    assert pat.strip_heading_number("1.1 研究\n背景", 2) == ("1.1", "研究\n背景")
+    assert pat.strip_heading_number("1.1.1 研究\n背景", 3) == ("1.1.1", "研究\n背景")
+    assert pat.strip_heading_number("第二章 方法\nMethods", 1) == ("第二章", "方法\nMethods")
+    assert pat.APPENDIX_RE.match("附录A 标题\n续").group(2) == "标题\n续"
+    assert pat.CAPTION_RE.match("图1-1 标题\n续").group(5) == "标题\n续"
+
+
+def test_on_off_values_follow_ooxml():
+    from lxml import etree
+
+    from paiban_gou.analyze.docx_reader import is_on
+
+    def node(val):
+        attr = "" if val is None else f' w:val="{val}"'
+        return etree.fromstring(f'<w:b xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"{attr}/>')
+
+    assert [is_on(node(v)) for v in (None, "true", "1", "on", "TRUE")] == [True] * 5
+    assert [is_on(node(v)) for v in ("false", "0", "off", "False")] == [False] * 4
+    assert is_on(None) is False

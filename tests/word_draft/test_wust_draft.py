@@ -10,7 +10,7 @@ from paiban_gou.analyze.docx_reader import W, para_text
 from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.check.runner import run_check
 from paiban_gou.profile import load_profile
-from test_wust_build import spacer_pairs
+from test_wust import spacer_pairs
 
 PROFILE = load_profile("wust")
 

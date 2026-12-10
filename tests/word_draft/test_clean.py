@@ -1,8 +1,9 @@
 from docx import Document
 from docx.oxml import parse_xml
-from docx_samples import NS, _fresh_document
+from docx_samples import NS, _fresh_document, _small_table, para, run
+from tiny_drafts import H1, build_tiny, messages, out_paragraphs, out_run_props, plain, rpr_run
 
-from paiban_gou.analyze.docx_reader import W
+from paiban_gou.analyze.docx_reader import W, para_text
 from paiban_gou.build.docx_clean import (
     StyleMap, clean_note_part, clean_paragraph, clean_run, fix_numbering, italic_all_through, replace_styles,
 )
@@ -307,3 +308,55 @@ def test_subscript_and_superscript_stay_even_in_a_fully_italic_paragraph():
     caption = _para(_r("表1 m", "<w:i/>"), _r("2", '<w:i/><w:vertAlign w:val="superscript"/>'))
     clean_paragraph(caption, "TableCaption", style_map())
     assert _flags(caption) == [[], ["vertAlign"]]
+
+
+# ----- run formatting that carries meaning: a symbol font stays, strikethrough and highlight go with a warning ---
+
+def test_a_run_in_a_symbol_font_keeps_its_font_so_the_private_use_character_is_not_a_box(run_source, tmp_path):
+    symbol = rpr_run('<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:cs="Symbol" w:asciiTheme="majorHAnsi"/><w:color w:val="FF0000"/>',
+                     "")
+    result = build_tiny(run_source, tmp_path, H1, para([run("这是一个带符号的项目") + symbol + run("，说明。")], messy=False))
+    p = next(p for p in out_paragraphs(result) if "" in para_text(p))
+    fonts = next(r for r in p.iter(W + "r") if "" in "".join(r.itertext())).find(f"{W}rPr/{W}rFonts")
+    assert fonts is not None and fonts.get(W + "ascii") == "Symbol" and fonts.get(W + "hAnsi") == "Symbol"
+    assert fonts.get(W + "asciiTheme") is None  # a theme attribute would win over the symbol font
+    other = next(r for r in p.iter(W + "r") if "项目" in "".join(r.itertext()))
+    assert other.find(f"{W}rPr/{W}rFonts") is None
+
+
+def test_strikethrough_is_cleared_with_a_warning_that_names_the_block(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1,
+                        plain("正文"), para([run("保留", messy=False) + rpr_run("<w:strike/><w:color w:val='FF0000'/>", "划掉")
+                                            + rpr_run("<w:dstrike/>", "双划")], messy=False))
+    props = out_run_props(result, "划掉") + out_run_props(result, "双划")
+    assert props == [[], []]
+    found = [m for m in messages(result) if "删除线" in m]
+    assert len(found) == 1 and "第 3 个块" in found[0]
+
+
+def test_highlight_is_removed_with_a_warning_that_names_the_block(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, para([rpr_run('<w:highlight w:val="yellow"/>', "重点")], messy=False))
+    assert out_run_props(result, "重点") == [[]]
+    found = [m for m in messages(result) if "荧光笔" in m]
+    assert len(found) == 1 and "第 2 个块" in found[0]
+
+
+def test_strike_that_is_switched_off_is_neither_kept_nor_reported(run_source, tmp_path):
+    result = build_tiny(run_source, tmp_path, H1, para([rpr_run('<w:strike w:val="0"/><w:highlight w:val="none"/>', "平常")], messy=False))
+    assert out_run_props(result, "平常") == [[]]
+    assert not [m for m in messages(result) if "删除线" in m or "荧光笔" in m]
+
+
+# ----- the template decides the format: headings and captions carry no bold or italic of the draft ---------
+
+def test_bold_italic_headings_and_captions_come_out_plain_and_body_bold_goes_too(run_source, tmp_path):
+    bold, both = "<w:b/><w:bCs/>", "<w:b/><w:bCs/><w:i/><w:iCs/>"
+    blocks = [H1,
+              para([rpr_run(bold, "7 "), rpr_run(bold, "讨论")], style="Heading1", messy=False),
+              plain("正文里有"), para([rpr_run(bold, "加粗"), rpr_run('<w:u w:val="single"/>', "下划线")], messy=False),
+              para([rpr_run(both, "表5-2 示例表")], messy=False),
+              _small_table(["a", "b"], ["1", "2"])]
+    result = build_tiny(run_source, tmp_path, *blocks, edits={})
+    assert out_run_props(result, "讨论") == [["rFonts"]]  # the heading keeps nothing of the bold but the hint of its number
+    for needle in ("加粗", "下划线", "示例表"):
+        assert all(not props for props in out_run_props(result, needle)), needle

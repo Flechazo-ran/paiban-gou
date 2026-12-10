@@ -3,9 +3,11 @@ import os
 import pytest
 from docx import Document
 from docx_samples import _SDT, append_xml, omath, para, run, tab
+from tiny_drafts import H1, NOTE, REFS, TABLE, analyzed, plain
 
 from paiban_gou.analyze.docx_analyzer import analyze_docx
 from paiban_gou.analyze.docx_preflight import RevisionError, UnsupportedDocxError
+from paiban_gou.analyze.docx_reader import W
 from paiban_gou.errors import BuildError
 from paiban_gou.structure import load_structure, sha256_of
 
@@ -22,10 +24,6 @@ def tiny(tmp_path, *blocks_xml: str, name="t.docx"):
     path = tmp_path / name
     doc.save(str(path))
     return analyze_docx(path, tmp_path / "s.json").structure
-
-
-def plain(text, **kw):
-    return para(text, messy=False, **kw)
 
 
 # ----- the compliant sample ----------------------------------------------------------------------
@@ -342,3 +340,69 @@ def test_the_symbol_table_may_come_after_a_note_and_a_second_table_is_an_ordinar
         ("paragraph", "heading_1"), ("paragraph", "body"), ("table", "symbol_table"), ("table", "table"),
         ("paragraph", "heading_1"), ("table", "table")]
     assert s.options.lists == ["symbols"]
+
+
+# ----- captions without a hyphen, next to their figure or table --------------------------------------------
+
+def picture(tmp_path, png) -> str:
+    """The XML of a paragraph with a picture (taken from a scratch document)."""
+    scratch = Document()
+    scratch.add_paragraph().add_run().add_picture(str(png))
+    from lxml import etree
+    return etree.tostring(scratch.element.body.find(W + "p"), encoding="unicode")
+
+
+def test_a_table_caption_without_a_hyphen_next_to_its_table_is_a_caption_with_confidence_085(tmp_path):
+    """The real draft: a bold "表1 实验统计" right above the table was a heading_3 with confidence 0.4."""
+    blocks = analyzed(tmp_path, H1, para([run("表1 实验统计", b=True, messy=False)], messy=False), TABLE)
+    assert (blocks[2].role, blocks[2].confidence) == ("table_caption", 0.85)
+
+
+def test_a_figure_caption_without_a_hyphen_next_to_its_figure_is_a_caption(tmp_path, png):
+    blocks = analyzed(tmp_path, H1, picture(tmp_path, png), plain("图 1 网络结构"))
+    assert (blocks[3].role, blocks[3].confidence) == ("figure_caption", 0.85)
+
+
+def test_a_caption_without_a_hyphen_that_is_not_next_to_a_figure_or_table_is_left_to_a_person(tmp_path):
+    blocks = analyzed(tmp_path, H1, plain("正文。"), para([run("表1 实验统计", b=True, messy=False)], messy=False), plain("别的正文。"))
+    assert blocks[3].role == "heading_3" and blocks[3].confidence < 0.8
+
+
+def test_a_sentence_that_starts_like_a_loose_caption_next_to_a_table_is_not_a_caption(tmp_path):
+    blocks = analyzed(tmp_path, H1, plain("表1 给出了各类缺陷的数量，可以看出划痕最多。"), TABLE)
+    assert blocks[2].role == "body"
+
+
+# ----- bold that is switched off ---------------------------------------------------------------------------
+
+def test_a_bold_off_run_is_not_bold_for_the_font_hint(tmp_path):
+    """``<w:b w:val="0"/>`` is "not bold": a short line with it is no heading_3."""
+    off = '<w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>实验设置</w:t></w:r>'
+    on = '<w:r><w:rPr><w:b w:val="1"/></w:rPr><w:t>实验设置</w:t></w:r>'
+    assert analyzed(tmp_path, H1, para([off], messy=False))[2].role == "body"
+    assert analyzed(tmp_path / "x", H1, para([on], messy=False))[2].role == "heading_3" if (tmp_path / "x").mkdir() is None else None
+
+
+# ----- fixed titles that carry a chapter number ------------------------------------------------------------
+
+@pytest.mark.parametrize("title, role", [("9 结论", "conclusion"), ("第五章 结论", "conclusion"), ("第五章  结  论", "conclusion"),
+                                         ("5、结论", "conclusion"), ("6 参考文献", "references_heading"),
+                                         ("7 致谢", "acknowledgement"), ("结论", "conclusion")])
+def test_a_fixed_title_with_a_number_is_the_fixed_role_with_confidence_09(tmp_path, title, role):
+    blocks = analyzed(tmp_path, H1, plain("正文。"), plain(title))
+    assert blocks[3].role == role
+    assert blocks[3].confidence == (0.95 if title == "结论" else 0.9)
+
+
+# ----- text under the references that is no entry ----------------------------------------------------------
+
+def test_a_note_under_the_references_is_body_with_confidence_05_not_a_reference_item(tmp_path):
+    blocks = analyzed(tmp_path, H1, *REFS, plain(NOTE), plain("说明：以上文献按出现顺序排列。"), plain("注：[2] 为专著。"))
+    assert [blocks[n].role for n in (3, 4)] == ["reference_item"] * 2
+    for n in (5, 6, 7):
+        assert (blocks[n].role, blocks[n].confidence) == ("body", 0.5), n
+
+
+def test_a_reference_without_a_label_but_with_a_type_mark_or_a_list_number_is_still_an_entry(tmp_path):
+    blocks = analyzed(tmp_path, H1, *REFS, plain("Smith J. Deep learning: a survey[J]. Nature, 2020."), plain("作者三. 题目：副标题[EB/OL]. 2021."))
+    assert [blocks[n].role for n in (5, 6)] == ["reference_item"] * 2
