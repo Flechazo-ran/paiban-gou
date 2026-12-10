@@ -70,12 +70,16 @@ Beijing Institute of Graphic Communication works out of the box: `bigc` for mast
 
 ## AI assistants
 
-| Assistant | Status |
-|---|---|
-| Claude Code | not tested yet |
-| Codex | not tested yet (the Codex files follow its documentation) |
-| WorkBuddy | worked once (2026-12-09, model hy4-flash-free, a Word draft for the BIGC master profile) |
-| Doubao | not tested yet |
+| Assistant | Installed to | Status |
+|---|---|---|
+| Claude Code | Send the install prompt; it downloads the zip itself and installs to `~/.claude/skills/paiban-gou`. Open a new conversation and it works. | tested (2026-12-10) |
+| Codex | Send the install prompt; installs to `~/.codex/skills/paiban-gou`. It finds the skill in a new conversation. By hand: `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` inside the unzipped `paiban-gou` folder. | tested (2026-12-10) |
+| WorkBuddy | Send the install prompt; installs to `~/.workbuddy/skills/paiban-gou`. Downloading the release directly can fail in China; it then downloads through the GitHub API. | tested (2026-12-10) |
+| Doubao (desktop) | Send the install prompt; installs to `~/Doubao/skills/paiban-gou`. Two conditions: 1) "本地电脑" (this computer) under the input box must be connected, otherwise it downloads in the cloud, cannot install on your computer, and asks you to reply "好了" to go on; 2) open a new conversation after it is installed. | tested (2026-12-10), with those two conditions |
+
+How to tell paiban-gou is in use: the reply starts with "交给我，汪" or mentions paiban-gou. In the test, Doubao without paiban-gou installed did not say so; it wrote its own script and formatted the thesis against paiban-gou's rules. If you do not see that line, ask the assistant to confirm paiban-gou is installed.
+
+If the download fails: downloading a GitHub release directly from China sometimes times out. Tell the assistant "if the download fails, download this zip another way"; it usually switches to the GitHub API or a mirror.
 
 The assistant must be able to run commands on your computer.
 

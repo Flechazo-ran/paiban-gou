@@ -16,8 +16,10 @@ def test_readme_has_the_sections_and_the_english_summary():
         assert needle in README, needle
     assert "不能代替 Word 和 WPS 的人工验收" in README
     assert "没有在 Word 里验证过" in README
-    assert "未实测" in README  # the Codex part
-    assert README.count("待实测") == 3  # Claude Code, Codex, Doubao: not tested yet (WorkBuddy: once, 2026-12-09)
+    assert "未实测" not in README and "待实测" not in README  # all four assistants were tested on 2026-12-10
+    assert README.count("已实测（2026-12-10）") == 4
+    assert "~/.agents" not in README and "~/.codex/skills" in README
+    assert "交给我，汪" in README and "换一种方式下载这个 zip" in README
 
 
 def test_readme_links_point_at_files_that_exist():
@@ -55,7 +57,7 @@ def test_the_install_prompt_is_the_same_everywhere():
 
 def test_the_english_readme_and_changelog():
     english = (ROOT / "README_EN.md").read_text(encoding="utf-8")
-    for needle in ("--school bigc", "CONTRIBUTING.md", "CHANGELOG.md", "assets/logo.png", "not tested yet"):
+    for needle in ("--school bigc", "CONTRIBUTING.md", "CHANGELOG.md", "assets/logo.png", "tested (2026-12-10)"):
         assert needle in english, needle
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## v0.1.0（2026-12-07）" in changelog and ("原名 " + "thesis" + "-format") in changelog
