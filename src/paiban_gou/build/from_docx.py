@@ -542,17 +542,26 @@ class _Builder:
             for message in blocks_.restyle_equation_table(p, self.profile, self.styles):
                 self.warn("equation", item, message)
             return p
+        for kind, _, message in blocks_.prepare_equation(p):  # renumber did this already (and said so): only what it missed is left
+            if kind == "moved":
+                self.warn("equation", item, message)
         clean_paragraph(p, style_id("equation"), self.styles)
         width = blocks_.omml_width_mm(p, self.profile)
+        parts = blocks_.equation_parts(p)
+        numbered = parts is not None and bool(parts.number_runs)
+        wide_formula = width is not None and width > self.profile.equation.wide_threshold.mm()
         if width is None:
             self.unknown_width.append(item.index)
-        elif width > self.profile.equation.wide_threshold.mm():
+        if numbered and width is not None or wide_formula:
+            # a number beside the formula in one line makes Word and WPS lay the formula out inline (limits at the
+            # side, small fractions): every numbered formula goes in the three-column table, as a display formula
             wide = blocks_.wide_equation_table(p, self.profile, self.styles, self.equation_numbers)
             if wide is not None:
                 for message in wide[1]:
                     self.warn("equation", item, message)
                 return wide[0]
-            self.warn("equation", item, "公式可能比半个版心还宽，但它的结构没法换成三列表格，请在 WPS 里处理")
+            if wide_formula:
+                self.warn("equation", item, "公式可能比半个版心还宽，但它的结构没法换成三列表格，请在 WPS 里处理")
         for message in blocks_.layout_equation(p, self.profile, self.styles):
             self.warn("equation", item, message)
         return p

@@ -33,7 +33,7 @@ from lxml import etree
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import W, field_kinds, in_textbox, norm, para_text
-from paiban_gou.build.docx_blocks import equation_parts
+from paiban_gou.build.docx_blocks import equation_parts, prepare_equation
 from paiban_gou.build.docx_text import _has_content, replace_range, replace_text, segment_text, segments, set_text
 from paiban_gou.refs import DASH, REF_RE, mask_placeholders, ref_parts  # noqa: F401  (REF_RE is used by the check)
 from paiban_gou.report import BuildWarning
@@ -209,6 +209,9 @@ class _Renumberer:
                 scope = None
             items = [unit.lead, *unit.items]
             scanned.append((unit, items))
+            for item in items:
+                if item.role == "equation":
+                    self.prepare(item)
             if scope is None:
                 continue
             counters = {FIGURE: 0, TABLE: 0, FORMULA: 0}
@@ -223,6 +226,14 @@ class _Renumberer:
                         counters[FORMULA] += 1
                         self.equation(item, found, scope, counters[FORMULA])
         return scanned
+
+    def prepare(self, item) -> None:
+        """Put a formula paragraph in the shape ``formula tab number`` (see :func:`prepare_equation`), and say what was moved."""
+        where = f"第 {item.index} 个块"
+        for kind, number, message in prepare_equation(item.element):
+            self.warn(message, where)
+            if kind == "moved":
+                self.report.events.append(Event("公式位置", where, f"编号{number}写在公式里面", "已移到公式外面"))
 
     def register(self, label: _Label) -> None:
         self.old[label.kind].setdefault(label.old, []).append(label)

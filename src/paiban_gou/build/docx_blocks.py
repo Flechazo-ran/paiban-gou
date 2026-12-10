@@ -19,7 +19,7 @@ from paiban_gou.build.docx_clean import StyleMap, clean_paragraph
 from paiban_gou.build.docx_text import (
     delete_range, insert_text_before_first_text, replace_text, segment_text, segments, set_bold, set_size, style_range,
 )
-from paiban_gou.layout.equations import _cell, _no_border_table, table_widths, truncation_warning
+from paiban_gou.layout.equations import _cell, _no_border_table, display_math, table_widths, truncation_warning
 from paiban_gou.layout.styles import reference_style_id, style_id
 from paiban_gou.layout.tables import _boundaries, _edge, keep_rows_together
 from paiban_gou.layout.xmlutil import el, tab_run, text_run
@@ -114,7 +114,8 @@ class EquationParts:
 
 
 def _plain_text_run(node: etree._Element) -> bool:
-    return node.tag == W + "r" and all(c.tag in (W + "rPr", W + "t", W + "tab") for c in node)
+    # an ``m:rPr`` in a ``w:r`` is what WPS writes after a formula: it has no meaning there
+    return node.tag == W + "r" and all(c.tag in (W + "rPr", M + "rPr", W + "t", W + "tab") for c in node)
 
 
 def equation_parts(p: etree._Element) -> Optional[EquationParts]:
@@ -151,6 +152,107 @@ def equation_parts(p: etree._Element) -> Optional[EquationParts]:
     if parts.number and not pat.EQUATION_NUMBER_RE.match(parts.number):
         return None
     return parts
+
+_GLUED_NUMBER_RE = re.compile(r"（\s*(?:[A-Z]\s*[-.－–]\s*)?\d+(?:\s*[-.－–]\s*\d+)?\s*）$")
+_NUMBER_RUN_PARTS = {W + "rPr", M + "rPr", W + "t"}  # what an ``m:r`` holding only a number may have inside
+_MATH_RUN_PARTS = {W + "rPr", M + "rPr", M + "t"}
+
+
+def _split_tab_runs(p: etree._Element, formula: etree._Element) -> None:
+    """After the formula, a plain run that holds a tab *and* text (WPS: Tab then （1）) becomes one run per kind.
+
+    The rPr is copied to each new run; the ``m:rPr`` WPS leaves in a ``w:r`` is dropped. Runs that are already
+    only tabs or only text are not touched.
+    """
+    after = False
+    for child in list(p):
+        if child is formula:
+            after = True
+            continue
+        if not after or not _plain_text_run(child):
+            continue
+        groups: list[tuple[str, list[etree._Element]]] = []
+        for node in child:
+            if node.tag not in (W + "t", W + "tab"):
+                continue
+            if groups and groups[-1][0] == node.tag:
+                groups[-1][1].append(node)
+            else:
+                groups.append((node.tag, [node]))
+        if len(groups) < 2:
+            continue
+        rpr = child.find(W + "rPr")
+        previous = child
+        for _, nodes in groups:
+            part = el("r", *([copy.deepcopy(rpr)] if rpr is not None else []), *nodes)
+            previous.addnext(part)
+            previous = part
+        p.remove(child)
+
+
+def _number_inside(formula: etree._Element) -> Optional[tuple[etree._Element, list[etree._Element], str]]:
+    """``(the m:oMath, the m:r to take out, the number)`` when the formula *ends* in a run that is only a number.
+
+    The run is the last child of the one ``m:oMath``, every ``m:t`` of it together reads as a number, and blank
+    runs right before it go with it. A number in a fraction, a script or a bracket, one written together with the
+    formula text (``=c（2）``), a formula that would be left empty, or a display formula of several ``m:oMath``: None.
+    """
+    omaths = [formula] if formula.tag == M + "oMath" else [c for c in formula if c.tag == M + "oMath"]
+    if len(omaths) != 1 or (formula.tag == M + "oMathPara" and any(c.tag not in (M + "oMath", M + "oMathParaPr") for c in formula)):
+        return None
+    omath = omaths[0]
+    last = omath[-1] if len(omath) else None
+    if last is None or last.tag != M + "r" or not all(c.tag in _MATH_RUN_PARTS for c in last):
+        return None
+    text = "".join(t.text or "" for t in last.iter(M + "t"))
+    if not pat.EQUATION_NUMBER_RE.match(norm(text)):
+        return None
+    taken = [last]
+    for node in reversed(list(omath)[:-1]):
+        blank = node.tag == M + "r" and all(c.tag in _MATH_RUN_PARTS for c in node) \
+            and not norm("".join(t.text or "" for t in node.iter(M + "t")))
+        if not blank:
+            break
+        taken.append(node)
+    if not any(norm(t.text or "") for t in omath.iter(M + "t") if t.getparent() not in taken):
+        return None
+    return omath, taken, text.strip()
+
+
+def prepare_equation(p: etree._Element) -> list[tuple[str, str, str]]:
+    """Bring a one-formula paragraph into the shape the rest of the program reads: ``formula tab number``.
+
+    1. A run holding a tab and the number (WPS: Tab then （1）) is split into a tab run and a text run.
+    2. A number written as the last run *inside* the formula (WPS: （2） typed right after it) is taken out and put
+       after the formula behind a tab; blank runs right before it go too. Nothing else of the formula changes.
+    3. A number-like ending that stays in the formula (written together with its text, or in a fraction) is not moved.
+
+    Returns ``("moved" | "inside", the number, message)`` for 2 and 3. Running it again on a prepared paragraph does nothing.
+    """
+    formulas = formula_children(p) if p.tag == W + "p" else []
+    if len(formulas) != 1:
+        return []
+    formula = formulas[0]
+    _split_tab_runs(p, formula)
+    parts = equation_parts(p)
+    if parts is None or parts.number_runs or formula.tag not in (M + "oMath", M + "oMathPara"):
+        return []
+    found = _number_inside(formula)
+    if found is not None:
+        omath, taken, number = found
+        for node in taken:
+            omath.remove(node)
+        tab = tab_run()
+        formula.addnext(tab)
+        tab.addnext(text_run(number))
+        return [("moved", number, f"编号{number}写在公式里面，已移到公式外面")]
+    texts = [t.text or "" for t in formula.iter(M + "t")]
+    glued = _GLUED_NUMBER_RE.search("".join(texts)) if texts else None
+    if glued or (texts and pat.EQUATION_NUMBER_RE.match(norm(texts[-1]))):
+        shown = glued.group(0) if glued else norm(texts[-1])
+        return [("inside", shown, f"公式末尾的「{shown}」像是编号，但它连在公式里（和公式文字连在一起，或在分式、上下标里面），"
+                           "程序没有把它移出来，请在 WPS 里把编号放到公式外面")]
+    return []
 
 
 def number_text(number: str, fmt: str = "（{chapter}-{n}）") -> tuple[Optional[str], Optional[str]]:
@@ -239,20 +341,23 @@ def equation_numbers(paragraphs: Iterable[etree._Element], fmt: str = "（{chapt
 
 def wide_equation_table(p: etree._Element, profile: Profile, styles: StyleMap,
                         numbers: Iterable[str] = ()) -> Optional[tuple[etree._Element, list[str]]]:
-    """A formula too wide for the tab layout, in the borderless three-column table (empty | formula | number).
+    """A numbered formula (or one too wide for the tab layout) in the borderless three-column table (empty | formula | number).
 
+    A formula beside a number in one line is laid out in the *inline* style by Word and WPS (limits of a sum at the
+    side, small fractions); alone in its cell it stays a display formula, so it is put in an ``m:oMathPara``.
     Returns ``(the table that replaces the paragraph, warnings)`` (a number written with a dot is kept and reported), or None when the paragraph is not a plain
-    "formula + number" paragraph with an ``m:oMath`` (nothing is changed then). The formula and any
+    "formula + number" paragraph with an ``m:oMath`` or ``m:oMathPara`` (nothing is changed then). The formula and any
     bookmark or comment range go to the middle cell; the number is written like :func:`layout_equation` does.
     ``numbers`` are the numbers of the whole document (:func:`equation_numbers`): the columns follow the longest.
     A formula estimated wider than the middle column gets a truncation warning.
     """
     parts = equation_parts(p)
-    if parts is None or parts.formula.tag != M + "oMath" or p.find(W + "pPr") is None:
+    if parts is None or parts.formula.tag not in (M + "oMath", M + "oMathPara") or p.find(W + "pPr") is None:
         return None
     text, warning = number_text(parts.number, profile.numbering.equation) if parts.number else (None, None)
     number_nodes = [text_run(text)] if text else [copy.deepcopy(r) for r in parts.number_runs]
     middle = [c for c in p if c.tag != W + "pPr" and c not in parts.blanks and c not in parts.number_runs]
+    middle = [display_math(c) if c is parts.formula else c for c in middle]  # in a cell of its own it is a display formula
     widths = table_widths(profile, [*numbers, text or parts.number])
     width = omml_width_mm(p, profile)
     message = truncation_warning(text or parts.number or None, width, widths[1]) if width is not None else None
