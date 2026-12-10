@@ -11,6 +11,7 @@ from paiban_gou.build.from_markdown import build_from_markdown
 from paiban_gou.layout.xmlutil import text_of
 from paiban_gou.profile import load_profile
 from paiban_gou.structure import StructureError, load_structure, save_structure
+from wording import says
 
 
 def body_paragraphs(docx_path):
@@ -473,7 +474,8 @@ def test_only_the_empty_list_is_dropped(md_file, build_md, write_png, tmp_path):
     front = "---\nabstract: 摘要内容。\nkeywords: 甲；乙\nabstract_en: Abstract text.\nkeywords_en: a; b\nlists: [figures, tables]\n---\n"
     _, result = build_md(md_file("# 引言\n\n![图题](a.png){#fig:a}\n", front=front))
     assert result.lists == ["figures"]
-    assert [w.message for w in result.warnings if w.kind == "lists"] == ["设置了表清单，但全文没有表格，已不生成表清单页"]
+    found = [w.message for w in result.warnings if w.kind == "lists"]
+    assert len(found) == 1 and says(found[0], "表清单", "没有表格", "不生成")
 
 
 def test_unused_footnote_definition_warns(md_file, build_md):

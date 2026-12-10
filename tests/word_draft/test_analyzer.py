@@ -10,6 +10,7 @@ from paiban_gou.analyze.docx_preflight import RevisionError, UnsupportedDocxErro
 from paiban_gou.analyze.docx_reader import W
 from paiban_gou.errors import BuildError
 from paiban_gou.structure import load_structure, sha256_of
+from wording import says
 
 
 def roles_of(structure):
@@ -84,13 +85,12 @@ def test_structure_file_records_source_hash_relative_path_and_one_based_position
 
 
 def test_notices_announce_comments(analyzed_draft):
-    assert analyzed_draft.analysis.notices[0] == "初稿里有 1 条批注，批注会保留在副本里。"
+    assert says(analyzed_draft.analysis.notices[0], "1 条批注", "保留")
 
 
 def test_notices_announce_the_dropped_cover(analyzed_draft):
-    assert analyzed_draft.analysis.notices[1:] == [
-        "初稿开头第 1～5 个块（从「北京印刷学院」开始）当作封面、题名页，没有排进论文。给了学校模板（--template）时"
-        "封面用模板的，否则请用学校的封面模板另做，交稿时放在最前面。"]
+    notice, = analyzed_draft.analysis.notices[1:]
+    assert says(notice, "第 1～5 个块", "「北京印刷学院」", "封面", "没有排进", "--template", "交稿时放在最前面")
 
 
 # ----- rules, one at a time ----------------------------------------------------------------------

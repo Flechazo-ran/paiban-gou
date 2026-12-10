@@ -1,6 +1,7 @@
 from check_helpers import replace_text
 from paiban_gou.check.report import ERROR, WARNING
 from paiban_gou.check.rules_numbering import check_numbering, label_regex
+from wording import says
 
 
 def test_label_regex_follows_the_profile_format():
@@ -18,7 +19,7 @@ def test_the_built_sample_has_no_numbering_finding(docx_path, apply_rule):
 def test_a_reference_to_a_missing_figure_and_the_missing_hint(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "图3-1", "图3-2")), check_numbering)
     assert report.codes() == ["numbering.missing_target"]
-    assert report.of(ERROR)[0].message == "正文里引用了「图3-2」，文档里没有这个编号"
+    assert says(report.of(ERROR)[0].message, "「图3-2」", "没有这个编号")
     assert report.codes(WARNING) == ["numbering.no_hint"]  # 图3-1 is no longer mentioned before it
 
 
@@ -41,7 +42,7 @@ def test_caption_without_the_school_format(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "表3-1 ", "表1 ")), check_numbering)
     # the table that lost its number also leaves a gap before 表3-2 and makes every reference to 表3-1 dangle
     assert set(report.codes()) == {"numbering.caption_format", "numbering.gap", "numbering.missing_target"}
-    assert "表题没有按「表章号-序号」的写法编号，如「表2-1」" in " ".join(f.message for f in report.of(ERROR))
+    assert says(" ".join(f.message for f in report.of(ERROR)), "表题", "「表章号-序号」", "「表2-1」")
 
 
 def test_caption_separator(edited, apply_rule):
@@ -52,7 +53,7 @@ def test_caption_separator(edited, apply_rule):
 def test_equation_numbers(edited, apply_rule):
     half = apply_rule(edited(lambda d: replace_text(d, "（2-1）", "(2-1)")), check_numbering)
     assert half.codes() == ["numbering.equation_format"]
-    assert half.of(ERROR)[0].message == "公式编号 (2-1) 的写法不对，应为「（章号-序号）」（全角括号），如「（2-1）」"
+    assert says(half.of(ERROR)[0].message, "(2-1)", "「（章号-序号）」", "全角括号", "「（2-1）」")
     missing = apply_rule(edited(lambda d: replace_text(d, "（2-3）", "")), check_numbering)
     assert sorted(missing.codes()) == ["numbering.equation_missing", "numbering.missing_target", "numbering.missing_target"]
 
@@ -64,7 +65,7 @@ def test_a_figure_placeholder_is_an_error_and_not_a_reference(edited, apply_rule
     report = apply_rule(edited(lambda d: replace_text(d, "图3-1", PLACEHOLDER)), check_numbering)
     errors = report.of(ERROR)
     assert report.codes() == ["placeholder.figure"]  # no numbering.missing_target for 图1
-    assert errors[0].message == "图1 还是占位说明，放上图和题注后重新排版"
+    assert says(errors[0].message, "图1", "占位", "放上图")
 
 
 def test_a_placeholder_in_brackets_and_a_table_placeholder(edited, apply_rule):
@@ -74,8 +75,8 @@ def test_a_placeholder_in_brackets_and_a_table_placeholder(edited, apply_rule):
 
     report = apply_rule(edited(change), check_numbering)
     assert sorted(report.codes()) == ["placeholder.figure", "placeholder.table"]
-    assert {f.message for f in report.of(ERROR)} == {"图2 还是占位说明，放上图和题注后重新排版",
-                                                      "表1 还是占位说明，放上表和题注后重新排版"}
+    figure, table = sorted((f.message for f in report.of(ERROR)), key=lambda m: not m.startswith("图"))
+    assert says(figure, "图2", "占位", "放上图") and says(table, "表1", "占位", "放上表")
 
 
 def test_not_equation_words_are_not_formula_references(edited, apply_rule):

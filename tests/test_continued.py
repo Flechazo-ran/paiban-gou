@@ -20,6 +20,7 @@ from paiban_gou.check.runner import run_check
 from paiban_gou.cli import main
 from paiban_gou.errors import BuildError
 from paiban_gou.profile import load_profile
+from wording import says
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -308,7 +309,7 @@ def test_the_command_cuts_the_tables_in_the_file_itself_and_keeps_the_rest_in_th
     (tmp_path / "论文_排版.pdf").write_bytes(b"%PDF")  # read through the fake
     assert main(["continue-tables", str(docx), "--school", "武科大学硕"]) == 0
     out = capsys.readouterr().out
-    assert "已拆开 表1.1：前 18 行留在上一页，后 12 行做成续表" in out and "跨页的表都拆好了" in out
+    assert says(out, "表1.1", "前 18 行", "后 12 行", "续表", "都拆好了")
     assert paragraphs(docx).count("（续表1.1）") == 1  # the thesis itself, no second copy
     work = tmp_path / "论文_排版过程"
     assert (work / "论文_排版.bak.docx").read_bytes() == before

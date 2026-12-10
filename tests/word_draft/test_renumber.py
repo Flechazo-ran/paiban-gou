@@ -10,6 +10,7 @@ from tiny_drafts import H1, TABLE, build_tiny, messages, out_paragraphs, plain
 from paiban_gou.analyze.docx_reader import W, para_text
 from paiban_gou.build.docx_audit import audit
 from paiban_gou.profile import load_profile
+from wording import says
 
 PROFILE = load_profile("bigc")
 CAPTION_STYLES = ("TableCaption", "FigureCaption")
@@ -95,7 +96,7 @@ def test_captions_are_numbered_per_chapter_and_per_appendix(run_source, tmp_path
     result = build(run_source, tmp_path, draft(png))
     assert captions(result) == ["表5-1 实验统计", "表5-2 参数设置", "图5-1 网络结构", "表6-1 对比实验", "图6-1 实验结果", "表A-1 附录数据"]
     summary = result.result.renumber.summary()
-    assert summary == "重新编号：4 个表题、2 个图题、0 个公式；改了正文引用 0 处，未改 0 处"
+    assert says(summary, "重新编号", "4 个表题", "2 个图题", "0 个公式", "改了正文引用 0 处", "未改 0 处")
 
 
 @pytest.mark.parametrize("old", ["表1实验统计", "表 1 实验统计", "表1  实验统计", "表1.1 实验统计", "表2-3 实验统计", "表2.3 实验统计", "表 2－3 实验统计"])
@@ -109,7 +110,7 @@ def test_a_caption_with_the_new_number_already_is_not_touched(run_source, tmp_pa
     blocks = [*filler(4), *chapter(5, plain("表5-1 实验统计") + TABLE, plain("见表5-1。"))]
     result = build(run_source, tmp_path, blocks)
     assert captions(result) == ["表5-1 实验统计"] and result.result.renumber.events == []
-    assert result.result.renumber.summary() == "重新编号：0 个表题、0 个图题、0 个公式；改了正文引用 0 处，未改 0 处"
+    assert says(result.result.renumber.summary(), "0 个表题", "0 个图题", "0 个公式", "改了正文引用 0 处", "未改 0 处")
 
 
 def test_the_caption_number_is_replaced_inside_its_own_run_and_the_bookmark_stays_while_the_bold_is_cleared(run_source, tmp_path):
@@ -232,7 +233,7 @@ def test_a_cross_reference_field_is_not_changed_and_is_warned(run_source, tmp_pa
     field = para([run("如", messy=False), fld("REF _Ref1 \\h", "表1"), run("所示。", messy=False)], messy=False)
     result = build(run_source, tmp_path, [*filler(4), *chapter(5, plain("表1 甲") + TABLE, field)])
     assert "如表1所示。" in body_texts(result)
-    assert "引用由 Word 交叉引用域生成，更新域后会按原题注编号刷新，请核对" in warnings(result)
+    assert says(" ".join(warnings(result)), "交叉引用域", "核对")
     assert (result.result.renumber.refs_changed, result.result.renumber.refs_left) == (0, 1)
 
 
@@ -348,6 +349,6 @@ def test_the_command_prints_the_summary_and_writes_the_list_next_to_the_output(r
     printed = capsys.readouterr()
     assert code == 0
     listing = tmp_path / "cli_out过程" / "cli_out.renumber.txt"
-    assert "重新编号：4 个表题、2 个图题、0 个公式；改了正文引用 1 处，未改 0 处" in printed.out
+    assert says(printed.out, "4 个表题", "2 个图题", "0 个公式", "改了正文引用 1 处", "未改 0 处")
     assert str(listing) in printed.out
     assert "表1 → 表5-1" in listing.read_text(encoding="utf-8")

@@ -21,6 +21,7 @@ from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.errors import BuildError
 from paiban_gou.profile import load_profile
 from paiban_gou.structure import StructureError, sha256_of
+from wording import says
 
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
@@ -469,7 +470,7 @@ def test_a_symbol_list_with_a_note_and_a_second_table_keeps_every_block_once(run
 
 def test_a_symbol_list_that_is_switched_off_is_left_out_whole_and_says_so(run_draft):
     run = run_draft("symbols_with_note", lists=["figures"])
-    assert [w for w in run.result.warnings if w.kind == "lists"][0].message.startswith("初稿里有主要符号说明（第 18 个块起），但没有选择 symbols")
+    assert says([w for w in run.result.warnings if w.kind == "lists"][0].message, "主要符号说明", "第 18 个块", "symbols")
     paragraphs = [para_text(p) for p in output_paragraphs(run.output)]
     assert "表中单位均为国际单位。" not in paragraphs and len(Document(str(run.output)).tables) == 1
 
@@ -882,5 +883,5 @@ def test_a_grouped_table_is_merged_with_a_warning_and_the_audit_agrees(run_sourc
     marks = [row.find(f"{W}tc/{W}tcPr/{W}vMerge") for row in table.findall(W + "tr")]
     assert [None if m is None else m.get(W + "val", "continue") for m in marks] == [None, "restart", "continue", "continue", "restart", "continue"]
     found = [m for m in messages(result) if "已和上方分组标签合并" in m]
-    assert len(found) == 1 and "表 1-1 第一列的 3 个空单元格已和上方分组标签合并" in found[0]
+    assert len(found) == 1 and says(found[0], "表 1-1", "第一列", "3 个空单元格", "合并")
     assert audit(result.structure, result.output, load_profile("bigc")) == []

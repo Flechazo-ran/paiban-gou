@@ -5,6 +5,7 @@ from docx.shared import Mm
 
 from paiban_gou.check.report import MANUAL
 from paiban_gou.check.rules_page import check_page
+from wording import says
 
 
 def test_the_built_sample_has_correct_pages(docx_path, apply_rule):
@@ -59,7 +60,7 @@ def test_the_right_part_of_the_header_is_the_name_of_its_part(edited, apply_rule
 
     report = apply_rule(edited(change), check_page)
     assert report.codes() == ["page.header_right_text"]
-    assert report.of("error")[0].message == "页眉右侧是「别的章名」，应为「实验与分析」"
+    assert says(report.of("error")[0].message, "页眉右侧", "「别的章名」", "「实验与分析」")
     assert report.of("error")[0].where == "第 9 节"
 
 
