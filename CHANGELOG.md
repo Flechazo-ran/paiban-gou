@@ -2,6 +2,10 @@
 
 排版狗（paiban-gou）的主要变化。版本号遵循语义化版本。
 
+## 未发布
+
+- README 的快速使用不再只写北京印刷学院：输入示例带上【学校和学位】的占位，后面列出现在能排的学校。`SKILL.md` 的命令示例写成 `--school "<用户说的学校和学位>"`，免得助手照抄示例里的学校。
+
 ## v0.2.1（2026-12-10）
 
 - 用户下载的 skill 只有运行要用的文件：每次发布版本时，CI 打一个约 300 KB 的 `paiban-gou.zip` 附在 Release 上（SKILL.md、程序、学校配置、`pyproject.toml`、`uv.lock`、README），测试、设计文档、示例、CI 脚本都不在里面。安装口令改成下载这个 zip：「请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。」原来的口令会克隆整个仓库。

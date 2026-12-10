@@ -33,7 +33,7 @@
 ## 你只需要做三件事
 
 1. **把安装口令发给 AI 助手**（见下一节）。
-2. **丢初稿和学校模板**：把 `.docx` 或 Markdown 初稿交给它，告诉它学校和学位；有学校发的论文模板（带封面和声明页的 Word 文件）就一起给它。
+2. **丢初稿和学校模板**：把 `.docx` 或 Markdown 初稿交给它，告诉它学校和学位；有学校发的论文模板（带封面和声明页的 Word 文件）就一起给它。现在能排的学校见下面「支持的学校」，你们学校不在里面，也可以提一份配置。
 3. **用 WPS 或 Word 打开排好的文件，按 Ctrl+A 再按 F9 更新目录。**
 
 **封面和声明页从学校模板里来。** 初稿自己带着填好的封面就用初稿的；没有的话，给了学校模板，程序把模板里的封面原样复制成单独的文件 `论文_排版_封面.docx`，你只要填上自己的信息，交稿时放在论文最前面。没给模板，就没有封面，声明页是红字占位。见下面「封面和声明页」。
@@ -48,11 +48,13 @@
 
 这个 zip 约 300 KB，只有运行要用的文件（SKILL.md、程序和学校配置）。仓库里的测试、设计文档、示例都不在里面，那些是改程序的人才用得上的，要的话克隆仓库。
 
-安装完成后，可以输入：
+安装完成后，把【】里换成你自己的学校和学位，再发给助手：
 
 ```text
-请使用排版狗，把我的论文初稿 初稿.docx 按北京印刷学院硕士学位论文格式排版，并给我一份格式检查报告。
+请使用排版狗，把我的论文初稿 初稿.docx 按【武汉科技大学学硕】的格式排版，学校模板是 模板.docx，并给我一份格式检查报告。
 ```
+
+现在能排：北京印刷学院硕士、博士（学术学位、专业学位），武汉科技大学学术型硕士（理工类）。学校和学位怎么说都行，比如「北印专硕」「武科大学硕」；说得不够清楚时，程序会停下来问你。没有学校模板就去掉「学校模板是 模板.docx」，只是排出来没有封面。
 
 ### 助手第一次怎么把命令跑起来
 
@@ -102,7 +104,7 @@ Word 初稿是在原文件的副本上改的，保留图片、表格、公式（
 
 ## 试一试
 
-仓库里有一份故意排得很乱的 [示例初稿](examples/demo/示例初稿.docx)：手打编号、乱七八糟的字体和颜色、1.5 倍行距，带表格、公式、图、脚注、批注和引用。内容都是虚构的，生成它的脚本是 [make_demo.py](examples/demo/make_demo.py)。
+仓库里有一份故意排得很乱的 [示例初稿](examples/demo/示例初稿.docx)，是按北京印刷学院的格式准备的：手打编号、乱七八糟的字体和颜色、1.5 倍行距，带表格、公式、图、脚注、批注和引用。内容都是虚构的，生成它的脚本是 [make_demo.py](examples/demo/make_demo.py)。
 
 装好之后对助手说：
 
@@ -118,7 +120,7 @@ Word 初稿是在原文件的副本上改的，保留图片、表格、公式（
 
 ## 两种输入
 
-`--school` 直接写学校和学位，比如 `--school 北京印刷学院专硕`、`--school 北印博士`、`--school 武科大学硕`，也可以写配置名（`bigc`、`bigc-phd`、`wust`）；有哪些用 `paiban-gou schools` 看。程序第一行会打印它用的是哪份配置。学校有几种配置、你没说学位时，它会停下问你，不会猜。学校模板用 `--template 模板.docx` 给，见「封面和声明页」。
+`--school` 直接写学校和学位，比如 `--school 武科大学硕`、`--school 北京印刷学院专硕`、`--school 北印博士`，也可以写配置名（`bigc`、`bigc-phd`、`wust`）；有哪些用 `paiban-gou schools` 看。程序第一行会打印它用的是哪份配置。学校有几种配置、你没说学位时，它会停下问你，不会猜。学校模板用 `--template 模板.docx` 给，见「封面和声明页」。
 
 ### Markdown
 
@@ -131,7 +133,7 @@ paiban-gou format 论文.md --school 北京印刷学院专硕
 ### Word 初稿
 
 ```bash
-paiban-gou format 初稿.docx --school 北京印刷学院专硕
+paiban-gou format 初稿.docx --school 武科大学硕 --template 学校模板.docx
 ```
 
 程序「没把握」的块（比如一行加粗的短句，是标题还是正文）先按它的猜测排好，在警告 `[guess]` 里逐个列出，请你在排版副本里核对。猜错了，就改 `初稿_排版过程/初稿_排版.structure.json` 里这个块的 `role`，把 `confirmed` 设为 `true`，再运行同一条命令（助手会替你改）。只排部分章节时加 `--partial`：缺的摘要、参考文献等只给警告，不补红字占位。初稿里有修订时程序会停下，请你先在 WPS 或 Word 里接受或拒绝。
@@ -140,8 +142,8 @@ paiban-gou format 初稿.docx --school 北京印刷学院专硕
 
 ```bash
 paiban-gou analyze 初稿.docx -o structure.json   # 识别每一块是什么，列出没把握的块
-paiban-gou build structure.json --school 北京印刷学院专硕 -o 初稿_排版.docx
-paiban-gou check 初稿_排版.docx --school 北京印刷学院专硕 -o 报告.md
+paiban-gou build structure.json --school 武科大学硕 -o 初稿_排版.docx
+paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 报告.md
 ```
 
 ### 排完之后你要做的事
@@ -186,7 +188,7 @@ paiban-gou check 初稿_排版.docx --school 北京印刷学院专硕 -o 报告.
 | `paiban-gou analyze <输入> -o structure.json` | 识别每一块的角色，列出置信度低于 0.8 的块 |
 | `paiban-gou build structure.json --school <学校> -o 输出.docx [--lists figures,tables,symbols] [--partial]` | 生成排版副本；没把握的块按猜测排，列在警告 `[guess]` 里 |
 | `paiban-gou check <任意.docx> --school <学校> [--structure structure.json] [-o 报告.md]` | 检查，没有错误退出码 0，有错误退出码 1。`--structure` 只接受这个 docx 自己的 structure.json，一般不用加 |
-| `paiban-gou format <输入> --school <学校> [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
+| `paiban-gou format <输入> --school <学校> [--template 学校模板.docx] [-o 输出.docx] [--lists …] [--partial]` | 依次执行 analyze、build、check；退出码见下 |
 | `paiban-gou continue-tables <排版后.docx> --school <学校> [--pdf 导出的.pdf] [-o 输出.docx]` | 续表：读 WPS 导出的 PDF，把跨页的表拆成续表，再检查一遍；见「表格跨页：续表」 |
 
 ### 退出码

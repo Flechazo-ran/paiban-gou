@@ -30,11 +30,13 @@ Paiban-gou formats a Chinese degree thesis into a school-compliant Word (`.docx`
 请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。
 ```
 
-Then, for example:
+Then, with your own school and degree in place of 【武汉科技大学学硕】:
 
 ```text
-请使用排版狗，把我的论文初稿 初稿.docx 按北京印刷学院硕士学位论文格式排版，并给我一份格式检查报告。
+请使用排版狗，把我的论文初稿 初稿.docx 按【武汉科技大学学硕】的格式排版，学校模板是 模板.docx，并给我一份格式检查报告。
 ```
+
+Schools so far: Beijing Institute of Graphic Communication (master's and doctoral, academic and professional degrees) and Wuhan University of Science and Technology (academic master's, science and engineering). Without the school's template, leave out 「学校模板是 模板.docx」; the result then has no cover.
 
 On first use, `SKILL.md` has the agent confirm it can run commands, find the skill folder, run `uv run --no-dev --project <skill-folder> paiban-gou ...` (`--no-dev` skips the test dependencies, about 200 MB) (or help you install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh`, or fall back to `python -m pip install <skill-folder>`), and check `paiban-gou --version` before anything else. Python 3.10+.
 
@@ -52,7 +54,7 @@ Chapter numbering ("第1章"), a table of contents field that aligns itself, sec
 uv tool install git+https://github.com/Flechazo-ran/paiban-gou
 paiban-gou --version
 paiban-gou schools                                       # which schools and degrees there are
-paiban-gou format thesis.md --school 北京印刷学院专硕       # Markdown or a Word draft; --school bigc works too
+paiban-gou format draft.docx --school 武科大学硕 --template template.docx   # a Word draft or Markdown; --school wust works too
 paiban-gou analyze draft.docx -o structure.json          # or step by step: analyze,
 paiban-gou build structure.json --school bigc -o draft_formatted.docx   # build
 paiban-gou check draft_formatted.docx --school bigc -o report.md        # and check

@@ -115,7 +115,7 @@ def test_the_skill_does_not_list_the_schools_and_passes_the_users_words_on():
     _, body = read_skill()
     for key in ("bigc", "bigc-phd", "wust"):
         assert not re.search(rf"(?<![\w-]){re.escape(key)}(?![\w-])", body), key
-    assert '--school "北京印刷学院专硕"' in body and "学校配置：" in body and "不自己挑学校配置" in body
+    assert '--school "<用户说的学校和学位>"' in body and "北京印刷学院专硕\"" not in body and "学校配置：" in body and "不自己挑学校配置" in body
 
 
 def test_the_skill_says_low_confidence_blocks_are_built_and_listed():
