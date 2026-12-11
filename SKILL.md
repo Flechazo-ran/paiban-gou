@@ -32,7 +32,7 @@ description: 排版狗：把毕业论文、学位论文、开题报告（Markdow
      不要往用户放论文的文件夹里写 `.venv`、uv 缓存、skill 副本、渲染出的图片这类东西。实在要临时目录，就用系统临时目录，全部做完后删掉（用 `rm -r`，有的助手不许 `rm -rf`），也不要留在用户的文件夹里。
    - 没有 uv：先问用户，同意后再装。macOS 和 Linux 的官方安装命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`，Windows 是 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`。
    - 不想装 uv：退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou …`。
-4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --no-dev --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.2.5` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
+4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --no-dev --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.2.6` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
 
 下面所有写 `paiban-gou …` 的命令，都按你在这里选定的方式运行（uv 方式要加上 `uv run --no-dev --project <skill目录>` 前缀）。
 
