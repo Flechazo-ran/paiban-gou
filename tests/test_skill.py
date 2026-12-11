@@ -55,6 +55,16 @@ def test_the_workflow_steps_and_where_to_install_are_there():
         assert needle in body, needle
 
 
+def test_the_skill_is_not_copied_into_the_users_folder_and_the_steps_share_one_folder():
+    _, body = read_skill()
+    for needle in ("不要把 skill 复制到用户的文件夹里运行", "UV_PROJECT_ENVIRONMENT", "系统临时目录", "rm -r"):
+        assert needle in body, needle
+    # step by step the files go where `format` puts them
+    assert "analyze 论文.docx -o 论文_排版过程/论文_排版.structure.json" in body
+    assert "-o 论文_排版过程/论文_排版.check.md" in body and "不要另外复制检查报告或输出文件" in body
+    assert "右键" in body and body.index("右键") < body.index("按 F9")
+
+
 def test_codex_metadata_file():
     data = yaml.safe_load((SKILL / "agents" / "openai.yaml").read_text(encoding="utf-8"))
     assert set(data) == {"interface", "policy"}

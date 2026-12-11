@@ -55,10 +55,11 @@ uv tool install git+https://github.com/Flechazo-ran/paiban-gou
 paiban-gou --version
 paiban-gou schools                                       # which schools and degrees there are
 paiban-gou format draft.docx --school 武科大学硕 --template template.docx   # a Word draft or Markdown; --school wust works too
-paiban-gou analyze draft.docx -o structure.json          # or step by step: analyze,
-paiban-gou build structure.json --school bigc -o draft_formatted.docx   # build
-paiban-gou check draft_formatted.docx --school bigc -o report.md        # and check
+paiban-gou analyze draft.docx -o draft_排版过程/draft_排版.structure.json   # or step by step: analyze,
+paiban-gou build draft_排版过程/draft_排版.structure.json --school bigc -o draft_排版.docx   # build
+paiban-gou check draft_排版.docx --school bigc -o draft_排版过程/draft_排版.check.md        # and check
 ```
+Step by step, write the `-o` paths into the process folder (`draft_排版过程/`, the output name without `.docx` plus 过程), as above: that is where `format` puts them too. Do not copy the report or the output anywhere else.
 
 Next to the draft `format` leaves only what you hand in: `thesis_排版.docx` and, when the draft or the template has a cover or a declaration page, `thesis_排版_封面和声明.docx`. The check report, `structure.json`, the renumbering list, the backups and the PDFs used for continued tables go into the folder `thesis_排版过程/` next to them.
 

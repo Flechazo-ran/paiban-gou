@@ -141,10 +141,12 @@ paiban-gou format 初稿.docx --school 武科大学硕 --template 学校模板.d
 也可以分三步运行：
 
 ```bash
-paiban-gou analyze 初稿.docx -o structure.json   # 识别每一块是什么，列出没把握的块
-paiban-gou build structure.json --school 武科大学硕 -o 初稿_排版.docx
-paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 报告.md
+paiban-gou analyze 初稿.docx -o 初稿_排版过程/初稿_排版.structure.json   # 识别每一块是什么，列出没把握的块
+paiban-gou build 初稿_排版过程/初稿_排版.structure.json --school 武科大学硕 -o 初稿_排版.docx
+paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 初稿_排版过程/初稿_排版.check.md
 ```
+
+分步运行时，`-o` 要写进 `初稿_排版过程/`，中间文件的位置才和 `format` 一样（`analyze`、`check` 的 `-o` 程序不会替你选）。
 
 ### 排完之后你要做的事
 
