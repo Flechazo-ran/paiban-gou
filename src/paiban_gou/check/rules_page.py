@@ -68,7 +68,9 @@ def blank_cover_sections(ctx: Context) -> set[int]:
     blank = blank_pages_of(ctx.doc)
     if blank is None:
         return set()
-    return ({1} if blank.cover else set()) | ({2} if blank.declaration and blank.at == "front" else set())
+    held = {n for n in blank.merged if n != blank.merged_back}  # the school's own pages (a declaration at the back has a header)
+    blank_declaration = blank.declaration and (not blank.merged or blank.declaration_blank) and blank.at == "front"
+    return held | ({1} if blank.cover else set()) | ({blank.declaration_section()} if blank_declaration else set())
 
 
 def cover_sections(ctx: Context) -> set[int]:
@@ -121,6 +123,8 @@ def check_page(ctx: Context) -> None:
     cover = cover_sections(ctx)
     plain = plain_cover_sections(ctx, cover)
     first_numbered = next((n for n in range(1, len(sections) + 1) if n not in cover), 1)
+    blank = blank_pages_of(ctx.doc)
+    own_pages = set(blank.merged) if blank is not None else set()  # the school's own pages keep their page set-up
     for n, section in enumerate(sections, start=1):
         where = f"第 {n} 节"
         if n in plain:  # the cover keeps the page set-up of its source; only its header and number are checked
@@ -136,14 +140,14 @@ def check_page(ctx: Context) -> None:
             ("装订线", "page.margin", section.gutter, page.gutter), ("页眉距", "page.margin", section.header_distance, page.header_distance),
             ("页脚距", "page.margin", section.footer_distance, page.footer_distance),
         )
-        for name, code, actual, wanted in measures:
+        for name, code, actual, wanted in (() if n in own_pages else measures):
             if actual is None:
                 ctx.report.mark_undetermined(name)
             elif abs(actual.mm - wanted.mm()) > _TOLERANCE_MM:
                 ctx.report.add(ERROR, code, f"{name}是 {actual.mm:.1f} mm，应为 {wanted.mm():.1f} mm", where)
         kind = section._sectPr.find(qn("w:type"))
         section_type = kind.get(qn("w:val")) if kind is not None else "nextPage"  # the default of the schema
-        if section_type != "nextPage":
+        if section_type != "nextPage" and n not in own_pages:
             ctx.report.add(ERROR, "page.section_type", f"分节符的类型是 {section_type}，应为下一页（nextPage）", where)
         front = first_chapter is not None and n < first_chapter
         if n in cover:

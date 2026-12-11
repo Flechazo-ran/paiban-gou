@@ -80,14 +80,15 @@ def test_a_journal_front_is_no_cover(tmp_path):
     assert "discard" not in roles(structure)
 
 
-def test_with_a_template_the_cover_file_is_the_templates(tmp_path, write_png):
+def test_with_a_template_the_cover_is_the_templates(tmp_path, write_png):
     png = tmp_path / "logo.png"
     write_png(png, 20, 20)
     template = make_template(tmp_path / "模板.docx", png)
     draft = make_journal(tmp_path / "j.docx")
     analyze_docx(draft, tmp_path / "s.json")
     result = build_from_docx(tmp_path / "s.json", load_profile(SHIPPED), tmp_path / "o.docx", None, False, template=template)
-    assert texts(result.front_file)[0] == "学校代码：10015"
+    assert result.front_file is None  # the thesis is built on the template's file
+    assert [t for t in texts(tmp_path / "o.docx") if t][0] == "学校代码：10015"
     assert not any("初稿自己的" in w.message for w in result.warnings)
     assert any("模板" in w.message for w in result.warnings if w.kind == "cover")
 

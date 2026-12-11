@@ -763,15 +763,35 @@ def prepare(*, template: Optional[Path], draft: Optional[Path], own_declaration:
 
 @dataclass
 class BlankPages:
-    """The blank pages a thesis was written with (the document variable BLANK_VAR): what check reminds of."""
-    cover: bool = True
-    declaration: int = 0  # pages; 0: the declaration is in the thesis (the user's own wording)
+    """What the thesis was written with in place of the school's cover and declaration (the document variable BLANK_VAR):
+    blank pages, or the pages themselves, put into the thesis. What check reminds of."""
+    cover: bool = True  # a blank page where the cover goes
+    declaration: int = 0  # pages (blank, or the school's own); 0: the declaration is in the thesis (the user's own wording)
     at: str = "back"  # "front": right after the cover; "back": the last pages
     counted: bool = False  # the number of declaration pages was read from the draft or the template
-    file: Optional[str] = None  # the file that holds the cover and the declaration
+    file: Optional[str] = None  # the file of its own that holds the cover or the declaration
     holds: list[str] = field(default_factory=list)  # "cover", "declaration": what the file holds
+    merged: list[int] = field(default_factory=list)  # 1-based sections of the thesis that hold the school's own pages
+    merged_back: int = 0  # the one of them that is the declaration at the back (it has a header and a page number)
+    source: str = ""  # 初稿 or 模板: where the pages put into the thesis come from
+    source_name: str = ""  # the file
+    declaration_blank: bool = False  # the school's declaration is not in the thesis: its pages are blank (or in a file)
+
+    @property
+    def placed(self) -> list[str]:
+        """What of the cover and the declaration is in the thesis: ``cover`` and/or ``declaration``."""
+        if not self.merged:
+            return []
+        return ["cover"] + (["declaration"] if self.declaration and not self.declaration_blank else [])
+
+    def declaration_section(self) -> int:
+        """The 1-based number of the section of the blank declaration page: right after the school's own pages."""
+        return (max(self.merged) + 1) if self.merged else 2
 
     def message(self) -> str:
+        placed = self.placed
+        if placed:
+            return self._placed_message(placed)
         first = ["论文第 1 页是封面空白页"] if self.cover else []
         if self.declaration:
             n = self.declaration
@@ -794,12 +814,28 @@ class BlankPages:
             text += f"；{'、'.join(left)}不在这个文件里，请用学校的替换对应的空白页"
         return text + self._toc_note()
 
+    def _placed_message(self, placed: list[str]) -> str:
+        names = "和".join({"cover": "封面", "declaration": "声明页"}[h] for h in placed)
+        where = "（初稿自己的）" if self.source == "初稿" else (f"（来自模板 {self.source_name}）" if self.source_name else "")
+        text = f"{names}已经在论文里了{where}，格式和原文件一样。请在 WPS 里填上自己的信息"
+        text += "；封面和紧跟封面的声明页没有页眉、不编页码" if self.at == "front" else "；封面没有页眉、不编页码"
+        if "declaration" not in placed and self.declaration:
+            n = self.declaration
+            where2 = ("第 2 页" if n == 1 else f"第 2～{1 + n} 页") if self.at == "front" else ("最后一页" if n == 1 else f"最后 {n} 页")
+            text += f"。{where2}是声明页空白页"
+            if self.file is not None:
+                text += (f"，声明页在 {self.file} 里：它和封面不在同一个文件里，两个文件的默认设置不一样，合不进论文。"
+                         "把声明页放进初稿，或者只给模板，就能合成一份；要用这个文件的话，打印时放进空白页，或者导出 PDF 后替换")
+            else:
+                text += "，请用学校的声明页替换"
+        return text + self._toc_note()
+
     def _toc_note(self) -> str:
-        """The contents is made without the blank pages. How to update it is said once, at the end of the build
-        output and in the check report (``contents.update_note``); this is only what the blank pages change."""
+        """The contents is made without the school's pages and the blank ones. How to update it is said once, at the end of
+        the build output and in the check report (``contents.update_note``); this is only what those pages change."""
         if not self.declaration:
             return ""
-        return ("。空白页不进目录，学校的目录里要列出声明页的话，请在最后一次更新目录之后，自己在目录里加上这一条"
+        return ("。这些页不进目录，学校的目录里要列出声明页的话，请在最后一次更新目录之后，自己在目录里加上这一条"
                 "（再更新目录会把它冲掉）；声明页要加页的话，先加好页再更新目录")
 
 
@@ -1007,32 +1043,47 @@ def front_file_name(output: Path) -> Path:
 
 
 def finish_front(pages: Pages, doc, output: Path, warnings: list, reminders: list, *,
-                 declaration_in_front: bool) -> Optional[Path]:
-    """Write the file of the cover and the declaration for the thesis ``output`` (when the draft or the template has
-    them) and say so in ``warnings``; note the blank pages in ``doc`` and in ``reminders`` (what the user does next,
-    not a problem); returns the file or None. Call before the thesis is saved (the note goes into its settings)."""
+                 declaration_in_front: bool, job=None, blocked: Optional[str] = None) -> Optional[Path]:
+    """Write the file of its own for the cover and the declaration (when they cannot go into the thesis) and say so in
+    ``warnings``; note the blank pages in ``doc`` and in ``reminders`` (what the user does next, not a problem); returns
+    the file or None. Call before the thesis is saved (the note goes into its settings).
+
+    ``job`` (build.base_file.BaseJob): the cover, and the declaration when it is in the same file, are put into the file
+    they are in once the thesis is saved; a declaration from another file (default settings of its own: it does not fit
+    the cover's file) goes to a file of its own, and the thesis keeps a blank page for it. The messages about the pages
+    that went in come after that (``placed_notes``). ``blocked``: why the cover could not go there (``plan_base``); the
+    cover and the declaration go to a file of their own and the thesis has blank pages, as it does when there is no job."""
     from paiban_gou.errors import refuse_overwrite
     from paiban_gou.report import BuildWarning
 
     path = None
     blank = BlankPages(declaration=pages.declaration_pages if pages.blank_declaration else 0,
                        at="front" if declaration_in_front else "back",
-                       counted=pages.declaration is not None)
-    if pages.has_file:
+                       counted=pages.declaration is not None,
+                       declaration_blank=job is not None and not job.fill_declaration)
+    to_file = pages
+    if job is not None:
+        to_file = Pages(declaration=pages.declaration) if pages.declaration is not None and not job.fill_declaration else Pages()
+    if to_file.has_file:
         from paiban_gou.backup import make_backup, work_folder
 
-        label, found = pages.cover if pages.cover is not None else pages.declaration
+        label, found = to_file.cover if to_file.cover is not None else to_file.declaration
         path = front_file_name(output)
         refuse_overwrite(path, found.source)
         backup = make_backup(path, work_folder(output)) if path.is_file() else None  # the user may have filled it in
-        removed, holds, dropped = write_front_file(pages, path)
+        removed, holds, dropped = write_front_file(to_file, path)
         blank.file, blank.holds = path.name, holds
         where = {"初稿": "初稿自己的"}.get(label, f"模板 {found.source.name} 里的")
         names = "和".join({"cover": "封面", "declaration": "声明页"}[h] for h in holds)
         message = f"{names}用的是{where}，原样放进单独的文件 {path.name}（在原文件的副本上只留这几页，格式和原文件一样）"
         if label == "模板":
             message += "，请在 WPS 里填上自己的信息"
-        if pages.cover is not None and pages.declaration is not None and pages.cover[0] != pages.declaration[0]:
+        if job is not None:
+            message += ("。它和封面不在同一个文件里，两个文件的默认设置不一样，合不进论文，论文里留了声明页空白页；"
+                        "把声明页放进初稿，或者只给模板，就能合成一份")
+        elif blocked:
+            message += f"。没能放进论文：{blocked}"
+        elif pages.cover is not None and pages.declaration is not None and pages.cover[0] != pages.declaration[0]:
             message += (f"。声明页是从{pages.declaration[0]}里搬进这个文件的，不是来自封面所在的文件，"
                         "排版可能和原文件有出入，请对照原文件核对")
         if removed:
@@ -1043,5 +1094,34 @@ def finish_front(pages: Pages, doc, output: Path, warnings: list, reminders: lis
             message += f"。原来的 {path.name} 已备份到 {backup.parent.name}/{backup.name}，里面填过的信息请从备份里抄回来"
         warnings.append(BuildWarning("cover", message))
     mark_front(doc, blank)
-    reminders.append(blank.message())
+    if job is None:
+        reminders.append(blank.message())
     return path
+
+
+def placed_notes(pages: Pages, job, result, output_blank: BlankPages) -> tuple[list, list[str]]:
+    """The warnings and reminders for a cover (and declaration) that went into the thesis (build.base_file.BaseResult)."""
+    from paiban_gou.report import BuildWarning
+
+    names = "和".join(["封面"] + (["声明页"] if result.declaration_filled else []))
+    where = "初稿自己的" if job.label == "初稿" else f"模板 {job.source.name} 里的"
+    message = (f"{names}用的是{where}，原样放进了论文（论文以这个文件为底稿，文件的默认设置、封面和声明页那几节都没有动，"
+               "所以每行字数、下划线、右栏和原文件一样）")
+    if job.label == "模板":
+        message += "，请在 WPS 里填上自己的信息"
+    if result.removed:
+        message += "。已删掉模板的说明文字：" + "、".join(dict.fromkeys(result.removed))
+    if result.moved:
+        used = [m for m in result.moved if not m["how"][0].startswith("封面没有用到")]
+        kept = [m for m in result.moved if m["how"][0].startswith("封面没有用到")]
+        if used:
+            message += ("。文件里的" + "、".join(f"「{m['name']}」" for m in used) +
+                        "样式，封面或声明页用着，论文的标题和目录要用同名的内置样式，所以它改名成「模板·…」，格式不变，封面里的引用跟着改了")
+        if kept:
+            message += ("。文件里的" + "、".join(f"「{m['name']}」" for m in kept) +
+                        "样式，别的样式以它为基础，论文要用这个内置名字，所以它改名成「模板·…」，格式不变")
+    levels = [o["name"] for o in result.outline_removed if not o["name"].startswith("模板·")]
+    if levels:
+        message += ("。封面或声明页用的样式" + "、".join(f"「{n}」" for n in levels) +
+                    "带大纲级别，去掉了，免得这几页进目录")
+    return [BuildWarning("cover", message)], [output_blank.message()]
