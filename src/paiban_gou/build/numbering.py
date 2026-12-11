@@ -14,7 +14,8 @@ class Numbered:
     labels: dict[int, str] = field(default_factory=dict)
     #: "fig:id" / "tbl:id" / "eq:id" -> text used by [@kind:id]
     refs: dict[str, str] = field(default_factory=dict)
-    #: equations are numbered only when the thesis has two or more
+    #: equations are numbered only when the school numbers them (numbering.equation is not null) and the thesis has
+    #: two or more
     equations_numbered: bool = False
 
 
@@ -38,17 +39,20 @@ def split_appendix(text: str) -> tuple[str, str]:
 def number_blocks(blocks: list[MdBlock], profile: Profile) -> Numbered:
     n = profile.numbering
     out = Numbered()
-    out.equations_numbered = sum(1 for b in blocks if b.role == "equation") >= 2
+    out.equations_numbered = n.equation is not None and sum(1 for b in blocks if b.role == "equation") >= 2
     chapter = section = subsection = 0
     scope = ""  # "3" for chapter 3, "A" for appendix A
     counters = {"fig": 0, "tbl": 0, "eq": 0}
+    # a kind whose format has {chapter} starts again at 1 in every chapter and appendix; one without it counts on
+    formats = {"fig": n.figure, "tbl": n.table, "eq": n.equation}
+    restart = [key for key, fmt in formats.items() if n.per_chapter(fmt)]
     appendices = 0
     for i, b in enumerate(blocks):
         if b.role in ("heading_1", "conclusion") and not is_symbol_heading(blocks, i):
             chapter += 1
             section = subsection = 0
             scope = str(chapter)
-            counters = dict.fromkeys(counters, 0)
+            counters.update(dict.fromkeys(restart, 0))
             out.labels[b.index] = n.chapter.format(n=chapter)
         elif b.role == "heading_2":
             section += 1
@@ -64,7 +68,7 @@ def number_blocks(blocks: list[MdBlock], profile: Profile) -> Numbered:
                 raise MarkdownError(b.index, f"附录要按 A、B、C（或 1、2、3）的顺序编号，这里应为"
                                     f"附录{chr(ord('A') + appendices - 1)}（或附录{appendices}）")
             scope = n.appendix_scope(appendices)
-            counters = dict.fromkeys(counters, 0)
+            counters.update(dict.fromkeys(restart, 0))
             out.labels[b.index] = n.appendix_label(appendices)
         elif b.role == "figure":
             counters["fig"] += 1

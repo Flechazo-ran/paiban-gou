@@ -255,19 +255,23 @@ def prepare_equation(p: etree._Element) -> list[tuple[str, str, str]]:
     return []
 
 
-def number_text(number: str, fmt: str = "（{chapter}-{n}）") -> tuple[Optional[str], Optional[str]]:
+def number_text(number: str, fmt: Optional[str] = "（{chapter}-{n}）") -> tuple[Optional[str], Optional[str]]:
     """``(the number as it should be written, a warning)`` for the typed ``number`` such as ``(2-1)``.
 
     The brackets are those of ``fmt`` (``numbering.equation``): with the default, a half-width ``(2-1)`` becomes
     ``（2-1）`` (spec 3.3 item 19); with ``({chapter}-{n})`` a full-width one becomes ``(2-1)``. A number written with
     a dot, ``(2.1)``, is left as it is: the text of the thesis refers to it ("式(2.1)") and would not change with it.
+    With ``fmt`` None (the school does not number formulas) the number is kept exactly as it was typed.
     """
+    if fmt is None:
+        return number, None
     match = pat.EQUATION_NUMBER_RE.match(number)
     inner = match.group(1)
     if re.search(r"\d\s*[.]\s*\d", inner):
         return None, (f"公式编号 {number} 用的是点号，和学校要求的{fmt.format(chapter=2, n=1)}不同，没有改"
                       f"（正文里「式{number}」不会跟着变），请统一")
-    opening, closing = fmt.split("{chapter}")[0], fmt.split("{n}")[-1]
+    opening = re.split(r"\{chapter\}|\{n\}", fmt, maxsplit=1)[0]  # with or without {chapter}
+    closing = fmt.split("{n}")[-1]
     return f"{opening}{inner}{closing}", None
 
 
@@ -327,7 +331,7 @@ def omml_width_mm(p: etree._Element, profile: Profile) -> Optional[float]:
     return symbols * profile.equation.est_char_width.mm()
 
 
-def equation_numbers(paragraphs: Iterable[etree._Element], fmt: str = "（{chapter}-{n}）") -> list[str]:
+def equation_numbers(paragraphs: Iterable[etree._Element], fmt: Optional[str] = "（{chapter}-{n}）") -> list[str]:
     """The numbers (as they will be written) of the formula paragraphs, for the one width of all wide-formula tables."""
     found = []
     for p in paragraphs:
