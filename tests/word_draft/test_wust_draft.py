@@ -29,7 +29,7 @@ def built(clean, tmp_path):
 def test_the_word_draft_gets_the_wust_layout(built):
     output, result = built
     assert result.problems == []
-    assert [p.key for p in result.plans][:2] == ["cover", "front"]
+    assert [p.key for p in result.plans][:3] == ["cover", "cover", "front"]  # the blank cover page, the declaration, the abstract
     doc = Document(str(output))
     texts = [p.text for p in doc.paragraphs if p.text.strip()]
     assert texts[:2] == ["武汉科技大学", "研究生学位论文创新性声明"]

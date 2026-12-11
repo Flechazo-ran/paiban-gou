@@ -44,9 +44,9 @@ def test_every_r_id_resolves_to_an_existing_part_of_the_right_type(built_sample)
             rel_type, target = rels[rid]
             assert rel_type == TYPE + expected_type[tag], (tag, rid, rel_type)
             assert target in names, f"{target} is referenced but missing"
-        # 14 sections: one header and one footer each; two figures
+        # 15 sections (the blank cover page is one): one header and one footer each; two figures
         counts = {t: sum(1 for tag, _, _ in used if tag == t) for t in expected_type}
-        assert counts == {"headerReference": 14, "footerReference": 14, "blip": 2}
+        assert counts == {"headerReference": 15, "footerReference": 15, "blip": 2}
         # the footnotes part is related and every part has a content type
         assert any(t == TYPE + "footnotes" for t, _ in rels.values())
         content = etree.fromstring(z.read("[Content_Types].xml"))

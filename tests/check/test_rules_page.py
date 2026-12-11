@@ -25,16 +25,16 @@ def test_margin(edited, apply_rule):
 
 def test_header_text_and_footer_page_field(edited, apply_rule):
     def change(doc):
-        doc.sections[3].header.paragraphs[0].text = "别的页眉\t图清单"  # the right part is right for this section, the left part is not
-        doc.sections[4].footer.paragraphs[0].text = ""
+        doc.sections[4].header.paragraphs[0].text = "别的页眉\t图清单"  # the right part is right for this section, the left part is not
+        doc.sections[5].footer.paragraphs[0].text = ""
 
     assert sorted(apply_rule(edited(change), check_page).codes()) == ["page.header_text", "page.number_missing"]
 
 
 def test_page_number_format_and_restart(edited, apply_rule):
     def change(doc):
-        doc.sections[1]._sectPr.find(qn("w:pgNumType")).set(qn("w:fmt"), "decimal")  # a front section
-        pg = doc.sections[7]._sectPr.find(qn("w:pgNumType"))  # chapter 2: its numbers should continue
+        doc.sections[2]._sectPr.find(qn("w:pgNumType")).set(qn("w:fmt"), "decimal")  # a front section
+        pg = doc.sections[8]._sectPr.find(qn("w:pgNumType"))  # chapter 2: its numbers should continue
         pg.set(qn("w:start"), "1")
 
     assert sorted(apply_rule(edited(change), check_page).codes()) == ["page.number_format", "page.number_restart"]
@@ -56,12 +56,12 @@ def header_paragraph(doc, n):
 
 def test_the_right_part_of_the_header_is_the_name_of_its_part(edited, apply_rule):
     def change(doc):
-        doc.sections[8].header.paragraphs[0].text = "北京印刷学院硕士学位论文\t别的章名"
+        doc.sections[9].header.paragraphs[0].text = "北京印刷学院硕士学位论文\t别的章名"
 
     report = apply_rule(edited(change), check_page)
     assert report.codes() == ["page.header_right_text"]
     assert says(report.of("error")[0].message, "页眉右侧", "「别的章名」", "「实验与分析」")
-    assert report.of("error")[0].where == "第 9 节"
+    assert report.of("error")[0].where == "第 10 节"
 
 
 def test_header_border_and_tab_stops(edited, apply_rule):

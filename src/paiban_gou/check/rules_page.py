@@ -7,6 +7,7 @@ from docx.oxml.ns import qn
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import field_kinds, norm
+from paiban_gou.build.front_matter import blank_pages_of
 from paiban_gou.check.context import Context
 from paiban_gou.check.report import ERROR, MANUAL
 
@@ -61,9 +62,22 @@ def expected_header_texts(ctx: Context) -> dict[int, str]:
     return wanted
 
 
+def blank_cover_sections(ctx: Context) -> set[int]:
+    """The blank pages build left for the cover (section 1) and, right after it, for the declaration (section 2):
+    no header and no page number, as the thesis was written."""
+    blank = blank_pages_of(ctx.doc)
+    if blank is None:
+        return set()
+    return ({1} if blank.cover else set()) | ({2} if blank.declaration and blank.at == "front" else set())
+
+
 def cover_sections(ctx: Context) -> set[int]:
     """The sections at the start that hold only the cover and the declaration (no header, no page number): every
     block with text in them is one analyze discards (the cover before the abstract, the declaration page)."""
+    return _cover_sections(ctx) | blank_cover_sections(ctx)
+
+
+def _cover_sections(ctx: Context) -> set[int]:
     if not ctx.has_roles:
         return set()
     parts = ctx.profile.parts

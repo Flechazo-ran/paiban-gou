@@ -113,4 +113,4 @@ def test_long_toc_sample_builds_and_has_many_toc_entries(root, tmp_path, capsys,
     assert len(headings) == 104 + 6 + 1
     # at 20 pt per entry about 34 fit on a page: the TOC runs over three pages
     assert len(headings) / 34 > 2
-    assert len(doc.sections) == 2 + 1 + 2 + 8 + 1 + 2 + 1  # abstracts, TOC, two lists, chapters, conclusion placeholder, refs+ack, declaration
+    assert len(doc.sections) == 1 + 2 + 1 + 2 + 8 + 1 + 2 + 1  # blank cover, abstracts, TOC, two lists, chapters, conclusion placeholder, refs+ack, declaration

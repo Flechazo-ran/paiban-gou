@@ -90,7 +90,7 @@ def test_notices_announce_comments(analyzed_draft):
 
 def test_notices_announce_the_dropped_cover(analyzed_draft):
     notice, = analyzed_draft.analysis.notices[1:]
-    assert says(notice, "第 1～5 个块", "「北京印刷学院」", "封面", "没有排进", "--template", "交稿时放在最前面")
+    assert says(notice, "第 1～5 个块", "「北京印刷学院」", "封面", "没有排进", "--template", "封面空白页")
 
 
 # ----- rules, one at a time ----------------------------------------------------------------------

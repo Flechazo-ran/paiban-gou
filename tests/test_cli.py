@@ -129,8 +129,8 @@ def test_analyze_then_build(root, tmp_path, capsys, make_figures):
     code = main(["build", str(tmp_path / "structure.json"), "--school", "bigc", "-o", str(tmp_path / "论文_排版.docx")])
     out = capsys.readouterr()
     assert code == 0, out.err
-    assert "已生成" in out.out and "14 节" in out.out and "自检通过" in out.out
-    assert len(Document(str(tmp_path / "论文_排版.docx")).sections) == 14
+    assert "已生成" in out.out and "15 节" in out.out and "自检通过" in out.out
+    assert len(Document(str(tmp_path / "论文_排版.docx")).sections) == 15
 
 
 def test_build_lists_option(root, tmp_path, capsys, make_figures):
@@ -138,7 +138,7 @@ def test_build_lists_option(root, tmp_path, capsys, make_figures):
     make_figures(tmp_path / "figures")
     main(["analyze", str(tmp_path / "thesis.md"), "-o", str(tmp_path / "s.json")])
     assert main(["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "o.docx"), "--lists", ""]) == 0
-    assert len(Document(str(tmp_path / "o.docx")).sections) == 11  # no figure/table/symbol list
+    assert len(Document(str(tmp_path / "o.docx")).sections) == 12  # no figure/table/symbol list
 
 
 def test_build_errors_are_reported(tmp_path, capsys):

@@ -93,14 +93,14 @@ def test_a_missing_abstract_gets_a_placeholder_unless_the_draft_is_partial(run_d
         ("placeholder", "", ("缺少摘要", "红字占位", "补写")),
         ("placeholder", "", ("缺少ABSTRACT", "红字占位", "补写")),
         table_header(25), formula_object(29)])
-    assert run.result.problems == [] and len(run.result.plans) == 10
+    assert run.result.problems == [] and len(run.result.plans) == 11
     run = run_draft("no_abstract", partial=True)
     assert same_findings(diagnostics(run.result), [
         COMMENT, COVER,
         ("part", "", ("缺少摘要", "abstract、keywords", "跳过")),
         ("part", "", ("缺少ABSTRACT", "abstract_en、keywords_en", "跳过")),
         table_header(25), formula_object(29)])
-    assert run.result.problems == [] and len(run.result.plans) == 8 and len(Document(str(run.output)).sections) == 8
+    assert run.result.problems == [] and len(run.result.plans) == 9 and len(Document(str(run.output)).sections) == 9
 
 
 def test_a_second_level_heading_in_an_appendix_is_an_error(run_draft):
@@ -192,11 +192,11 @@ def test_a_draft_without_references_gets_a_placeholder_by_default_and_a_skip_war
     default = run_draft("no_references")
     assert same_findings(diagnostics(default.result), [
         COMMENT, COVER, ("placeholder", "", ("缺少参考文献", "红字占位", "补写")), table_header(32), formula_object(36)])
-    assert len(default.result.plans) == 10
+    assert len(default.result.plans) == 11
     run = run_draft("no_references", partial=True)
     assert same_findings(diagnostics(run.result), [
         COMMENT, COVER, ("part", "", ("缺少参考文献", "references_heading", "跳过")), table_header(32), formula_object(36)])
-    assert run.result.problems == [] and len(run.result.plans) == 9  # the references section is not written
+    assert run.result.problems == [] and len(run.result.plans) == 10  # the references section is not written
     assert "参考文献" not in [para_text(p) for p in Document(str(run.output)).element.body.iter(W + "p")]
 
 

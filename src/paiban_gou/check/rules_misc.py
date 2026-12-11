@@ -9,7 +9,7 @@ from typing import Callable, Optional
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_preflight import find_textboxes
-from paiban_gou.build.front_matter import front_file_of, instructions
+from paiban_gou.build.front_matter import BlankPages, blank_pages_of, instructions
 from paiban_gou.analyze.docx_reader import W, is_formula_object, norm
 from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
@@ -36,9 +36,6 @@ def check_placeholders(ctx: Context) -> None:
         for text in dict.fromkeys(PLACEHOLDERS.values()):
             if text in block.text:
                 ctx.report.add(ERROR, "placeholder.left", f"还留着占位文字 {text}，补写内容后重新排版", block.where)
-        for found in DECLARATION_PLACEHOLDER_RE.findall(block.text):
-            ctx.report.add(ERROR, "placeholder.left",
-                           f"声明页还留着占位文字 {found}，请从学校模板复制原文填进自己的 declaration.yaml（见 README）后重新排版", block.where)
 
 
 def _first_difference(got: str, wanted: str) -> str:
@@ -58,11 +55,11 @@ def check_declaration(ctx: Context) -> None:
     paragraphs = [b for b in ctx.blocks if not b.is_table]
     start = next((i for i, b in enumerate(paragraphs) if norm(b.text) == wanted[0]), None)
     if start is None:
-        front = front_file_of(ctx.doc)
-        if front and ctx.profile.declaration_in_front:  # it went with the cover into a file of its own
-            ctx.report.add(MANUAL, "manual.front_file", f"封面和声明页在单独的文件 {front} 里，交稿时放在论文最前面")
-            return
-        ctx.report.add(ERROR, "declaration.missing", f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落）")
+        blank = blank_pages_of(ctx.doc)
+        if blank is None or not blank.declaration:  # a blank page that waits for it is reminded of in the manual items
+            ctx.report.add(MANUAL, "manual.declaration_missing",
+                           f"没有找到声明页（以「{declaration.fragments[0].text}」为标题的段落），"
+                           "请把学校的独创性声明和授权使用说明放进论文")
         return
     if any(DECLARATION_PLACEHOLDER_RE.search(f.text) for f in declaration.fragments):
         # the shipped profile has no wording to compare with (the page came from the draft or the template, or it
@@ -120,12 +117,30 @@ def check_environment(ctx: Context, probe: Callable[[], Optional[str]]) -> None:
             ctx.report.add(WARNING, "env.font_missing", f"本机没有{name}：在本机导出的 PDF 会用替代字体，docx 本身不受影响")
 
 
+def section_is_blank(ctx: Context, section: int) -> bool:
+    """Nothing in section ``section`` (1-based): no text, no table, no picture or object."""
+    return not any(norm(b.text) or b.is_table or next(b.element.iter(W + "drawing", W + "pict", W + "object"), None) is not None
+                   for b in ctx.blocks if b.section == section)
+
+
+def _blank_left(ctx: Context) -> Optional[BlankPages]:
+    """The blank pages build left that are still blank (the user may have filled one in since), or None."""
+    blank = blank_pages_of(ctx.doc)
+    if blank is None or not ctx.blocks:
+        return None
+    last = max(b.section for b in ctx.blocks)
+    blank.cover = blank.cover and section_is_blank(ctx, 1)
+    if blank.declaration:
+        blank.declaration = blank.declaration if section_is_blank(ctx, 2 if blank.at == "front" else last) else 0
+    return blank if blank.cover or blank.declaration else None
+
+
 def add_manual_items(ctx: Context) -> None:
     """What the program cannot judge reliably; listed so that a person looks (spec 3.2 last row, 8)."""
     report, blocks = ctx.report, ctx.blocks
-    front = front_file_of(ctx.doc)
-    if front and not ctx.profile.declaration_in_front:
-        report.add(MANUAL, "manual.front_file", f"封面在单独的文件 {front} 里，交稿时放在论文最前面")
+    blank = _blank_left(ctx)
+    if blank is not None:
+        report.add(MANUAL, "manual.blank_pages", blank.message())
     cover = []  # the blocks before the abstract or the contents that analyze discards: the cover
     for block in blocks:
         if block.role != "discard" or pat.CONTINUED_RE.match(norm(block.text)) or _front_title(ctx, block):
@@ -163,4 +178,5 @@ def add_manual_items(ctx: Context) -> None:
     report.add(MANUAL, "manual.terms", "全文的术语、简称是否统一")
     if not ctx.profile.header.centered:
         report.add(MANUAL, "manual.header_wrap", "页眉右侧的章名在一行里放不放得下，要看渲染后的页面")
-    report.add(MANUAL, "manual.declaration_page", "两个声明是否在同一页（只有渲染后才看得出）")
+    if blank is None or not blank.declaration:  # a blank page has no declaration to look at
+        report.add(MANUAL, "manual.declaration_page", "两个声明是否在同一页（只有渲染后才看得出）")

@@ -40,7 +40,7 @@ def test_the_built_sample_has_correct_rules(docx_path, apply_rule):
 
 def test_a_vertical_line(edited, apply_rule):
     def change(doc):
-        left = edge(rows_of(doc, 52)[1], "left")[0]
+        left = edge(rows_of(doc, 53)[1], "left")[0]
         left.set(qn("w:val"), "single")
         left.set(qn("w:sz"), "4")
 
@@ -49,11 +49,11 @@ def test_a_vertical_line(edited, apply_rule):
 
 def test_top_rule_header_rule_and_inner_rule(edited, apply_rule):
     def change(doc):
-        for e in edge(rows_of(doc, 52)[0], "top"):  # 1.5 pt -> 0.75 pt
+        for e in edge(rows_of(doc, 53)[0], "top"):  # 1.5 pt -> 0.75 pt
             e.set(qn("w:sz"), "6")
-        for e in edge(rows_of(doc, 52)[1], "top"):  # the header rule is under row 1: 0.75 pt -> 2.25 pt
+        for e in edge(rows_of(doc, 53)[1], "top"):  # the header rule is under row 1: 0.75 pt -> 2.25 pt
             e.set(qn("w:sz"), "18")
-        for e in edge(rows_of(doc, 52)[2], "bottom"):  # a rule inside the body
+        for e in edge(rows_of(doc, 53)[2], "bottom"):  # a rule inside the body
             e.set(qn("w:val"), "single")
             e.set(qn("w:sz"), "4")
 
@@ -64,7 +64,7 @@ def test_top_rule_header_rule_and_inner_rule(edited, apply_rule):
 
 def test_header_rows_should_repeat_across_pages(edited, apply_rule):
     def change(doc):
-        row = rows_of(doc, 52)[0]
+        row = rows_of(doc, 53)[0]
         row.find(qn("w:trPr")).remove(row.find(qn("w:trPr")).find(qn("w:tblHeader")))
 
     report = apply_rule(edited(change), check_tables)

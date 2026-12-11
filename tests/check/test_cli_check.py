@@ -5,7 +5,7 @@ from paiban_gou.cli import main
 
 
 def test_check_writes_a_report_and_exits_with_the_error_state(edited, tmp_path, capsys):
-    bad = edited(lambda d: set_rpr(d, 23, '<w:sz w:val="21"/>'))
+    bad = edited(lambda d: set_rpr(d, 24, '<w:sz w:val="21"/>'))
     report = tmp_path / "r.md"
     assert main(["check", str(bad), "--school", "bigc", "-o", str(report)]) == 1
     assert "错误 1 条" in capsys.readouterr().out

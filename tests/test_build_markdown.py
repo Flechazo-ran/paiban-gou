@@ -32,8 +32,9 @@ def test_sections_headers_and_page_number_formats(built_sample):
     rows = []
     for s in doc.sections:
         pg = s._sectPr.find(qn("w:pgNumType"))
-        rows.append((s.header.paragraphs[0].text.split("\t")[1], pg.get(qn("w:fmt")), pg.get(qn("w:start"))))
+        rows.append((s.header.paragraphs[0].text.partition("\t")[2], pg.get(qn("w:fmt")), pg.get(qn("w:start"))))
     assert rows == [
+        ("", "upperRoman", None),  # the blank cover page: a section of its own, no header text
         ("摘要", "upperRoman", "1"), ("ABSTRACT", "upperRoman", None), ("目录", "upperRoman", None),
         ("图清单", "upperRoman", None), ("表清单", "upperRoman", None), ("主要符号说明", "upperRoman", None),
         ("引言", "decimal", "1"), ("方法设计", "decimal", None), ("实验与分析", "decimal", None),
@@ -165,7 +166,7 @@ def test_build_is_deterministic(built_sample, tmp_path):
 def test_lists_option_overrides_structure(built_sample, tmp_path):
     work, profile, _ = built_sample
     result = build_from_markdown(work / "structure.json", profile, tmp_path / "a.docx", lists=["tables"])
-    assert [p.header_right for p in result.plans][:5] == ["摘要", "ABSTRACT", "目录", "表清单", "引言"]
+    assert [p.header_right for p in result.plans][:6] == ["", "摘要", "ABSTRACT", "目录", "表清单", "引言"]
     assert any("symbols" in w.message for w in result.warnings)
     assert result.problems == []
 
@@ -311,7 +312,7 @@ def test_abstract_and_keywords_labels_are_bold_and_words_are_separated(built_sam
     assert [(r.text, bool(r.font.bold)) for r in en.runs] == [
         ("KEYWORDS：", True), ("printed products; defect detection; machine vision; lightweight CNN", False)
     ]
-    abstracts = [p.text for p in doc.paragraphs[:3]]
+    abstracts = [p.text for p in doc.paragraphs[1:4]]  # paragraph 0 is the blank cover page
     assert abstracts[0] == "摘要" and abstracts[1].startswith("针对印刷品表面缺陷检测")
 
 

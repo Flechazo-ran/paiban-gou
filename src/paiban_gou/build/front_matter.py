@@ -1,12 +1,16 @@
 """The cover and the declaration page, taken as they are from a Word file: the draft itself, or the school's template.
 
-The program does not make a cover: every school has its own, with a logo, tables and its own fonts. When the draft
-already has a filled cover, or the user gives the school's template, the cover goes into a file of its own
-(write_front_file): a copy of that file cut down to the cover, so its layout is the original's to the character
-(copying it into the thesis changed the characters per line, as the default font size, the grid and the
-compatibility options of the two files differ). A declaration right after the cover in the same file goes with it.
-A declaration elsewhere (BIGC: at the end, numbered with the thesis) is copied into the thesis; its wording comes
-from the user's own template, so the repository still ships none.
+The program does not make a cover or a declaration page, and never writes either into the thesis: every school has
+its own, with a logo, tables and its own fonts, and the program does not change the content of a thesis. The thesis
+gets a blank page for each, where the school puts it (see layout.declaration.add_blank_pages); the user puts the
+school's pages there. When the draft already has a filled cover (and declaration), or the user gives the school's
+template, those pages go to a file of their own (write_front_file): a copy of that file cut down to the cover and
+the declaration, so its layout is the original's to the character (copying a cover into the thesis changed the
+characters per line, as the default font size, the grid and the compatibility options of the two files differ).
+A declaration after the cover in the same file goes with it (WUST: right after the cover; BIGC: at the end of the
+template, so the file has the cover, a section break, then the declaration). A declaration that is in the other
+file than the cover is copied in after it with Copier. A declaration the user wrote into the profile (their own
+wording) is written into the thesis by the program, so no blank page is left for it.
 
 Where things are in the source file:
 
@@ -14,16 +18,17 @@ Where things are in the source file:
   declaration when the declaration comes first (as in the WUST template);
 * the declaration runs from the page of its first title to the end of that section (or of the file).
 
-Copying a declaration into the thesis: every style the pages use comes along under a new id and name (``模板·…``), with the
-source's document defaults folded into it, so the pages do not take the formatting of the copy's Normal style; theme
+Copier, for a declaration that comes from the other file: every style the pages use comes along under a new id and name
+(``模板·…``), with the source's document defaults folded into it, so the pages do not take the formatting of the copy's Normal style; theme
 fonts are written as the font names of the source's theme; pictures and embedded objects come with their parts;
 bookmarks, comments and list numbering are left out (their ids belong to the other file).
 """
 from __future__ import annotations
 
 import copy
+import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -699,66 +704,95 @@ def apply_setup(sect: etree._Element, setup: Optional[etree._Element], tags=_SEC
         sect.insert(0, ref)
 
 
-# -- what goes into the formatted copy --------------------------------------------------------------------------------
+# -- what goes into the thesis and into the file of its own --------------------------------------------------------------
+
+def page_count(elements: list[etree._Element]) -> int:
+    """How many pages ``elements`` fill, as far as the file says without a rendering: one, plus every page break in
+    it (a page-break character, a paragraph that starts a page, a section break of the type next page)."""
+    breaks = 0
+    for element in elements:
+        breaks += sum(1 for br in element.iter(W + "br") if br.get(W + "type") == "page")
+        breaks += sum(1 for flag in element.iter(W + "pageBreakBefore") if is_on(flag))
+        breaks += sum(1 for sect in element.iter(W + "sectPr")
+                      if (sect.find(W + "type") is None or sect.find(W + "type").get(W + "val") == "nextPage"))
+    return 1 + breaks
+
 
 @dataclass
 class Pages:
-    """What to do with the cover and the declaration: the cover is written to a file of its own (write_front_file);
-    a declaration that does not go with it is copied into the target, with its styles and parts."""
-    cover_source: Optional[tuple[str, "FrontMatter"]] = None  # (初稿 or 模板, where its cover is): see write_front_file
-    declaration_in_file: bool = False  # the declaration goes into the cover file, not into the thesis
-    declaration: list[etree._Element] = field(default_factory=list)
-    declaration_setup: Optional[etree._Element] = None
-    #: the file the copied declaration came from: its compatibility options and fonts go into the copy too
-    layout_source: object = None
+    """What the thesis gets of the cover and the declaration: always a blank page for each (the program never
+    writes either), and, when the draft or the school's template has them, a file of its own that holds them
+    (write_front_file). ``own_declaration``: the user's own wording is in the profile and goes into the thesis, so no
+    blank page is left for it."""
+    cover: Optional[tuple[str, "FrontMatter"]] = None  # (初稿 or 模板, where its cover is)
+    declaration: Optional[tuple[str, "FrontMatter"]] = None  # the same for the declaration
+    own_declaration: bool = False
+    declaration_pages: int = 1  # pages the blank declaration takes; counted from the source when there is one
     notes: list[tuple[str, str]] = field(default_factory=list)  # (kind, message) for the warnings of the build
 
+    @property
+    def has_file(self) -> bool:
+        return self.cover is not None or self.declaration is not None
 
-def prepare(target, *, template: Optional[Path], draft: Optional[Path], own_declaration: bool = False,
-            declaration_in_front: bool = False) -> Pages:
-    """Take the cover and the declaration for ``target``: the draft's own when it has them (the user's details are
-    already on them), otherwise the template's; nothing when neither has them.
+    @property
+    def blank_declaration(self) -> bool:
+        return not self.own_declaration
+
+
+def prepare(*, template: Optional[Path], draft: Optional[Path], own_declaration: bool = False) -> Pages:
+    """Find the cover and the declaration: the draft's own when it has them (the user's details are already on
+    them), otherwise the template's; nothing when neither has them. Nothing is copied into the thesis here.
 
     ``own_declaration``: the profile has the user's own declaration wording (no placeholder left), which the user
-    wrote in on purpose; it is used, and neither the draft's nor the template's declaration is taken."""
-    pages = Pages()
+    wrote in on purpose; it goes into the thesis, and neither the draft's nor the template's declaration is taken."""
+    pages = Pages(own_declaration=own_declaration)
     sources = []
     if draft is not None:
         sources.append(("初稿", locate(draft, draft=True)))
     if template is not None:
         sources.append(("模板", locate(template, draft=False)))
-    copiers: dict[str, Copier] = {}
-
-    def copier(label: str, found: FrontMatter) -> Copier:
-        if label not in copiers:
-            copiers[label] = Copier(target, found.doc, label)
-        return copiers[label]
-
-    cover = next(((label, f) for label, f in sources if f.cover), None)
-    if cover is not None:
-        label, found = cover
-        pages.cover_source = (label, found)
-        # a declaration right after the cover, from the same file, goes into the cover file with it
-        pages.declaration_in_file = (declaration_in_front and found.declaration_follows_cover and not own_declaration
-                                     and bool(found.declaration))
-    elif template is not None:
+    pages.cover = next(((label, f) for label, f in sources if f.cover), None)
+    if pages.cover is None and template is not None:
         pages.notes.append(("cover", f"模板 {template.name} 里没有找到封面（「摘要」之前没有内容），封面要另做"))
-    declaration = None if own_declaration or pages.declaration_in_file else \
-        next(((label, f) for label, f in sources if f.declaration), None)
-    if declaration is not None:
-        label, found = declaration
-        pages.declaration = copier(label, found).copy(found.declaration, strip=label == "模板")
-        pages.layout_source = found.doc  # the declaration's underlined blanks need the source's compatibility options
-        if declaration_in_front:  # copied into the thesis away from its own file: it may not look the same
-            pages.notes.append(("declaration", f"声明页紧跟封面，但和封面不是来自同一份文件，是从{label}里搬进论文的，"
-                                               "排版可能和原文件有出入，请对照原文件核对"))
-        pages.declaration_setup = copy.deepcopy(found.declaration_setup) if found.declaration_setup is not None else None
-        where = "初稿自己的" if label == "初稿" else f"模板 {found.source.name} 里的"
-        pages.notes.append(("declaration", f"声明页用的是{where}，原文原样搬过来了；签名、日期请打印后手写"))
-    for label, c in copiers.items():
-        if c.dropped:
-            pages.notes.append(("cover", f"{label}的封面、声明页里有{'、'.join(dict.fromkeys(c.dropped))}，没有搬过来"))
+    if not own_declaration:
+        pages.declaration = next(((label, f) for label, f in sources if f.declaration), None)
+    if pages.declaration is not None:
+        pages.declaration_pages = page_count(pages.declaration[1].declaration)
     return pages
+
+
+@dataclass
+class BlankPages:
+    """The blank pages a thesis was written with (the document variable BLANK_VAR): what check reminds of."""
+    cover: bool = True
+    declaration: int = 0  # pages; 0: the declaration is in the thesis (the user's own wording)
+    at: str = "back"  # "front": right after the cover; "back": the last pages
+    counted: bool = False  # the number of declaration pages was read from the draft or the template
+    file: Optional[str] = None  # the file that holds the cover and the declaration
+    holds: list[str] = field(default_factory=list)  # "cover", "declaration": what the file holds
+
+    def message(self) -> str:
+        first = ["论文第 1 页是封面空白页"] if self.cover else []
+        if self.declaration:
+            n = self.declaration
+            if self.at == "front":
+                where = "第 2 页" if n == 1 else f"第 2～{1 + n} 页"
+            else:
+                where = "最后一页" if n == 1 else f"最后 {n} 页"
+            first.append(f"{where}是声明页空白页")
+        text = "，".join(first)
+        if self.declaration:
+            text += "（声明页的页数按模板或初稿里的留）" if self.counted else "（声明页按 1 页留，学校的声明不止一页的话，请自己加页）"
+        if self.file is None:
+            return text + "。请用学校的封面和声明页替换这几张空白页"
+        have = "、".join({"cover": "封面", "declaration": "声明页"}[h] for h in self.holds)
+        text += f"。打印时把 {self.file} 里的{have}放进对应的空白页，或者导出 PDF 后替换"
+        left = [n for n, held, wanted in (("封面", "cover" in self.holds, self.cover),
+                                          ("声明页", "declaration" in self.holds, bool(self.declaration)))
+                if wanted and not held]
+        if left:
+            text += f"；{'、'.join(left)}不在这个文件里，请用学校的替换对应的空白页"
+        return text
 
 
 def apply_layout(target, source) -> None:
@@ -815,49 +849,126 @@ def _merge_fonts(target, source) -> None:
 
 
 
-#: the document variable that tells check the cover (and maybe the declaration) is in a file of its own
+
+#: the document variables that tell check where the cover and the declaration are: the file of its own, and the
+#: blank pages the thesis was written with (JSON of BlankPages)
 FRONT_FILE_VAR = "paiban-gou-front-file"
+BLANK_VAR = "paiban-gou-blank-pages"
 
 
-def write_front_file(pages: Pages, output: Path) -> list[str]:
-    """Write the cover (and the declaration right after it, when ``pages.declaration_in_file``) to ``output``: a copy
-    of the file it is in, cut down to those pages, so the whole of its layout (default font size, styles, character
-    grid, compatibility options, headers and footers) is the original's. A template's instructions are taken out,
-    a draft's cover is left as it is. Returns the instructions taken out."""
-    label, found = pages.cover_source
-    doc = open_docx(found.source)
-    body = doc.element.body
-    blocks = [c for c in body if c.tag in (W + "p", W + "tbl", W + "sdt")]
-    end = found.declaration_range[1] if pages.declaration_in_file else found.cover_end
-    kept = _trim(_region(blocks, _Start(0), end))
+def _stripped(label: str, elements: list[etree._Element]) -> list[str]:
     removed: list[str] = []
     if label == "模板":
-        for element in kept:
+        for element in elements:
             removed += strip_instructions(element)
-    last = end.index if end.inside else end.index - 1  # the source block the pages end in
-    governing = next((sect for b in blocks[max(0, last):] if (sect := _sect_of(b)) is not None), body.find(W + "sectPr"))
-    final = copy.deepcopy(governing) if governing is not None else None
+    return removed
+
+
+def _plain_section(sect: Optional[etree._Element]) -> Optional[etree._Element]:
+    """A copy of ``sect`` that starts on a new page (a continuous break would put the declaration under the cover)."""
+    if sect is None:
+        return None
+    new = copy.deepcopy(sect)
+    kind = new.find(W + "type")
+    if kind is not None and kind.get(W + "val") != "nextPage":
+        new.remove(kind)
+    return new
+
+
+def _end_cover_section(kept: list[etree._Element], setup: Optional[etree._Element]) -> None:
+    """Make the cover end in a section break (``setup``: the section it was in), unless it already does."""
+    if not kept or any(_sect_of(k) is not None for k in kept[-1:]):
+        return
+    tail = kept[-1]
+    if tail.tag != W + "p":
+        tail = el("p")
+        kept.append(tail)
+    ppr = tail.find(W + "pPr")
+    if ppr is None:
+        ppr = el("pPr")
+        tail.insert(0, ppr)
+    section = copy.deepcopy(setup) if setup is not None else el("sectPr")
+    kind = section.find(W + "type")
+    if kind is not None:
+        section.remove(kind)
+    ppr.append(section)
+
+
+def write_front_file(pages: Pages, output: Path) -> tuple[list[str], list[str], list[str]]:
+    """Write the cover and the declaration that the draft or the template has to ``output``: a copy of the file
+    they are in, cut down to those pages (the cover, then the declaration on a page of its own), so the whole of
+    its layout (default font size, styles, character grid, compatibility options, headers and footers) is the
+    original's. A template's instructions are taken out, a draft's cover is left as it is. A declaration from the
+    other file (the draft has the cover, the template the declaration) is copied in after the cover. Returns
+    ``(the instructions taken out, what the file holds, what could not come along)``."""
+    base_label, base = pages.cover if pages.cover is not None else pages.declaration
+    has_cover = pages.cover is not None
+    declaration = pages.declaration
+    own = declaration is not None and declaration[1] is base  # the declaration is in the file the cover is in
+    doc = open_docx(base.source)
+    body = doc.element.body
+    blocks = [c for c in body if c.tag in (W + "p", W + "tbl", W + "sdt")]
+    removed: list[str] = []
+    dropped: list[str] = []
+    holds = ["cover"] if has_cover else []
+    if has_cover and own and base.declaration_follows_cover:  # one stretch of pages, as in the source (WUST)
+        end = base.declaration_range[1]
+        kept = _trim(_region(blocks, _Start(0), end))
+        last = end.index if end.inside else end.index - 1  # the source block the pages end in
+        governing = next((s for b in blocks[max(0, last):] if (s := _sect_of(b)) is not None), body.find(W + "sectPr"))
+        final = copy.deepcopy(governing) if governing is not None else None
+        removed += _stripped(base_label, kept)
+        holds.append("declaration")
+        after = []
+    else:
+        kept = _trim(_region(blocks, _Start(0), base.cover_end)) if has_cover else []
+        removed += _stripped(base_label, kept)
+        after: list[etree._Element] = []  # the declaration, when there is one
+        if own:
+            after = _trim(_region(blocks, *base.declaration_range))
+            removed += _stripped(base_label, after)
+            final = _plain_section(base.declaration_setup) if has_cover else copy.deepcopy(base.declaration_setup)
+        elif declaration is not None:  # from the other file
+            other_label, other = declaration
+            copier = Copier(doc, other.doc, other_label)
+            after = copier.copy(other.declaration, strip=other_label == "模板")
+            removed += copier.removed
+            dropped = list(dict.fromkeys(copier.dropped))
+            final = _plain_section(base.cover_setup)
+            if final is not None:
+                apply_setup(final, other.declaration_setup, tags=("docGrid",))
+            apply_layout(doc, other.doc)
+        else:
+            final = copy.deepcopy(base.cover_setup)
+        if after:
+            holds.append("declaration")
+            if has_cover:
+                _end_cover_section(kept, base.cover_setup)
+            kept += after
+    tail = kept[-1] if kept else None
+    if tail is not None and not after and _sect_of(tail) is not None:  # its section break would end an empty last section
+        tail.find(W + "pPr").remove(_sect_of(tail))
     for child in list(body):
         body.remove(child)
     for element in kept:
         body.append(element)
-    tail = kept[-1] if kept else None
-    if tail is not None and _sect_of(tail) is not None:  # its section break would end an empty last section
-        tail.find(W + "pPr").remove(_sect_of(tail))
     if final is not None:
         body.append(final)
     output.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(output))
-    return removed
+    return removed, holds, dropped
 
 
-def mark_front_file(doc, name: str) -> None:
-    """Record in the thesis (a document variable, invisible) the name of the file its cover went to."""
+def mark_front(doc, blank: BlankPages) -> None:
+    """Record in the thesis (document variables, invisible) the file the cover and the declaration went to and the
+    blank pages that wait for them."""
     settings = doc.settings.element
     old = settings.find(W + "docVars")
     if old is not None:
         settings.remove(old)
-    variables = el("docVars", el("docVar", name=FRONT_FILE_VAR, val=name))
+    variables = el("docVars", el("docVar", name=BLANK_VAR, val=json.dumps(asdict(blank), ensure_ascii=False)))
+    if blank.file:
+        variables.insert(0, el("docVar", name=FRONT_FILE_VAR, val=blank.file))
     anchor = settings.find(W + "compat")
     if anchor is not None:
         anchor.addnext(variables)
@@ -865,42 +976,64 @@ def mark_front_file(doc, name: str) -> None:
         settings.append(variables)
 
 
+def blank_pages_of(doc) -> Optional[BlankPages]:
+    """The blank pages the thesis was written with (mark_front), or None for a file that did not come from build."""
+    var = doc.settings.element.find(f'{W}docVars/{W}docVar[@{W}name="{BLANK_VAR}"]')
+    if var is None:
+        return None
+    try:
+        return BlankPages(**json.loads(var.get(W + "val")))
+    except (ValueError, TypeError):
+        return None
+
+
 def front_file_of(doc) -> Optional[str]:
-    """The name of the file the cover of this thesis went to (mark_front_file), or None."""
+    """The name of the file the cover and the declaration of this thesis went to (mark_front), or None."""
     var = doc.settings.element.find(f'{W}docVars/{W}docVar[@{W}name="{FRONT_FILE_VAR}"]')
     return var.get(W + "val") if var is not None else None
 
 
 def front_file_name(output: Path) -> Path:
-    """Where the cover file of the thesis ``output`` goes: 论文_排版.docx -> 论文_排版_封面.docx."""
-    return output.with_name(f"{output.stem}_封面{output.suffix}")
+    """Where the file of the cover and the declaration of the thesis ``output`` goes: 论文_排版.docx -> 论文_排版_封面和声明.docx."""
+    return output.with_name(f"{output.stem}_封面和声明{output.suffix}")
 
 
-def finish_front(pages: Pages, doc, output: Path, warnings: list) -> Optional[Path]:
-    """Write the cover file for the thesis ``output`` and note it in ``doc`` and in ``warnings``; None when there is
-    no cover. Call before the thesis is saved (the note goes into its settings)."""
+def finish_front(pages: Pages, doc, output: Path, warnings: list, reminders: list, *,
+                 declaration_in_front: bool) -> Optional[Path]:
+    """Write the file of the cover and the declaration for the thesis ``output`` (when the draft or the template has
+    them) and say so in ``warnings``; note the blank pages in ``doc`` and in ``reminders`` (what the user does next,
+    not a problem); returns the file or None. Call before the thesis is saved (the note goes into its settings)."""
     from paiban_gou.errors import refuse_overwrite
     from paiban_gou.report import BuildWarning
 
-    if pages.cover_source is None:
-        return None
-    from paiban_gou.backup import make_backup, work_folder
+    path = None
+    blank = BlankPages(declaration=pages.declaration_pages if pages.blank_declaration else 0,
+                       at="front" if declaration_in_front else "back",
+                       counted=pages.declaration is not None)
+    if pages.has_file:
+        from paiban_gou.backup import make_backup, work_folder
 
-    label, found = pages.cover_source
-    path = front_file_name(output)
-    refuse_overwrite(path, found.source)
-    backup = make_backup(path, work_folder(output)) if path.is_file() else None  # the user may have filled it in
-    removed = write_front_file(pages, path)
-    mark_front_file(doc, path.name)
-    what = "封面和声明页" if pages.declaration_in_file else "封面"
-    if label == "初稿":
-        message = f"{what}用的是初稿自己的，原样复制成单独的文件 {path.name}"
-    else:
-        message = f"{what}从模板 {found.source.name} 原样复制成单独的文件 {path.name}，请在 WPS 里填上自己的信息"
+        label, found = pages.cover if pages.cover is not None else pages.declaration
+        path = front_file_name(output)
+        refuse_overwrite(path, found.source)
+        backup = make_backup(path, work_folder(output)) if path.is_file() else None  # the user may have filled it in
+        removed, holds, dropped = write_front_file(pages, path)
+        blank.file, blank.holds = path.name, holds
+        where = {"初稿": "初稿自己的"}.get(label, f"模板 {found.source.name} 里的")
+        names = "和".join({"cover": "封面", "declaration": "声明页"}[h] for h in holds)
+        message = f"{names}用的是{where}，原样放进单独的文件 {path.name}（在原文件的副本上只留这几页，格式和原文件一样）"
+        if label == "模板":
+            message += "，请在 WPS 里填上自己的信息"
+        if pages.cover is not None and pages.declaration is not None and pages.cover[0] != pages.declaration[0]:
+            message += (f"。声明页是从{pages.declaration[0]}里搬进这个文件的，不是来自封面所在的文件，"
+                        "排版可能和原文件有出入，请对照原文件核对")
         if removed:
             message += "。已删掉模板的说明文字：" + "、".join(dict.fromkeys(removed))
-    message += "。交稿时放在论文最前面（打印时一起打，或导出 PDF 后合并）"
-    if backup is not None:
-        message += f"。原来的 {path.name} 已备份到 {backup.parent.name}/{backup.name}，里面填过的信息请从备份里抄回来"
-    warnings.append(BuildWarning("cover", message))
+        if dropped:
+            message += f"。声明页里有{'、'.join(dropped)}，没有搬过来"
+        if backup is not None:
+            message += f"。原来的 {path.name} 已备份到 {backup.parent.name}/{backup.name}，里面填过的信息请从备份里抄回来"
+        warnings.append(BuildWarning("cover", message))
+    mark_front(doc, blank)
+    reminders.append(blank.message())
     return path

@@ -183,17 +183,19 @@ def test_the_sections_cover_front_and_body(built):
     path, result = built
     assert result.problems == []
     plans = [(p.key, p.num_fmt, p.num_start, p.show_header, p.show_number) for p in result.plans]
-    assert plans[0] == ("cover", "upperRoman", None, False, False)  # the declaration: no header, no page number
-    assert plans[1] == ("front", "upperRoman", 1, False, True)       # the abstract starts at I, without a header
-    assert all(p[0] == "front" and p[2] is None and not p[3] for p in plans[2:4])
-    assert plans[4] == ("body", "decimal", 1, True, True)
+    assert plans[0] == ("cover", "upperRoman", None, False, False)  # the blank cover page: no header, no page number
+    assert plans[1] == ("cover", "upperRoman", None, False, False)  # the declaration: no header, no page number
+    assert plans[2] == ("front", "upperRoman", 1, False, True)       # the abstract starts at I, without a header
+    assert all(p[0] == "front" and p[2] is None and not p[3] for p in plans[3:5])
+    assert plans[5] == ("body", "decimal", 1, True, True)
     doc = Document(str(path))
-    assert [p.text for p in doc.sections[0].header.paragraphs] == [""]
-    assert "PAGE" not in doc.sections[0].footer._element.xml
-    body_header = doc.sections[4].header.paragraphs
+    for n in (0, 1):
+        assert [p.text for p in doc.sections[n].header.paragraphs] == [""]
+        assert "PAGE" not in doc.sections[n].footer._element.xml
+    body_header = doc.sections[5].header.paragraphs
     assert [p.text for p in body_header] == ["武汉科技大学硕士学位论文"]
     assert body_header[0].style.style_id == "Header"
-    assert doc.sections[1].header.paragraphs[0].style.style_id != "Header"  # no border line in the front matter
+    assert doc.sections[2].header.paragraphs[0].style.style_id != "Header"  # no border line in the front matter
 
 
 def test_the_declaration_comes_first_and_the_parts_follow_the_school_order(built):
@@ -246,7 +248,7 @@ def _spoiled(built, tmp_path, edit) -> Path:
 
 def test_a_page_number_on_the_declaration_page_is_an_error(built, tmp_path):
     def edit(doc):
-        p = doc.sections[0].footer.paragraphs[0]._p
+        p = doc.sections[1].footer.paragraphs[0]._p
         for run in complex_field("PAGE", "1"):
             p.append(run)
     assert "page.number_unwanted" in run_check(_spoiled(built, tmp_path, edit), PROFILE).codes()
@@ -254,7 +256,7 @@ def test_a_page_number_on_the_declaration_page_is_an_error(built, tmp_path):
 
 def test_a_header_in_the_front_matter_is_an_error(built, tmp_path):
     def edit(doc):
-        doc.sections[1].header.paragraphs[0].text = "武汉科技大学硕士学位论文"
+        doc.sections[2].header.paragraphs[0].text = "武汉科技大学硕士学位论文"
     assert "page.header_unwanted" in run_check(_spoiled(built, tmp_path, edit), PROFILE).codes()
 
 

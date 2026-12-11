@@ -32,7 +32,7 @@ def test_build_picks_the_word_path_from_the_structure_file_and_prints_warnings(m
     capsys.readouterr()
     assert main(["build", str(tmp_path / "s.json"), "--school", "bigc", "-o", str(tmp_path / "out.docx"), "--lists", "figures,tables"]) == 0
     captured = capsys.readouterr()
-    assert f"已生成 {tmp_path / 'out.docx'}：12 节" in captured.out and "自检通过" in captured.out
+    assert f"已生成 {tmp_path / 'out.docx'}：13 节" in captured.out and "自检通过" in captured.out
     assert "警告 [table] 第 32 个块: 表头按 2 行处理" in captured.err
     assert (tmp_path / "out.docx").is_file()
 

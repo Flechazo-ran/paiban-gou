@@ -2,6 +2,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from docx import Document
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.markdown_analyzer import analyze_markdown
@@ -70,21 +71,22 @@ def test_the_bigc_doctoral_profile_differs_from_the_master_one_only_in_its_name_
     assert declarations[0] == declarations[1]
 
 
-def test_the_shipped_declaration_has_placeholders_instead_of_the_school_text(tmp_path, root, make_figures):
-    """Without the user's own declaration file: build writes the red placeholders and warns, check reports them as errors."""
-    from paiban_gou.check.report import ERROR
+def test_the_shipped_declaration_has_no_school_text_so_the_thesis_gets_a_blank_page(tmp_path, root, make_figures):
+    """Without the user's own declaration file: build writes no text of its own, only a blank page, and says so;
+    check lists the blank page for a person instead of reporting errors."""
+    from paiban_gou.check.report import ERROR, MANUAL
 
     shutil.copy(root / "examples/bigc-sample/thesis.md", tmp_path / "thesis.md")
     make_figures(tmp_path / "figures")
     profile = load_profile(root / "schools" / "bigc" / "profile.yaml")
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     result = build_from_markdown(tmp_path / "structure.json", profile, tmp_path / "out.docx")
-    assert [w.kind for w in result.warnings if w.kind == "declaration"] == ["declaration"]
-    assert "README" in next(w.message for w in result.warnings if w.kind == "declaration")
+    assert not [w for w in result.warnings if w.kind == "declaration"]
+    assert "请从学校模板复制" not in "".join(p.text for p in Document(str(tmp_path / "out.docx")).paragraphs)
+    assert result.reminders and "最后一页是声明页空白页" in result.reminders[0]
     report = run_check(tmp_path / "out.docx", profile)
-    left = [f for f in report.of(ERROR) if f.code == "placeholder.left"]
-    assert len(left) == 3 and all("声明页还留着占位文字" in f.message for f in left)
-    assert not [f for f in report.of(ERROR) if f.code.startswith("declaration.")]  # the structure itself matches
+    assert not [f for f in report.of(ERROR) if f.code.startswith(("declaration.", "placeholder."))]
+    assert [f.message for f in report.of(MANUAL) if f.code == "manual.blank_pages"] == result.reminders
 
 
 def test_a_user_declaration_file_replaces_the_placeholders(tmp_path, root, make_figures, school_with_fake_declaration):
