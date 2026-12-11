@@ -129,6 +129,36 @@ def test_a_heading_style_the_cover_uses_is_moved_out_of_the_way_of_the_thesis_he
     assert heading == ["0"]
 
 
+def test_the_styles_of_the_thesis_say_what_decides_where_a_line_breaks_and_the_sections_have_no_grid(tmp_path, write_png, make_figures):
+    """A line of Chinese breaks by the rules of the paragraph (no punctuation at the start of a line, punctuation hanging past the
+    margin, the space between Latin and Chinese text); left to the document defaults of the file they can come out otherwise
+    than in a thesis that is not built on another file (a citation and a comma at the start of a line, 2026-12-11)."""
+    from paiban_gou.build.base_file import TYPOGRAPHY
+
+    png = tmp_path / "logo.png"
+    write_png(png, 20, 20)
+    template = make_template(tmp_path / "模板.docx", png)
+    doc = Document(str(template))  # a file whose own defaults are not "on": none of it may show through
+    doc.save(str(template))
+    out, _ = build(tmp_path, make_figures, template)
+    after = Document(str(out))
+    theirs = {sid for sid in style_names(template)}
+    ours = [s for s in after.styles.element.findall(W + "style")
+            if s.get(W + "type") == "paragraph" and s.get(W + "styleId") not in theirs
+            and not s.get(W + "styleId").startswith("TPL_")]
+    assert len(ours) > 20
+    for style in ours:
+        ppr = style.find(W + "pPr")
+        for tag in TYPOGRAPHY:
+            found = ppr.find(W + tag)
+            assert found is not None and found.get(W + "val") in (None, "1", "true", "on"), (style.get(W + "styleId"), tag)
+    grids = [s.find(W + "docGrid") for s in after.element.body.iter(W + "sectPr")]
+    template_grids = [s.find(W + "docGrid") for s in Document(str(template)).element.body.iter(W + "sectPr")]
+    assert all(g is not None for g in template_grids)  # the template's sections have one: the cover's and the declaration's keep it
+    assert grids[0] is not None and grids[-1] is not None
+    assert all(g is None for g in grids[2:-1])  # the sections of the thesis have none, not even a line pitch
+
+
 def test_the_title_style_of_the_cover_has_no_outline_level_in_the_thesis(tmp_path, write_png, make_figures):
     """A style of the template that the cover uses is never an entry of the contents, whatever it is called."""
     png = tmp_path / "logo.png"
