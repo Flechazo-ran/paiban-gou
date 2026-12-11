@@ -784,7 +784,7 @@ class BlankPages:
         if self.declaration:
             text += "（声明页的页数按模板或初稿里的留）" if self.counted else "（声明页按 1 页留，学校的声明不止一页的话，请自己加页）"
         if self.file is None:
-            return text + "。请用学校的封面和声明页替换这几张空白页"
+            return text + "。请用学校的封面和声明页替换这几张空白页" + self._toc_note()
         have = "、".join({"cover": "封面", "declaration": "声明页"}[h] for h in self.holds)
         text += f"。打印时把 {self.file} 里的{have}放进对应的空白页，或者导出 PDF 后替换"
         left = [n for n, held, wanted in (("封面", "cover" in self.holds, self.cover),
@@ -792,6 +792,13 @@ class BlankPages:
                 if wanted and not held]
         if left:
             text += f"；{'、'.join(left)}不在这个文件里，请用学校的替换对应的空白页"
+        return text + self._toc_note()
+
+    def _toc_note(self) -> str:
+        """The contents is made without the blank pages: it has to be updated after they are filled."""
+        text = "。插入封面和声明页后，请在 WPS 里全选（Ctrl+A）按 F9 更新目录"
+        if self.declaration:
+            text += "；空白页不进目录，学校的目录里要列出声明页的话，请在目录里自己加上这一条"
         return text
 
 

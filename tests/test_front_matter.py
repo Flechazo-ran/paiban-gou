@@ -164,7 +164,7 @@ def test_the_declaration_of_the_template_is_in_the_file_and_the_thesis_has_a_bla
     assert not any(_text(b).strip() for b in doc.element.body[-2:])  # the last page is empty
     assert not [w for w in result.warnings if "占位文字" in w.message]
     assert any(w.kind == "cover" and "声明页" in w.message and "模板" in w.message for w in result.warnings)
-    assert says(result.reminders[0], "论文第 1 页是封面空白页", "最后一页是声明页空白页", "out_封面和声明.docx", "放进对应的空白页")
+    assert says(result.reminders[0], "论文第 1 页是封面空白页", "最后一页是声明页空白页", "out_封面和声明.docx", "放进对应的空白页", "更新目录")
 
 
 def test_check_accepts_the_copied_cover_and_declaration(built):
@@ -389,7 +389,7 @@ def test_without_a_cover_and_a_declaration_the_thesis_has_two_blank_pages_and_no
     assert "学校代码" not in "".join(texts(out)) and "请从学校模板复制" not in "".join(texts(out))
     assert [(p.key, p.header_right, p.show_header, p.show_number) for p in result.plans[:1]] == [("cover", "", False, False)]
     assert not [w for w in result.warnings if w.kind in ("cover", "declaration")]
-    assert says(result.reminders[0], "论文第 1 页是封面空白页", "最后一页是声明页空白页", "按 1 页留", "请用学校的封面和声明页替换")
+    assert says(result.reminders[0], "论文第 1 页是封面空白页", "最后一页是声明页空白页", "按 1 页留", "请用学校的封面和声明页替换", "更新目录")
     assert front_file_of(Document(str(out))) is None
 
 
@@ -509,6 +509,6 @@ def test_a_declaration_right_after_the_cover_gets_its_blank_page_without_a_page_
         [("cover", False, False), ("cover", False, False), ("front", False, True)]
     front = [t for t in texts(result.front_file) if t]
     assert front == ["学校代码：10488", "作者姓名：", "研究生学位论文创新性声明", WORDING]  # one file, as the template has them
-    assert says(result.reminders[0], "论文第 1 页是封面空白页", "第 2 页是声明页空白页", "out_封面和声明.docx")
+    assert says(result.reminders[0], "论文第 1 页是封面空白页", "第 2 页是声明页空白页", "out_封面和声明.docx", "更新目录")
     report = run_check(out, load_profile(ROOT / "schools" / "wust" / "profile.yaml"))
     assert not [c for c in report.codes(ERROR) if c.startswith(("declaration.", "page."))], report.markdown()
