@@ -60,7 +60,7 @@ paiban-gou build structure.json --school bigc -o draft_formatted.docx   # build
 paiban-gou check draft_formatted.docx --school bigc -o report.md        # and check
 ```
 
-Next to the draft `format` leaves only what you hand in: `thesis_排版.docx` and, with a cover, `thesis_排版_封面.docx`. The check report, `structure.json`, the renumbering list, the backups and the PDFs used for continued tables go into the folder `thesis_排版过程/` next to them.
+Next to the draft `format` leaves only what you hand in: `thesis_排版.docx` and, when the draft or the template has a cover or a declaration page, `thesis_排版_封面和声明.docx`. The check report, `structure.json`, the renumbering list, the backups and the PDFs used for continued tables go into the folder `thesis_排版过程/` next to them.
 
 `format` exit codes: 0 done and no errors; 1 not built (school or degree not found, analyze or build failed); 2 usage error; 3 no longer used (uncertain blocks are built as guessed and listed as `[guess]` warnings); 4 built, but `check` found errors. `check` exits 0 or 1.
 
@@ -85,7 +85,7 @@ The assistant must be able to run commands on your computer.
 
 ## What it will not do
 
-It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. It does not make a cover or ship the school's declaration wording: give the school's thesis template with `--template template.docx` and the cover is written to a file of its own (`thesis_排版_封面.docx`), a copy of the template cut down to the cover so it looks exactly like the original; the declaration page comes from the template too (a draft's own filled cover and declaration are used instead); see the Chinese [README](README.md#封面和声明页把学校模板一起给助手). It does not handle tracked changes (it stops and asks you to accept or reject them), check the reference entry style, or read BibTeX or Zotero. Continued tables (续表) are a separate step after you export a PDF from WPS: `paiban-gou continue-tables`. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
+It does not change your text. It cannot promise your thesis passes the school's format review, so read it once yourself. It does not make a cover or a declaration page, and does not ship the school's declaration wording. The thesis gets a blank page for each (page 1 for the cover, the declaration where the school puts it), with no text on it. If the draft has its own filled cover and declaration, or you give the school's thesis template with `--template template.docx`, they are written to a file of their own (`thesis_排版_封面和声明.docx`), a copy of that file cut down to those pages so it looks exactly like the original; print them into the blank pages or replace the pages in a PDF. Nothing given: only blank pages, to be replaced with the school's own pages. See the Chinese [README](README.md#封面和声明页把学校模板一起给助手). It does not handle tracked changes (it stops and asks you to accept or reject them), check the reference entry style, or read BibTeX or Zotero. Continued tables (续表) are a separate step after you export a PDF from WPS: `paiban-gou continue-tables`. LibreOffice rendering in CI is only a regression baseline and does not replace checking in Word or WPS; manual acceptance was done in WPS on macOS only, not in Word. The full list of known limits is in the Chinese [README](README.md#已知限制).
 
 ## Layout, changelog, license
 
