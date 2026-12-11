@@ -10,8 +10,8 @@ always, with a blank page where the cover and the declaration go; then it is mov
   page number), as the blank pages had. The sample text of the template goes, and so do the template's instructions
   (red text, "（黑体一号加粗居中）"): only for a template, a draft's cover is left as the user wrote it.
 * the blocks of the thesis come in with the styles they use. Every style of the thesis is written out in full (the
-  thesis's own document defaults and Normal are folded into it, nothing is based on Normal, no indent in characters), so
-  it does not depend on the base file's defaults; and it gets a name of its own (``PG_`` before the id, ``论文·`` before
+  thesis's own document defaults and Normal are folded into it, nothing is based on Normal, no indent in characters, the
+  properties that decide where a line breaks are written out), so it does not depend on the base file's defaults; and it gets a name of its own (``PG_`` before the id, ``论文·`` before
   the name), so no style of the base file is overwritten or shadowed.
 * The names the program depends on keep their built-in names: heading 1-3 (``TOC \\o`` collects the built-in heading
   styles, and WPS's "标题 1" finds them by name) and toc 1-3 (an updated table of contents puts its entries into the
@@ -52,6 +52,13 @@ from paiban_gou.layout.xmlutil import el
 
 #: the styles whose built-in names the program depends on (see the module text)
 NAMED_STYLES = frozenset({"heading 1", "heading 2", "heading 3", "toc 1", "toc 2", "toc 3"})
+
+
+#: the paragraph properties that decide where a Chinese line may break (East Asian line-breaking rules, punctuation that hangs
+#: past the margin, space between Latin and Chinese text, the right indent with a document grid). Absent they take the values of
+#: the application's defaults or of the file's document defaults; the thesis's styles say them (all "on", which is what
+#: ECMA-376 says an absent element means, and what the thesis had before it was built on another file).
+TYPOGRAPHY = ("kinsoku", "overflowPunct", "autoSpaceDE", "autoSpaceDN", "adjustRightInd", "snapToGrid")
 
 
 class NotInBase(Exception):
@@ -215,6 +222,9 @@ def _freeze_thesis(doc) -> str:
             rpr.append(el("szCs", val=20))
             size_pt = 10.0
         _absolutize(ppr, size_pt)
+        for tag in TYPOGRAPHY:  # what decides where a line breaks is written out, not left to the defaults of the file
+            if ppr.find(W + tag) is None:
+                ppr.append(el(tag))
         fm._sort(ppr, fm._PPR_ORDER)
         fm._sort(rpr, fm._RPR_ORDER)
         style.append(ppr)
@@ -784,9 +794,7 @@ def put_thesis_into_base(thesis: Path, job: BaseJob, out: Path) -> BaseResult:
         copier._relink(new)
         _restore_refs(S, T, stash, cache)
         body.append(new)
-    for sect in body.iter(W + "sectPr"):  # every section says it has no grid of its own, unless the school's page has one
-        if sect.find(W + "docGrid") is None:
-            sect.append(el("docGrid", linePitch=312))
+    for sect in body.iter(W + "sectPr"):  # the sections of the thesis have no docGrid, as they had before: not even a line pitch
         fm._sort(sect, _SECT_ORDER)
     if job.toc_entry:
         _put_toc_entry(toc_paragraph, job.toc_entry)
