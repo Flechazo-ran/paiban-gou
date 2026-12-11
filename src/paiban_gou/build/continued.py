@@ -28,6 +28,7 @@ from lxml import etree
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import W, norm, para_text
 from paiban_gou.build.docx_blocks import marked_header_rows
+from paiban_gou.contents import UPDATE_HOW
 from paiban_gou.errors import BuildError
 from paiban_gou.layout.styles import STYLE_IDS, _style
 from paiban_gou.layout.tables import _edge, _eighths
@@ -370,7 +371,7 @@ def continue_tables(source: Path, pdf: Path, profile: Profile, output: Path) -> 
             result.deferred.append(table.label)
     if len(result.not_found) == len(tables):
         raise BuildError(f"在 {pdf.name} 里一张表也没找到，它和 {source.name} 对不上。"
-                         f"请用 WPS 打开 {source.name}，按 F9 更新后「输出为 PDF」，再运行一遍")
+                         f"请用 WPS 打开 {source.name}，{UPDATE_HOW}后「输出为 PDF」，再运行一遍")
     for table, at, body in plans:
         if 0 < at < MIN_ROWS:  # a header and one row at the foot of a page: the whole table goes on
             at = 0

@@ -795,11 +795,12 @@ class BlankPages:
         return text + self._toc_note()
 
     def _toc_note(self) -> str:
-        """The contents is made without the blank pages: it has to be updated after they are filled."""
-        text = "。插入封面和声明页后，请在 WPS 里全选（Ctrl+A）按 F9 更新目录"
-        if self.declaration:
-            text += "；空白页不进目录，学校的目录里要列出声明页的话，请在目录里自己加上这一条"
-        return text
+        """The contents is made without the blank pages. How to update it is said once, at the end of the build
+        output and in the check report (``contents.update_note``); this is only what the blank pages change."""
+        if not self.declaration:
+            return ""
+        return ("。空白页不进目录，学校的目录里要列出声明页的话，请在最后一次更新目录之后，自己在目录里加上这一条"
+                "（再更新目录会把它冲掉）；声明页要加页的话，先加好页再更新目录")
 
 
 def apply_layout(target, source) -> None:
