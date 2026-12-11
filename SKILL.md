@@ -27,6 +27,9 @@ description: 排版狗：把毕业论文、学位论文、开题报告（Markdow
 2. **找到 skill 所在的目录**，也就是这份 `SKILL.md` 所在的文件夹，下面记作 `<skill目录>`。里面有 `pyproject.toml`。
 3. **选一种运行方式。** 优先用 uv，它会自己准备 Python 和依赖，首次运行要联网下载：
    - 有 uv：直接用 `uv run --no-dev --project <skill目录> paiban-gou …`。`--no-dev` 不装测试用的大依赖（不加会多下两百多 MB）。用 `--project` 而不是 `--directory`，这样当前目录不变，用户文件的相对路径照常有效；路径最好都写绝对路径。
+     **不要把 skill 复制到用户的文件夹里运行**（实测有助手复制到论文旁边的隐藏目录，留下 70 多 MB 没删）。直接用上面的 `--project <skill目录>`，uv 第一次会在 skill 目录里建 `.venv`，之后每次都复用。
+     skill 目录写不了（比如沙箱只读，报 `failed to create directory …/.venv`）时，让 uv 把环境建在系统临时目录里，每条命令都带上同一个值，环境只建一次：`UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/paiban-gou-venv" uv run --no-dev --project <skill目录> paiban-gou …`。skill 目录只读时，这样跑通是 2026-12-11 实测过的。
+     不要往用户放论文的文件夹里写 `.venv`、uv 缓存、skill 副本、渲染出的图片这类东西。实在要临时目录，就用系统临时目录，全部做完后删掉（用 `rm -r`，有的助手不许 `rm -rf`），也不要留在用户的文件夹里。
    - 没有 uv：先问用户，同意后再装。macOS 和 Linux 的官方安装命令是 `curl -LsSf https://astral.sh/uv/install.sh | sh`，Windows 是 `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`。
    - 不想装 uv：退而用 `python -m pip install <skill目录>`（需要 Python 3.10 以上），装好后直接运行 `paiban-gou …`。
 4. **先运行 `paiban-gou --version`**（uv 方式就是 `uv run --no-dev --project <skill目录> paiban-gou --version`），看到 `paiban-gou 0.2.4` 之类的版本号再往下走。装不上就把报错原样告诉用户并停下，不要换别的办法排版。
@@ -129,10 +132,12 @@ description: 排版狗：把毕业论文、学位论文、开题报告（Markdow
 `format` 就是依次运行下面三步。只有用户要求分步，或者要换一个输出位置时才这样做：
 
 ```bash
-paiban-gou analyze 论文.docx -o structure.json
-paiban-gou build structure.json --school "<用户说的学校和学位>" -o 论文_排版.docx
-paiban-gou check 论文_排版.docx --school "<用户说的学校和学位>" -o 报告.md
+paiban-gou analyze 论文.docx -o 论文_排版过程/论文_排版.structure.json
+paiban-gou build 论文_排版过程/论文_排版.structure.json --school "<用户说的学校和学位>" -o 论文_排版.docx
+paiban-gou check 论文_排版.docx --school "<用户说的学校和学位>" -o 论文_排版过程/论文_排版.check.md
 ```
+
+中间文件放哪里，和 `format` 一步命令一样：输出文件叫 `论文_排版.docx`，中间文件就都在 `论文_排版过程/` 里（输出文件名去掉 `.docx`，再加「过程」）：`structure.json`、检查报告 `.check.md`、改编号清单 `.renumber.txt`、备份。所以分步运行时，`analyze -o` 和 `check -o` 要写进这个文件夹，不要写在论文旁边；`build` 的改编号清单和备份它自己会放进去。`analyze`、`check` 的 `-o` 不会替你选位置，写错了文件就落在别处。不要另外复制检查报告或输出文件，交稿的只有 `论文_排版.docx` 和 `论文_排版_封面和声明.docx`。
 
 `analyze`、`build` 的退出码是 0（成功）、1（失败）、2（用法错误）；`check` 没有错误退出码 0，有错误退出码 1。`build` 的 `--partial` 和 `--lists` 跟 `format` 一样。
 
@@ -141,7 +146,7 @@ paiban-gou check 论文_排版.docx --school "<用户说的学校和学位>" -o 
 `check` 不限于本工具生成的文件，给它用户自己排好的 docx，它会逐段对比学校配置：
 
 ```bash
-paiban-gou check 某篇论文.docx --school "<用户说的学校和学位>" -o 报告.md
+paiban-gou check 某篇论文.docx --school "<用户说的学校和学位>" -o 某篇论文过程/某篇论文.check.md
 ```
 
 `--structure` 一般不要加。它只接受**这个 docx 自己**用 `analyze` 生成的 `structure.json`（程序会核对文件的指纹），初稿的 `structure.json` 对不上排版副本，程序只会多一条警告、改用自动识别。
