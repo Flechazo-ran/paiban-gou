@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,7 +12,9 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from paiban_gou.build.front_matter import Pages, finish_front, prepare
+from paiban_gou.build.base_file import NotInBase, check_result, plan_base, put_thesis_into_base
+from paiban_gou.build.docx_package import verify_package
+from paiban_gou.build.front_matter import Pages, finish_front, placed_notes, prepare
 from paiban_gou.build.inline import InlineContext, plain_text, render_inline
 from paiban_gou.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from paiban_gou.build.selfcheck import selfcheck
@@ -414,12 +417,38 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         if label not in builder.ctx.used_footnotes:
             builder.warnings.append(BuildWarning("footnote", f"脚注 [^{label}] 有定义但正文没有引用，已忽略", source.name))
     apply_settings(builder.doc, profile)
-    reminders: list[str] = []
-    front = finish_front(builder.pages, builder.doc, output, builder.warnings, reminders,
-                         declaration_in_front=profile.declaration_in_front)
     attach_footnotes(builder.doc, builder.collector)
+    reminders: list[str] = []
+    job, blocked = plan_base(builder.pages, builder.doc)
+    front = finish_front(builder.pages, builder.doc, output, builder.warnings, reminders,
+                         declaration_in_front=profile.declaration_in_front, job=job, blocked=blocked)
     output.parent.mkdir(parents=True, exist_ok=True)
-    save_document(builder.doc, output)
-    # a requested symbols list without its table has already stopped the build in _plan_parts
-    problems = selfcheck(output, profile, plans, lists)
+    problems: list[str]
+    if job is None:
+        save_document(builder.doc, output)
+        # a requested symbols list without its table has already stopped the build in _plan_parts
+        problems = selfcheck(output, profile, plans, lists)
+    else:  # the cover (and the declaration) stay in the file they are in: the thesis goes into that file
+        thesis = output.with_name(f".{output.name}.{os.getpid()}.tmp")
+        joined = output.with_name(f".{output.name}.{os.getpid()}.base.tmp")
+        try:
+            save_document(builder.doc, thesis)
+            problems = selfcheck(thesis, profile, plans, lists)
+            if problems:  # as without a cover: the file is written, the problems are reported
+                os.replace(thesis, output)
+            else:
+                try:
+                    base = put_thesis_into_base(thesis, job, joined)
+                    problems = verify_package(joined) + check_result(joined)
+                except NotInBase as exc:
+                    problems = [f"封面放不进论文：{exc}"]
+                    base = None
+                os.replace(joined if not problems else thesis, output)
+                if base is not None and not problems:
+                    notes_warnings, notes_reminders = placed_notes(builder.pages, job, base, base.info)
+                    builder.warnings += notes_warnings
+                    reminders += notes_reminders
+        finally:
+            thesis.unlink(missing_ok=True)
+            joined.unlink(missing_ok=True)
     return BuildResult(output, builder.warnings, plans, problems, lists, [m.name for m in missing], front, reminders)

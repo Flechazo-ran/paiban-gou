@@ -1,8 +1,9 @@
 """The cover and the declaration page taken from a Word file (build.front_matter): the school's template given with
---template, or the draft's own filled cover. They go to a file of their own, a cut-down copy of that file; the thesis
-keeps a blank page for each. The template here is made by the test: a cover with a picture, a table, direct
-formatting, an instruction in parentheses and a section break inside it, then the abstract, and the declaration at
-the end."""
+--template, or the draft's own filled cover. The thesis is built on that file (build.base_file): its cover and
+declaration stay where they are, as they are, and the thesis comes in between; a declaration that is in another file
+goes to a file of its own, and the thesis keeps a blank page for it. The template here is made by the test: a cover
+with a picture, a table, direct formatting, an instruction in parentheses and a section break inside it, then the
+abstract, and the declaration at the end."""
 import re
 import shutil
 from pathlib import Path
@@ -13,7 +14,7 @@ from docx.enum.section import WD_SECTION
 from docx.shared import Pt
 
 from paiban_gou.analyze.markdown_analyzer import analyze_markdown
-from paiban_gou.build.front_matter import _text, front_file_name, front_file_of, instructions, locate
+from paiban_gou.build.front_matter import _text, blank_pages_of, front_file_name, front_file_of, instructions, locate
 from paiban_gou.build.from_markdown import build_from_markdown
 from paiban_gou.check.report import ERROR, MANUAL
 from paiban_gou.check.runner import run_check
@@ -132,56 +133,65 @@ def test_the_instructions_of_a_template_are_found():
 
 # -- the formatted copy ------------------------------------------------------------------------------------------------
 
-def test_the_cover_and_the_declaration_go_to_a_file_of_their_own_and_the_thesis_has_a_blank_page_for_each(built):
+def test_the_cover_and_the_declaration_stay_in_the_thesis_and_there_is_no_file_of_their_own(built):
+    """The thesis is built on the template's file: the cover first, the declaration last (as the template has them)."""
     out, result = built
-    assert result.front_file == front_file_name(out) == out.with_name("out_封面和声明.docx")
-    front = [t for t in texts(result.front_file) if t]
-    assert front[0] == "学校代码：10015" and front[-1].startswith("本人完全了解") and "摘要" not in front
-    assert front.index("独创性声明") > front.index("学科名称：        学位级别：硕士")  # the cover, then the declaration
-    assert re.sub(r"\s+", "", next(t for t in texts(out) if t)) == "摘要" and "学校代码：10015" not in texts(out)
-    assert result.plans[0].key == "cover" and result.plans[0].header_right == ""  # the blank cover page, a section of its own
-    assert any("原样放进单独的文件 out_封面和声明.docx" in w.message for w in result.warnings if w.kind == "cover")
-    assert front_file_of(Document(str(out))) == "out_封面和声明.docx"
+    assert result.front_file is None and not list(out.parent.glob("*封面*"))
+    shown = [t for t in texts(out) if t]
+    assert shown[0] == "学校代码：10015" and shown[-1].startswith("本人完全了解")
+    assert shown.index("独创性声明") > shown.index("学科名称：        学位级别：硕士")  # the cover, then the thesis, the declaration
+    assert re.sub(r"\s+", "", shown[shown.index("学科名称：        学位级别：硕士") + 1]) == "摘要"  # the abstract right after the cover
+    assert "模板的摘要说明。" not in shown  # the template's sample text is gone
+    assert any("原样放进了论文" in w.message for w in result.warnings if w.kind == "cover")
+    assert front_file_of(Document(str(out))) is None
+    assert result.plans[0].key == "cover" and result.plans[0].header_right == ""
 
 
-def test_the_picture_and_the_styles_of_the_template_stay_as_they_are_in_the_cover_file(built):
-    _, result = built
-    doc = Document(str(result.front_file))
+def test_the_picture_and_the_styles_of_the_template_stay_as_they_are_in_the_thesis(built):
+    out, _ = built
+    doc = Document(str(out))
     blip = next(doc.element.body.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}blip"))
     rid = blip.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
     assert doc.part.rels[rid].target_part.blob[:4] == b"\x89PNG"
-    assert doc.styles["Normal"].font.size == Pt(10.5)  # the template's own Normal, nothing renamed
+    assert doc.styles["Normal"].font.size == Pt(10.5)  # the template's own Normal is the default style of the thesis file
     run = doc.paragraphs[0].runs[0]
     assert run.font.size == Pt(14) and run.bold  # its direct formatting is kept
+    names = [s.get(W + "styleId") + "=" + s.find(W + "name").get(W + "val") for s in doc.styles.element.findall(W + "style")]
+    assert "PG_ThesisBody=论文·论文正文" in names and "Heading1=heading 1" in names  # ours: named apart, and the built-in names we need
+    assert [n for n in names if n.endswith("=Normal")] == ["Normal=Normal"] or len([n for n in names if n.endswith("=Normal")]) == 1
+    body = doc.styles.element.xpath('w:style[@w:styleId="PG_ThesisBody"]')[0]
+    assert body.find(W + "basedOn") is None and body.find(f"{W}pPr/{W}ind").get(W + "firstLineChars") is None  # written out in full
 
 
-def test_the_declaration_of_the_template_is_in_the_file_and_the_thesis_has_a_blank_page_for_it(built):
+def test_the_declaration_of_the_template_is_in_the_thesis_and_there_is_no_blank_page(built):
     out, result = built
-    assert WORDING in texts(result.front_file) and WORDING not in texts(out)
-    assert not any("请从学校模板复制" in t for t in texts(out) + texts(result.front_file))
+    assert WORDING in texts(out)
+    assert blank_sections(out) == []  # no blank page is left
     doc = Document(str(out))
-    assert not any("TC " in (t.text or "") for t in doc.element.body.iter(W + "instrText"))  # a blank page is not in the contents
-    assert not any(_text(b).strip() for b in doc.element.body[-2:])  # the last page is empty
+    assert not any("TC " in (t.text or "") for t in doc.element.body.iter(W + "instrText"))  # the school's own pages are not in the contents
     assert not [w for w in result.warnings if "占位文字" in w.message]
     assert any(w.kind == "cover" and "声明页" in w.message and "模板" in w.message for w in result.warnings)
-    assert says(result.reminders[0], "论文第 1 页是封面空白页", "最后一页是声明页空白页", "out_封面和声明.docx", "放进对应的空白页", "更新目录")
+    assert says(result.reminders[0], "封面和声明页已经在论文里了", "模板.docx", "请在 WPS 里填上自己的信息", "没有页眉、不编页码")
+    assert "右键" not in result.reminders[0] and "F9" not in result.reminders[0]  # how to update the contents is said once, at the end
 
 
-def test_check_accepts_the_copied_cover_and_declaration(built):
+def test_check_accepts_the_cover_and_the_declaration_in_the_thesis(built):
     out, _ = built
     report = run_check(out, load_profile(SHIPPED))
     assert report.codes(ERROR) == [], report.markdown()
+    assert "manual.blank_pages" not in report.codes(MANUAL)  # nothing is blank any more
+    assert "manual.front_pages" in report.codes(MANUAL)  # the user has to put in the personal details
 
 
 def test_the_instructions_of_the_template_are_taken_out_and_named(built):
     out, result = built
-    front = texts(result.front_file)
+    front = texts(out)
     assert "论文题目" in front and not any("黑体一号加粗居中" in t for t in front)
     note = next(w.message for w in result.warnings if w.kind == "cover")
     assert says(note, "删掉", "说明文字", "（黑体一号加粗居中）")
     report = run_check(out, load_profile(SHIPPED))
     assert not [f for f in report.of(MANUAL) if f.code == "manual.cover_instructions"]
-    assert "out_封面和声明.docx" in next(f.message for f in report.of(MANUAL) if f.code == "manual.blank_pages")
+    assert "模板.docx" in next(f.message for f in report.of(MANUAL) if f.code == "manual.front_pages")
 
 
 def test_a_profile_with_the_users_own_wording_keeps_it(tmp_path, template, make_figures):
@@ -190,9 +200,10 @@ def test_a_profile_with_the_users_own_wording_keeps_it(tmp_path, template, make_
     make_figures(tmp_path / "figures")
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     out = tmp_path / "out.docx"
-    build_from_markdown(tmp_path / "structure.json", load_profile("bigc"), out, lists=[], template=template)
-    assert WORDING not in texts(out)
-    assert texts(front_file_name(out))[0] == "学校代码：10015"  # the cover still comes from the template
+    result = build_from_markdown(tmp_path / "structure.json", load_profile("bigc"), out, lists=[], template=template)
+    assert WORDING not in texts(out)  # the template's declaration is not used: the user's own wording is
+    assert [t for t in texts(out) if t][0] == "学校代码：10015"  # the cover still comes from the template
+    assert result.front_file is None
 
 
 def test_the_command_takes_the_template_and_refuses_a_doc_file(tmp_path, template, capsys):
@@ -201,9 +212,10 @@ def test_the_command_takes_the_template_and_refuses_a_doc_file(tmp_path, templat
                       encoding="utf-8")
     assert main(["format", str(source), "--school", str(SHIPPED), "--template", str(template)]) in (0, 4)
     captured = capsys.readouterr()
-    assert "原样放进单独的文件 t_排版_封面和声明.docx" in captured.err
-    assert "提醒：论文第 1 页是封面空白页" in captured.out
-    assert texts(tmp_path / "t_排版_封面和声明.docx")[0] == "学校代码：10015"
+    assert "原样放进了论文" in captured.err
+    assert "提醒：封面和声明页已经在论文里了" in captured.out
+    assert not (tmp_path / "t_排版_封面和声明.docx").exists()
+    assert [t for t in texts(tmp_path / "t_排版.docx") if t][0] == "学校代码：10015"
     old = tmp_path / "旧模板.doc"
     old.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"\0" * 100)
     assert main(["format", str(source), "--school", str(SHIPPED), "--template", str(old), "-o", str(tmp_path / "x.docx")]) == 1
@@ -214,22 +226,22 @@ def test_the_command_takes_the_template_and_refuses_a_doc_file(tmp_path, templat
 
 
 def test_a_red_line_and_a_format_only_value_go_and_the_value_cell_keeps_its_format(built):
-    _, result = built
-    front = texts(result.front_file)
+    out, _ = built
+    front = texts(out)
     assert not any("浅绿色" in t for t in front) and not any("仿宋_GB2312" in t for t in front)
-    table = Document(str(result.front_file)).tables[0]
+    table = Document(str(out)).tables[0]
     assert table.cell(0, 0).text == "作者姓名：" and table.cell(0, 1).text == ""
     mark = table.cell(0, 1).paragraphs[0]._p.find(f"{W}pPr/{W}rPr")
     assert mark is not None and mark.find(W + "b") is not None  # what the user types there is bold, as the template's
 
 
 def test_the_section_breaks_inside_the_cover_stay_and_the_cover_has_no_header_anywhere(built):
-    _, result = built
-    doc = Document(str(result.front_file))
-    assert len(doc.sections) == 3  # the template's cover has a section break inside, then the declaration's section
-    for section in doc.sections:
+    out, _ = built
+    doc = Document(str(out))
+    for section in doc.sections[:2]:  # the template's cover has a section break inside: two sections
         assert [p.text for p in section.header.paragraphs] == [""] and "PAGE" not in section.footer._element.xml
-    front = texts(result.front_file)
+    assert doc.sections[2].header.paragraphs[0].text != "" or "PAGE" in doc.sections[2].footer._element.xml  # the abstract has its own
+    front = texts(out)
     assert front.index("English Title") > front.index("论文题目")
 
 
@@ -258,18 +270,17 @@ def test_two_columns_and_a_continuous_break_of_a_cover_are_kept(tmp_path, write_
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     out = tmp_path / "out.docx"
     result = build_from_markdown(tmp_path / "structure.json", load_profile(SHIPPED), out, lists=[], template=template)
-    assert result.problems == []
-    front = Document(str(result.front_file))
-    cols = [s._sectPr.find(qn("w:cols")).get(qn("w:num")) for s in front.sections]
-    kinds = [s._sectPr.find(qn("w:type")) for s in front.sections]
+    assert result.problems == [] and result.front_file is None
+    sections = Document(str(out)).sections
+    cols = [s._sectPr.find(qn("w:cols")).get(qn("w:num")) for s in sections[:2]]
+    kinds = [s._sectPr.find(qn("w:type")) for s in sections[:2]]
     assert cols == ["2", "1"] and kinds[1] is not None and kinds[1].get(qn("w:val")) == "continuous"
-    assert [t for t in texts(result.front_file) if t] == ["学校代码：10015", "密级：公开", "硕士学位论文", "作者姓名：",
-                                                         "导师姓名："]
+    assert [t for t in texts(out) if t][:5] == ["学校代码：10015", "密级：公开", "硕士学位论文", "作者姓名：", "导师姓名："]
     errors = run_check(out, load_profile(SHIPPED)).codes(ERROR)
     assert [c for c in errors if c != "placeholder.left"] == []  # this template has no declaration: its placeholders
 
 
-def test_the_layout_settings_of_the_template_stay_in_the_file_of_its_own(tmp_path, template, make_figures):
+def test_the_layout_settings_of_the_template_are_the_settings_of_the_thesis(tmp_path, template, make_figures):
     from docx.oxml import parse_xml
 
     doc = Document(str(template))
@@ -285,13 +296,19 @@ def test_the_layout_settings_of_the_template_stay_in_the_file_of_its_own(tmp_pat
     make_figures(tmp_path / "figures")
     analyze_markdown(tmp_path / "thesis.md", tmp_path / "structure.json")
     out = tmp_path / "out.docx"
-    result = build_from_markdown(tmp_path / "structure.json", load_profile(SHIPPED), out, lists=[], template=template)
-    flags = {c.tag.split("}")[1] for c in Document(str(result.front_file)).settings.element.find(f"{W}compat")}
-    assert {"ulTrailSpace", "balanceSingleByteDoubleByteWidth"} <= flags  # the file is the template's copy
-    thesis = {c.tag.split("}")[1] for c in Document(str(out)).settings.element.find(f"{W}compat")}
-    assert not {"ulTrailSpace", "balanceSingleByteDoubleByteWidth"} & thesis  # nothing of the template is in the thesis
-    mode = Document(str(out)).settings.element.find(f'{W}compat/{W}compatSetting[@{W}name="compatibilityMode"]')
-    assert mode.get(W + "val") == "15"
+    build_from_markdown(tmp_path / "structure.json", load_profile(SHIPPED), out, lists=[], template=template)
+    from lxml import etree
+
+    ours, theirs = Document(str(out)).settings.element, Document(str(template)).settings.element
+    for tag in ("compat", "defaultTabStop", "characterSpacingControl"):  # the file is the template's: its settings, as they are
+        found, wanted = ours.find(W + tag), theirs.find(W + tag)
+        assert (found is None) == (wanted is None)
+        if wanted is not None:
+            assert etree.tostring(found, method="c14n") == etree.tostring(wanted, method="c14n")
+    flags = {c.tag.split("}")[1] for c in ours.find(f"{W}compat")}
+    assert {"ulTrailSpace", "balanceSingleByteDoubleByteWidth"} <= flags
+    a, b = (Document(str(p)).styles.element.find(W + "docDefaults") for p in (out, template))
+    assert etree.tostring(a, method="c14n") == etree.tostring(b, method="c14n")  # so are its document defaults
 
 
 def test_strip_instructions_keeps_the_text_around_them():
@@ -324,14 +341,17 @@ def test_copied_titles_are_not_in_the_contents():
     assert p.find(f"{W}pPr/{W}ind").get(W + "leftChars") == "534"  # the template's own units stay
 
 
-def test_a_second_build_keeps_the_filled_in_cover_in_the_work_folder(built, template):
-    out, result = built
-    first = result.front_file.read_bytes()
-    structure = out.parent / "structure.json"
-    again = build_from_markdown(structure, load_profile(SHIPPED), out, lists=[], template=template)
-    backup = out.parent / "out过程" / "out_封面和声明.bak.docx"
-    assert backup.read_bytes() == first
-    assert any("已备份到 out过程/out_封面和声明.bak.docx" in w.message for w in again.warnings if w.kind == "cover")
+def test_a_second_build_keeps_the_thesis_the_user_filled_in_in_the_work_folder(tmp_path, template):
+    """The cover is in the thesis now: a build that writes over a thesis the user has filled in backs it up first."""
+    source = tmp_path / "t.md"
+    source.write_text("---\nabstract: 摘要。\nkeywords: 甲；乙\nabstract_en: A.\nkeywords_en: a; b\n---\n\n# 引言\n\n正文。\n",
+                      encoding="utf-8")
+    assert main(["format", str(source), "--school", str(SHIPPED), "--template", str(template)]) in (0, 4)
+    out = tmp_path / "t_排版.docx"
+    first = out.read_bytes()
+    assert main(["format", str(source), "--school", str(SHIPPED), "--template", str(template)]) in (0, 4)
+    backups = list((tmp_path / "t_排版过程").glob("*.docx"))
+    assert [b.read_bytes() for b in backups] == [first]
 
 
 # -- blank pages for what the user did not give, and the file of what the user gave --------------------------------
@@ -423,10 +443,11 @@ def test_the_page_a_declaration_of_the_template_takes_is_counted_from_it(tmp_pat
     last.paragraph_format.page_break_before = True  # the second declaration starts a page of its own
     doc.save(str(template))
     out, result = build_md(tmp_path, make_figures, template=template)
-    assert blank_sections(out)[-1] == len(Document(str(out)).sections)
-    assert says(result.reminders[0], "最后 2 页是声明页空白页", "按模板或初稿里")
+    assert blank_sections(out) == []
+    blank = blank_pages_of(Document(str(out)))
+    assert blank.declaration == 2 and blank.counted and blank.placed == ["cover", "declaration"] and blank.at == "back"
     last_section = [b for b in Document(str(out)).element.body if b.tag == W + "p"][-2:]
-    assert [p.find(f"{W}pPr/{W}pageBreakBefore") is not None for p in last_section] == [False, True]
+    assert [p.find(f"{W}pPr/{W}pageBreakBefore") is not None for p in last_section] == [True, False]  # as the template has them
 
 
 def test_a_profile_with_the_users_own_wording_leaves_a_blank_page_only_for_the_cover(tmp_path, make_figures):
@@ -436,7 +457,7 @@ def test_a_profile_with_the_users_own_wording_leaves_a_blank_page_only_for_the_c
     assert says(result.reminders[0], "论文第 1 页是封面空白页") and "声明页空白页" not in result.reminders[0]
 
 
-def test_the_file_holds_the_blocks_of_the_source_exactly_the_cover_then_the_declaration(tmp_path, write_png, make_figures):
+def test_the_thesis_holds_the_blocks_of_the_source_exactly_the_cover_first_the_declaration_last(tmp_path, write_png, make_figures):
     """No instruction in this template, so nothing is taken out: every block is the source's, byte for byte."""
     from lxml import etree
 
@@ -459,19 +480,19 @@ def test_the_file_holds_the_blocks_of_the_source_exactly_the_cover_then_the_decl
     out, result = build_md(tmp_path, make_figures, template=path)
     blocks = lambda p: [b for b in Document(str(p)).element.body if b.tag in (W + "p", W + "tbl")]  # noqa: E731
     canon = lambda b: etree.tostring(b, method="c14n")  # noqa: E731
-    whole = blocks(path)  # the cover (3 blocks and the paragraph of its section break), the abstract, the declaration
+    whole, got = blocks(path), blocks(out)
     assert [_text(b).strip() for b in whole[4:6]] == ["摘要", "模板的摘要说明。"]
-    got = blocks(result.front_file)
-    # the empty paragraph that only holds the section break of the cover is not kept: the break goes on the last line
-    assert [canon(b) for b in got[:2] + got[3:]] == [canon(b) for b in whole[:2] + whole[7:]]
-    assert _text(got[2]).strip() == "作者姓名：" and got[2].find(f"{W}pPr/{W}sectPr") is not None
-    # the declaration starts a page of its own: the last section is of the type next page
-    last = Document(str(result.front_file)).sections[-1]._sectPr.find(f"{W}type")
-    assert last is None or last.get(W + "val") == "nextPage"
-    assert [t for t in texts(result.front_file) if t][-2:] == ["学位论文授权使用声明", "本人完全了解学校有关保留、使用学位论文的规定。"]
+    assert [canon(b) for b in got[:3]] == [canon(b) for b in whole[:3]]  # the cover, as it is
+    holder = got[3]  # the paragraph that holds the cover's section break: only its header and footer are the thesis's
+    assert _text(holder).strip() == "" and holder.find(f"{W}pPr/{W}sectPr") is not None
+    assert [canon(b) for b in got[-4:]] == [canon(b) for b in whole[-4:]]  # the declaration, as it is
+    assert "模板的摘要说明。" not in [_text(b).strip() for b in got]
+    last = Document(str(out)).sections[-1]._sectPr.find(f"{W}type")
+    assert last is None or last.get(W + "val") == "nextPage"  # the declaration starts a page of its own
 
 
 def test_a_declaration_of_the_template_goes_after_the_cover_of_the_draft_in_the_file(tmp_path, template, write_png):
+    """Without a base file that has both (blocked: the old way): the declaration is copied after the draft's cover."""
     from paiban_gou.build.front_matter import prepare, write_front_file
 
     draft = Document()
@@ -488,8 +509,8 @@ def test_a_declaration_of_the_template_goes_after_the_cover_of_the_draft_in_the_
     assert "学校代码：10015" not in front  # the template's own cover is not used
 
 
-def test_a_declaration_right_after_the_cover_gets_its_blank_page_without_a_page_number(tmp_path, make_figures):
-    """The WUST way: the declaration follows the cover, in the same file; the thesis keeps a blank page for each."""
+def test_a_declaration_right_after_the_cover_stays_where_the_template_has_it(tmp_path, make_figures):
+    """The WUST way: the declaration follows the cover, in the same file and the same section: the thesis keeps them so."""
     from docx.enum.text import WD_BREAK
 
     doc = Document()
@@ -504,11 +525,14 @@ def test_a_declaration_right_after_the_cover_gets_its_blank_page_without_a_page_
     template = tmp_path / "wust.docx"
     doc.save(str(template))
     out, result = build_md(tmp_path, make_figures, profile=ROOT / "schools" / "wust" / "profile.yaml", template=template)
-    assert blank_sections(out) == [1, 2]
-    assert [(p.key, p.show_header, p.show_number) for p in result.plans[:3]] == \
-        [("cover", False, False), ("cover", False, False), ("front", False, True)]
-    front = [t for t in texts(result.front_file) if t]
-    assert front == ["学校代码：10488", "作者姓名：", "研究生学位论文创新性声明", WORDING]  # one file, as the template has them
-    assert says(result.reminders[0], "论文第 1 页是封面空白页", "第 2 页是声明页空白页", "out_封面和声明.docx", "更新目录")
+    assert blank_sections(out) == [] and result.front_file is None
+    shown = [t for t in texts(out) if t]
+    assert shown[:4] == ["学校代码：10488", "作者姓名：", "研究生学位论文创新性声明", WORDING]  # in one go, as the template has them
+    assert re.sub(r"\s+", "", shown[4]) == "摘要"
+    blank = blank_pages_of(Document(str(out)))
+    assert blank.placed == ["cover", "declaration"] and blank.at == "front" and blank.merged == [1]
+    assert says(result.reminders[0], "封面和声明页已经在论文里了", "没有页眉、不编页码")
     report = run_check(out, load_profile(ROOT / "schools" / "wust" / "profile.yaml"))
     assert not [c for c in report.codes(ERROR) if c.startswith(("declaration.", "page."))], report.markdown()
+
+

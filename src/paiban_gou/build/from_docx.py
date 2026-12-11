@@ -36,7 +36,8 @@ from paiban_gou.build.docx_renumber import RenumberReport, renumber
 from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
-from paiban_gou.build.front_matter import Pages, finish_front, prepare
+from paiban_gou.build.base_file import NotInBase, check_result, plan_base, put_thesis_into_base
+from paiban_gou.build.front_matter import Pages, finish_front, placed_notes, prepare
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
 from paiban_gou.layout.declaration import add_blank_pages, add_declaration_page
@@ -770,19 +771,34 @@ def _drop_section_references(doc) -> None:
             sect.remove(ref)
 
 
-def _save_checked(doc, output: Path, profile: Profile, plans: list[SectionPlan], lists: list[str]) -> tuple[list[str], bool]:
-    """Write to a temporary file next to ``output``, check it, and only then replace ``output`` (atomically)."""
+def _save_checked(doc, output: Path, profile: Profile, plans: list[SectionPlan], lists: list[str], job=None):
+    """Write to a temporary file next to ``output``, check it, and only then replace ``output`` (atomically). With ``job``
+    (build.base_file) the cover, and the declaration where it can, stay in the file they are in: the thesis goes into that file.
+    Returns ``(problems, written, what was put in)``."""
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(f".{output.name}.{os.getpid()}.tmp")
+    joined = output.with_name(f".{output.name}.{os.getpid()}.base.tmp")
     try:
         save_document(doc, temporary)
         problems = selfcheck(temporary, profile, plans, lists) + verify_package(temporary)
         if problems:
-            return problems, False
-        os.replace(temporary, output)
-        return [], True
+            return problems, False, None
+        base = None
+        if job is None:
+            os.replace(temporary, output)
+        else:
+            try:
+                base = put_thesis_into_base(temporary, job, joined)
+            except NotInBase as exc:
+                return [f"封面放不进论文：{exc}"], False, None
+            problems = verify_package(joined) + check_result(joined)
+            if problems:
+                return problems, False, None
+            os.replace(joined, output)
+        return [], True, base
     finally:
         temporary.unlink(missing_ok=True)
+        joined.unlink(missing_ok=True)
 
 
 def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists: list[str] | None = None,
@@ -914,12 +930,17 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     apply_settings(doc, profile)
     _restore_note_settings(doc, old_settings)
     reminders: list[str] = []
+    job, blocked = plan_base(builder.pages, doc)
     front = finish_front(builder.pages, doc, output, builder.warnings, reminders,
-                         declaration_in_front=profile.declaration_in_front)
+                         declaration_in_front=profile.declaration_in_front, job=job, blocked=blocked)
     drop_unreferenced_relationships(doc.part, doc.element)
     settings_part = next(rel.target_part for rel in doc.part.rels.values() if rel.reltype == RT.SETTINGS)
     drop_unreferenced_relationships(settings_part, settings_part.element)
-    problems, written = _save_checked(doc, output, profile, plans, lists)
+    problems, written, base = _save_checked(doc, output, profile, plans, lists, job)
+    if written and base is not None:
+        notes_warnings, notes_reminders = placed_notes(builder.pages, job, base, base.info)
+        builder.warnings += notes_warnings
+        reminders += notes_reminders
     if not written and front is not None:
         front.unlink(missing_ok=True)  # the thesis was not written: no cover file without it
         front = None

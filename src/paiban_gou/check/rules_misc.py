@@ -131,8 +131,10 @@ def _blank_left(ctx: Context) -> Optional[BlankPages]:
         return None
     last = max(b.section for b in ctx.blocks)
     blank.cover = blank.cover and section_is_blank(ctx, 1)
+    if blank.merged and not blank.declaration_blank:  # the school's declaration is in the thesis: no blank page
+        blank.declaration = 0
     if blank.declaration:
-        blank.declaration = blank.declaration if section_is_blank(ctx, 2 if blank.at == "front" else last) else 0
+        blank.declaration = blank.declaration if section_is_blank(ctx, blank.declaration_section() if blank.at == "front" else last) else 0
     return blank if blank.cover or blank.declaration else None
 
 
@@ -142,6 +144,12 @@ def add_manual_items(ctx: Context) -> None:
     blank = _blank_left(ctx)
     if blank is not None:
         report.add(MANUAL, "manual.blank_pages", blank.message())
+    placed = blank_pages_of(ctx.doc)
+    if placed is not None and placed.placed:
+        names = "和".join({"cover": "封面", "declaration": "声明页"}[h] for h in placed.placed)
+        report.add(MANUAL, "manual.front_pages",
+                   f"{names}是{'初稿自己的' if placed.source == '初稿' else f'模板 {placed.source_name} 里的'}，已原样放进论文；"
+                   "个人信息程序看不出填没填，请在 WPS 里核对")
     cover = []  # the blocks before the abstract or the contents that analyze discards: the cover
     for block in blocks:
         if block.role != "discard" or pat.CONTINUED_RE.match(norm(block.text)) or _front_title(ctx, block):

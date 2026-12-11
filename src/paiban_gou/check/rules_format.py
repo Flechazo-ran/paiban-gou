@@ -6,7 +6,7 @@ from typing import Optional
 
 from paiban_gou.analyze import docx_patterns as pat
 from paiban_gou.analyze.docx_reader import M, W, norm, runs_of
-from paiban_gou.build.front_matter import is_copied_style
+from paiban_gou.build.front_matter import blank_pages_of, is_copied_style
 from paiban_gou.check.context import Block, Context
 from paiban_gou.check.report import ERROR, MANUAL, WARNING
 from paiban_gou.check.resolve import ParaFormat
@@ -99,7 +99,11 @@ def _same_indent(expected: Optional[Length], chars: Optional[float], pts: Option
 
 
 def _copied(ctx: Context, block: Block) -> bool:
-    """A paragraph of a declaration copied from the draft or the school's template: it keeps their format."""
+    """A paragraph of the school's own cover or declaration (in the thesis since it was built on their file, or copied from
+    the draft or the template): it keeps its format."""
+    blank = blank_pages_of(ctx.doc)
+    if blank is not None and block.section in blank.merged:
+        return True
     ref = block.element.find(f"{W}pPr/{W}pStyle")
     sid = ref.get(W + "val") if ref is not None else None
     if sid is None:
