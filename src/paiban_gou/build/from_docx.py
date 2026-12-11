@@ -791,7 +791,7 @@ def _save_checked(doc, output: Path, profile: Profile, plans: list[SectionPlan],
                 base = put_thesis_into_base(temporary, job, joined)
             except NotInBase as exc:
                 return [f"封面放不进论文：{exc}"], False, None
-            problems = verify_package(joined) + check_result(joined)
+            problems = verify_package(joined) + check_result(joined, job.toc_entry)
             if problems:
                 return problems, False, None
             os.replace(joined, output)
@@ -930,7 +930,7 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     apply_settings(doc, profile)
     _restore_note_settings(doc, old_settings)
     reminders: list[str] = []
-    job, blocked = plan_base(builder.pages, doc)
+    job, blocked = plan_base(builder.pages, doc, profile.declaration_toc_entry)
     front = finish_front(builder.pages, doc, output, builder.warnings, reminders,
                          declaration_in_front=profile.declaration_in_front, job=job, blocked=blocked)
     drop_unreferenced_relationships(doc.part, doc.element)

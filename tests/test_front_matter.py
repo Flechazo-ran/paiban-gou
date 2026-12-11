@@ -168,11 +168,53 @@ def test_the_declaration_of_the_template_is_in_the_thesis_and_there_is_no_blank_
     assert WORDING in texts(out)
     assert blank_sections(out) == []  # no blank page is left
     doc = Document(str(out))
-    assert not any("TC " in (t.text or "") for t in doc.element.body.iter(W + "instrText"))  # the school's own pages are not in the contents
+    assert len(tc_fields(out)) == 1  # the declaration has its one line of the contents (the profile has one): see the tests below
     assert not [w for w in result.warnings if "占位文字" in w.message]
     assert any(w.kind == "cover" and "声明页" in w.message and "模板" in w.message for w in result.warnings)
     assert says(result.reminders[0], "封面和声明页已经在论文里了", "模板.docx", "请在 WPS 里填上自己的信息", "没有页眉、不编页码")
     assert "右键" not in result.reminders[0] and "F9" not in result.reminders[0]  # how to update the contents is said once, at the end
+
+
+def tc_fields(path: Path) -> list[str]:
+    return [(t.text or "").strip() for t in Document(str(path)).element.body.iter(W + "instrText") if " TC " in " " + (t.text or "")]
+
+
+def test_the_declaration_has_one_tc_field_and_the_title_is_not_touched(built, template):
+    """The profile has a line of the contents for the declaration (北印: 独创性声明和学位论文授权使用声明): a hidden TC field at the
+    start of the first paragraph of the declaration; the contents field collects it (TOC … \\f). Nothing else of the page changes."""
+    from lxml import etree
+
+    out, result = built
+    entry = load_profile(SHIPPED).declaration_toc_entry
+    assert tc_fields(out) == [f'TC "{entry}" \\l 1'] and entry
+    toc = [(t.text or "").strip() for t in Document(str(out)).element.body.iter(W + "instrText") if "TOC" in (t.text or "")]
+    assert any(i.startswith("TOC \\o") and "\\f" in i.split() for i in toc)
+    got = next(p for p in Document(str(out)).element.body.iter(W + "p") if p.find(f".//{W}instrText") is not None and " TC " in " " + "".join(
+        t.text or "" for t in p.iter(W + "instrText")))
+    source = next(p for p in Document(str(template)).element.body.iter(W + "p") if _text(p).strip() == "独创性声明")
+    assert _text(got) == _text(source) == "独创性声明"
+    format_of = lambda p: None if p.find(W + "pPr") is None else etree.tostring(p.find(W + "pPr"), method="c14n")  # noqa: E731
+    assert format_of(got) == format_of(source)  # its format
+    runs = list(got.findall(W + "r"))
+    assert len(runs) == 4 and all(r.find(f"{W}rPr/{W}vanish") is not None for r in runs[:3])  # begin, instruction, end: hidden
+    assert [etree.tostring(r, method="c14n") for r in runs[3:]] == [etree.tostring(r, method="c14n") for r in source.findall(W + "r")]
+    assert says(result.reminders[0], "声明页在目录里有一项", entry, "目录项域", "WPS 不认这个域")
+    assert "请在最后一次更新目录之后，自己在目录里加上这一条" not in result.reminders[0].replace("请在最后一次更新目录之后自己加上", "")
+
+
+def test_the_check_of_the_build_wants_the_tc_field(built):
+    from paiban_gou.build.base_file import check_result
+
+    out, _ = built
+    entry = load_profile(SHIPPED).declaration_toc_entry
+    assert check_result(out, entry) == []
+    doc = Document(str(out))
+    for t in list(doc.element.body.iter(W + "instrText")):
+        if " TC " in " " + (t.text or ""):
+            t.text = " XE "  # no TC field any more
+    broken = out.with_name("broken.docx")
+    doc.save(str(broken))
+    assert check_result(broken, entry) == [f"声明页应该有一个目录项域「{entry}」，实际有 0 个"]
 
 
 def test_check_accepts_the_cover_and_the_declaration_in_the_thesis(built):
@@ -485,6 +527,8 @@ def test_the_thesis_holds_the_blocks_of_the_source_exactly_the_cover_first_the_d
     assert [canon(b) for b in got[:3]] == [canon(b) for b in whole[:3]]  # the cover, as it is
     holder = got[3]  # the paragraph that holds the cover's section break: only its header and footer are the thesis's
     assert _text(holder).strip() == "" and holder.find(f"{W}pPr/{W}sectPr") is not None
+    for run in [r for r in got[-4].findall(W + "r") if r.find(f"{W}rPr/{W}vanish") is not None]:
+        got[-4].remove(run)  # the first paragraph of the declaration has the hidden TC field of the contents: take it out
     assert [canon(b) for b in got[-4:]] == [canon(b) for b in whole[-4:]]  # the declaration, as it is
     assert "模板的摘要说明。" not in [_text(b).strip() for b in got]
     last = Document(str(out)).sections[-1]._sectPr.find(f"{W}type")
@@ -526,12 +570,13 @@ def test_a_declaration_right_after_the_cover_stays_where_the_template_has_it(tmp
     doc.save(str(template))
     out, result = build_md(tmp_path, make_figures, profile=ROOT / "schools" / "wust" / "profile.yaml", template=template)
     assert blank_sections(out) == [] and result.front_file is None
+    assert tc_fields(out) == []  # the school's profile has no line of the contents for the declaration
     shown = [t for t in texts(out) if t]
     assert shown[:4] == ["学校代码：10488", "作者姓名：", "研究生学位论文创新性声明", WORDING]  # in one go, as the template has them
     assert re.sub(r"\s+", "", shown[4]) == "摘要"
     blank = blank_pages_of(Document(str(out)))
     assert blank.placed == ["cover", "declaration"] and blank.at == "front" and blank.merged == [1]
-    assert says(result.reminders[0], "封面和声明页已经在论文里了", "没有页眉、不编页码")
+    assert says(result.reminders[0], "封面和声明页已经在论文里了", "没有页眉、不编页码", "学校的目录里要列出声明页的话")
     report = run_check(out, load_profile(ROOT / "schools" / "wust" / "profile.yaml"))
     assert not [c for c in report.codes(ERROR) if c.startswith(("declaration.", "page."))], report.markdown()
 

@@ -776,6 +776,7 @@ class BlankPages:
     source: str = ""  # 初稿 or 模板: where the pages put into the thesis come from
     source_name: str = ""  # the file
     declaration_blank: bool = False  # the school's declaration is not in the thesis: its pages are blank (or in a file)
+    toc_entry: str = ""  # the line of the contents for the declaration page, made by a TC field on the declaration (placed pages)
 
     @property
     def placed(self) -> list[str]:
@@ -835,6 +836,9 @@ class BlankPages:
         the build output and in the check report (``contents.update_note``); this is only what those pages change."""
         if not self.declaration:
             return ""
+        if self.toc_entry and "declaration" in self.placed:
+            return (f"。封面不进目录；声明页在目录里有一项「{self.toc_entry}」，更新目录时由声明页里的目录项域自动生成"
+                    "（WPS 不认这个域的话，目录里只会少这一项，请在最后一次更新目录之后自己加上，再更新目录会把它冲掉）")
         return ("。这些页不进目录，学校的目录里要列出声明页的话，请在最后一次更新目录之后，自己在目录里加上这一条"
                 "（再更新目录会把它冲掉）；声明页要加页的话，先加好页再更新目录")
 
@@ -1111,6 +1115,8 @@ def placed_notes(pages: Pages, job, result, output_blank: BlankPages) -> tuple[l
         message += "，请在 WPS 里填上自己的信息"
     if result.removed:
         message += "。已删掉模板的说明文字：" + "、".join(dict.fromkeys(result.removed))
+    if job.toc_entry:
+        message += f"。声明页第一段开头放了一个看不见的目录项域（TC「{job.toc_entry}」），目录里声明页那一项由它生成，段落的文字和格式没有动"
     if result.moved:
         used = [m for m in result.moved if not m["how"][0].startswith("封面没有用到")]
         kept = [m for m in result.moved if m["how"][0].startswith("封面没有用到")]
