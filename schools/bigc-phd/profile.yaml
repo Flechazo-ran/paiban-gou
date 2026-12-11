@@ -68,6 +68,9 @@ numbering:
   section: "{chapter}.{n}"
   subsection: "{chapter}.{section}.{n}"
   heading_separator: "  "
+  # 图、表、公式都按章编号（{chapter} 在，每章从 1 重新数）。出处：《研究生学位论文撰写规范》4.7.4 图「分章依序编号，如图1-1、图2-1」、
+  # 4.7.5 表「分章依序编号，如表1-1，表2-1」、4.7.6 公式「分章编排，如第1章第1个公式的序号为（1-1）」。
+  # 学校改成全文连续编号时，格式里去掉 {chapter}（图{n}）；不要求公式编号时写 equation: null。附录接着正文数，除非格式里写了 {chapter}。
   figure: "图{chapter}-{n}"
   table: "表{chapter}-{n}"
   equation: "（{chapter}-{n}）"

@@ -240,14 +240,23 @@ class Labels(_Model):
     keywords_label_size: Optional[FontSizeT] = None
 
 
+def _placeholders(fmt: str) -> set[str]:
+    return {f for _, f, _, _ in string.Formatter().parse(fmt) if f}
+
+
 class Numbering(_Model):
     chapter: str
     section: str
     subsection: str
     heading_separator: str
+    #: figure / table / equation: one format each, with {n} (the number) and, if the school counts per chapter,
+    #: {chapter}. With {chapter} ("图{chapter}-{n}") the count starts again at 1 in every chapter and appendix
+    #: (图2-1, 表A-1); without it ("图{n}") the count runs through the whole thesis, an appendix continuing after the
+    #: body. A format that uses {chapter} for an appendix keeps counting per appendix, as before. The two scopes are
+    #: chosen per kind, by the format alone. equation: null means the school does not number formulas.
     figure: str
     table: str
-    equation: str
+    equation: Optional[str]
     equation_ref: str
     appendix: str  # "附录{letter}" (附录A) or "附录{n}" (附录1)
     caption_separator: str
@@ -282,10 +291,20 @@ class Numbering(_Model):
                 raise ValueError(
                     f"numbering.{key} 里只能用占位符 {sorted(names)}，收到 {sorted(used - names)}"
                 )
+        for key in ("figure", "table", "equation"):
+            fmt = getattr(self, key)
+            if fmt is not None and "n" not in _placeholders(fmt):
+                hint = "；学校不要求公式编号时写 equation: null" if key == "equation" else ""
+                raise ValueError(f"numbering.{key} 里要有占位符 {{n}}（序号）{hint}")
         used = {f for _, f, _, _ in string.Formatter().parse(self.appendix) if f}
         if len(used) != 1:
             raise ValueError("numbering.appendix 要有且只有一个占位符：{letter}（附录A）或 {n}（附录1）")
         return self
+
+    @staticmethod
+    def per_chapter(fmt: Optional[str]) -> bool:
+        """Does this figure / table / equation format count per chapter (it has {chapter}) or through the thesis?"""
+        return fmt is not None and "chapter" in _placeholders(fmt)
 
     def appendix_label(self, ordinal: int) -> str:
         """The label of the ``ordinal``-th appendix (1-based): 附录A or 附录1, as the profile writes it."""

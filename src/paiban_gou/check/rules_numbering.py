@@ -12,10 +12,16 @@ from paiban_gou.check.report import ERROR, MANUAL, WARNING
 _REFERENCING = {"body", "list_item", "abstract", "abstract_en"}  # "the text": a hint has to stand here
 _SCANNED = _REFERENCING | {"figure_caption", "table_caption", "table", "symbol_table"}
 _LOOSE_EQUATION = re.compile(r"[（(]\s*(?P<chapter>[A-Z]|\d+)\s*[-.－–—]\s*(?P<n>\d+)\s*[)）]")
+#: a number written in other brackets, when the school counts formulas through the whole thesis: it stands at the end
+#: of the block, so that "f(1)" inside a formula is not taken for one
+_LOOSE_PLAIN_EQUATION = re.compile(r"[（(]\s*(?P<n>\d+)\s*[)）]\s*$")
+#: any formula number at the end of a block, per chapter or plain: for a school that does not number formulas
+_ANY_EQUATION_NUMBER = re.compile(r"[（(]\s*(?:[A-Z]\s*[-.－–—]\s*)?\d+(?:\s*[-.－–—]\s*\d+)?\s*[)）]\s*$")
 
 
 def describe(fmt: str) -> tuple[str, str]:
-    """A numbering format in words and with an example: ``（{chapter}-{n}）`` -> ("（章号-序号）", "（2-1）")."""
+    """A numbering format in words and with an example: ``（{chapter}-{n}）`` -> ("（章号-序号）", "（2-1）"),
+    ``（{n}）`` -> ("（序号）", "（1）")."""
     return fmt.format(chapter="章号", n="序号", letter="字母"), fmt.format(chapter=2, n=1, letter="A")
 
 
@@ -34,7 +40,8 @@ def label_regex(fmt: str) -> re.Pattern:
 
 
 class _Numbers:
-    """Defined labels and the last number of each chapter, for one pass over the document."""
+    """Defined labels and the last number of each chapter (of the whole thesis, for a format without {chapter}), for one pass
+    over the document."""
 
     def __init__(self, ctx: Context):
         n = ctx.profile.numbering
@@ -56,22 +63,26 @@ class _Numbers:
             return match.groupdict().get("letter") or self.n.appendix_scope(int(match.group("n")))
         return current
 
-    def take(self, block: Block, kind: str, fmt: str, label: str, chapter: str, number: int, scope: str | None) -> None:
-        """Record one numbered object and report a wrong chapter, a duplicate, a gap."""
+    def take(self, block: Block, kind: str, fmt: str, label: str, chapter: str | None, number: int, scope: str | None) -> None:
+        """Record one numbered object and report a wrong chapter, a duplicate, a gap.
+
+        ``chapter`` is None for a format that counts through the whole thesis: there is no chapter to compare, and the
+        numbers run on from the body into the appendices."""
         report = self.ctx.report
+        counts = chapter if chapter is not None else ""
         key = f"{kind}:{normalize_label(label[len(kind):] if label.startswith(kind) else label)}"
-        if scope is not None and chapter != scope:
+        if chapter is not None and scope is not None and chapter != scope:
             report.add(ERROR, "numbering.wrong_chapter", f"{label} 出现在第 {scope} 章里，编号里的章号应为 {scope}", block.where)
-        previous = self.last.get((kind, chapter), 0)
+        previous = self.last.get((kind, counts), 0)
         if key in self.defined:
             report.add(ERROR, "numbering.duplicate", f"{label} 重复出现", block.where)
         elif number != previous + 1:
-            wanted = fmt.format(chapter=chapter, n=previous + 1)
+            wanted = fmt.format(chapter=counts, n=previous + 1)
             code = "numbering.gap" if number > previous + 1 else "numbering.order"
             report.add(ERROR, code, f"{label} 的编号不连续：前面缺 {wanted}" if number > previous + 1
                        else f"{label} 的编号比前面的小，应按出现的顺序递增", block.where)
         self.defined.add(key)
-        self.last[(kind, chapter)] = max(previous, number)
+        self.last[(kind, counts)] = max(previous, number)
 
 
 def check_numbering(ctx: Context) -> None:
@@ -80,7 +91,7 @@ def check_numbering(ctx: Context) -> None:
     state = _Numbers(ctx)
     n, report = ctx.profile.numbering, ctx.report
     captions = {"figure_caption": ("图", n.figure), "table_caption": ("表", n.table)}
-    equation_rx = label_regex(n.equation)
+    equation_rx = label_regex(n.equation) if n.equation is not None else None
     equations = [b for b in ctx.blocks if b.role == "equation"]
     scope = None
     label_end: dict[int, int] = {}  # block index -> where the caption's label ends
@@ -102,7 +113,7 @@ def _caption(ctx: Context, state: _Numbers, block: Block, kind: str, fmt: str, s
         report.add(ERROR, "numbering.caption_format", f"{kind}题没有按「{describe(fmt)[0]}」的写法编号，如「{describe(fmt)[1]}」", block.where)
         return
     label_end[block.index] = match.end()
-    state.take(block, kind, fmt, match.group(0), match.group("chapter"), int(match.group("n")), scope)
+    state.take(block, kind, fmt, match.group(0), match.groupdict().get("chapter"), int(match.group("n")), scope)
     state.captions.append((kind, match.group(0), block))
     separator = ctx.profile.numbering.caption_separator
     rest = text[match.end():]
@@ -110,23 +121,35 @@ def _caption(ctx: Context, state: _Numbers, block: Block, kind: str, fmt: str, s
         report.add(ERROR, "numbering.caption_separator", f"{kind}题的编号和题目之间应是 {len(separator)} 个空格", block.where)
 
 
-def _equation(ctx: Context, state: _Numbers, block: Block, rx: re.Pattern, scope, total: int) -> None:
+def _equation(ctx: Context, state: _Numbers, block: Block, rx: re.Pattern | None, scope, total: int) -> None:
     report, fmt = ctx.report, ctx.profile.numbering.equation
+    if fmt is None:  # the school does not number formulas: a number the draft has stays, and is pointed out
+        found = _ANY_EQUATION_NUMBER.search(block.text)
+        if found:
+            state.defined.add(f"式:{normalize_label(found.group(0))}")  # the text may still cite it ("式(1)")
+            report.add(MANUAL, "manual.equation_number_unrequired",
+                       f"学校不要求公式编号，初稿里{block.where}写了编号{found.group(0).strip()}，请核对（程序没有删它，正文里对它的引用也没有改）",
+                       block.where)
+        return
+    by_chapter = ctx.profile.numbering.per_chapter(fmt)
+    if not by_chapter:  # one count through the thesis: the number stands at the end of the block
+        rx = re.compile(rx.pattern + r"\s*$")
     match = rx.search(block.text)
     if match:
-        state.take(block, "式", fmt, match.group(0), match.group("chapter"), int(match.group("n")), scope)
+        chapter = match.group("chapter") if by_chapter else None
+        state.take(block, "式", fmt, match.group(0).strip(), chapter, int(match.group("n")), scope)
         return
-    loose = _LOOSE_EQUATION.search(block.text)
+    loose = (_LOOSE_EQUATION if by_chapter else _LOOSE_PLAIN_EQUATION).search(block.text)
     if loose:  # the number is there but written wrongly: it still exists for the references
         report.add(ERROR, "numbering.equation_format",
-                   f"公式编号 {loose.group(0)} 的写法不对，应为「{describe(fmt)[0]}」（{'全角' if '（' in fmt else '半角'}括号），如「{describe(fmt)[1]}」", block.where)
-        state.take(block, "式", fmt, loose.group(0), loose.group("chapter"), int(loose.group("n")), scope)
+                   f"公式编号 {loose.group(0).strip()} 的写法不对，应为「{describe(fmt)[0]}」（{'全角' if '（' in fmt else '半角'}括号），如「{describe(fmt)[1]}」", block.where)
+        state.take(block, "式", fmt, loose.group(0).strip(), loose.group("chapter") if by_chapter else None, int(loose.group("n")), scope)
     elif total >= 2:
         report.add(ERROR, "numbering.equation_missing", f"公式没有编号（全文有 {total} 个公式，两个以上的公式都要编号）", block.where)
     else:  # the only display formula: the program does not number it for the user, it says so
         report.add(MANUAL, "manual.equation_number",
                    "全文只有一个公式，没有编号。学位论文的显示公式一般要编号；需要的话，"
-                   "请在初稿里加「(1)」这样的编号后重新排版，程序会按章改成学校的格式", block.where)
+                   f"请在初稿里加「(1)」这样的编号后重新排版，程序会改成学校的格式（{describe(fmt)[1]}）", block.where)
 
 
 def _references(ctx: Context, state: _Numbers, label_end: dict[int, int]) -> None:

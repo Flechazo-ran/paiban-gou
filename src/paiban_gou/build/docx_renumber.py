@@ -1,10 +1,13 @@
-"""Number the figures, tables and formulas of a Word draft again, per chapter, and make the text follow.
+"""Number the figures, tables and formulas of a Word draft again, the way the school wants, and make the text follow.
 
-The school wants "图1-1", "表5-1", "（2-1）" and, in an appendix, "表A-1". The draft has whatever the author
-typed ("表1", "表 1", "表2.3"). This module
+The school wants "图1-1", "表5-1", "（2-1）" and, in an appendix, "表A-1" (a format with ``{chapter}``), or one
+count through the whole thesis, "图7", "（3）" (a format without it), or no formula numbers at all
+(``numbering.equation`` null). The draft has whatever the author typed ("表1", "表 1", "表2.3"). This module
 
 1. walks the chapters and appendices in document order and gives every figure caption, table caption and
-   numbered formula its new number (``n`` counts from 1 in each chapter, per kind);
+   numbered formula its new number (``n`` counts from 1 in each chapter, per kind, when the format has
+   ``{chapter}``; otherwise it never starts again, an appendix continuing after the body). A formula keeps the
+   number it was typed with when the school does not number formulas;
 2. keeps a table *old label -> new label* per kind (the old label is normalised: "表 1" and "表1" are the
    same label, "(1)" and "（1）" are the same formula label);
 3. rewrites the caption numbers and the references in the text, footnotes and endnotes in **one scan**: a
@@ -198,6 +201,11 @@ class _Renumberer:
         """Walk the chapters; returns ``(unit, items)`` of the units that were numbered."""
         chapter = appendices = 0
         scanned = []
+        numbering = self.profile.numbering
+        counters = {FIGURE: 0, TABLE: 0, FORMULA: 0}
+        # a kind whose format has {chapter} starts again in every chapter and appendix, the others count on
+        restart = [kind for kind, fmt in ((FIGURE, numbering.figure), (TABLE, numbering.table), (FORMULA, numbering.equation))
+                   if numbering.per_chapter(fmt)]
         for unit in units:
             if unit.key == "chapter":
                 chapter += 1
@@ -214,13 +222,13 @@ class _Renumberer:
                     self.prepare(item)
             if scope is None:
                 continue
-            counters = {FIGURE: 0, TABLE: 0, FORMULA: 0}
+            counters.update(dict.fromkeys(restart, 0))
             for item in items:
                 if item.role in _CAPTION_KIND:
                     kind = _CAPTION_KIND[item.role]
                     counters[kind] += 1
                     self.caption(item, kind, scope, counters[kind])
-                elif item.role == "equation":
+                elif item.role == "equation" and numbering.equation is not None:
                     found = self.equation_number(item.element)
                     if found is not None:
                         counters[FORMULA] += 1

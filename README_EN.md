@@ -42,7 +42,7 @@ On first use, `SKILL.md` has the agent confirm it can run commands, find the ski
 
 ## What it fixes
 
-Chapter numbering ("第1章"), a table of contents field that aligns itself, sections with roman then arabic page numbers and the chapter name in the header, three-line tables (top, header and bottom rules, no shading, merged group columns), figure/table numbers renumbered by chapter with in-text references following, superscript citations, hanging-indent references, numbered equations in a borderless three-column table (empty | display formula | number such as （2-1）, right-aligned), and the mess of fonts, colours and line spacing in the draft (all cleared, the school profile decides). Missing ABSTRACT or acknowledgements get a red placeholder and a warning. `check` gives an errors / warnings / to-check-by-hand report and works on any `.docx`.
+Chapter numbering ("第1章"), a table of contents field that aligns itself, sections with roman then arabic page numbers and the chapter name in the header, three-line tables (top, header and bottom rules, no shading, merged group columns), figure/table/equation numbers renumbered the way the school's profile says (per chapter, or one count through the thesis) with in-text references following, superscript citations, hanging-indent references, numbered equations in a borderless three-column table (empty | display formula | number such as （2-1）, right-aligned), and the mess of fonts, colours and line spacing in the draft (all cleared, the school profile decides). Missing ABSTRACT or acknowledgements get a red placeholder and a warning. `check` gives an errors / warnings / to-check-by-hand report and works on any `.docx`.
 
 ## Try it
 

@@ -68,6 +68,9 @@ numbering:
   section: "{chapter}.{n}"
   subsection: "{chapter}.{section}.{n}"
   heading_separator: " "          # 第1章 正文, 1.1 二级标题 (the template's samples: one space)
+  # 图、表、公式都按章编号。出处：《学术型硕士论文编排式样（理工类）》第2章「公式按章编号」、第3章「图按章编号」（例：图3.1）、
+  # 第4章「表按章编号」（例：表4.1）；公式例子 (2-1)、(2-2)。
+  # 学校改成全文连续编号时，格式里去掉 {chapter}；不要求公式编号时写 equation: null。附录接着正文数，除非格式里写了 {chapter}。
   figure: "图{chapter}.{n}"       # 图3.1
   table: "表{chapter}.{n}"        # 表4.1
   equation: "({chapter}-{n})"     # (2-1): the template numbers formulas with a hyphen, figures and tables with a dot
