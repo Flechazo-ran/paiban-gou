@@ -14,6 +14,7 @@ from paiban_gou.build.continued import continue_tables
 from paiban_gou.build.from_docx import build_from_docx
 from paiban_gou.build.from_markdown import build_from_markdown
 from paiban_gou.check.runner import run_check
+from paiban_gou.contents import UPDATE_HOW, update_note
 from paiban_gou.errors import BuildError, MarkdownError, refuse_overwrite
 from paiban_gou.placeholders import summary
 from paiban_gou.profile import ProfileError, load_profile
@@ -157,7 +158,7 @@ def _continue_tables(args) -> int:
         return 1
     pdf = Path(args.pdf) if args.pdf else source.with_suffix(".pdf")
     if not pdf.is_file():
-        print(f"错误：找不到 PDF {pdf}。请用 WPS 打开 {source.name}，按 F9 更新，保存，再「输出为 PDF」存在它旁边"
+        print(f"错误：找不到 PDF {pdf}。请用 WPS 打开 {source.name}，{UPDATE_HOW}，保存，再「输出为 PDF」存在它旁边"
               "（文件名不改），然后重新运行", file=sys.stderr)
         return 1
     output = Path(args.output) if args.output else source
@@ -189,9 +190,9 @@ def _continue_tables(args) -> int:
     if result.deferred:
         listing = "、".join(dict.fromkeys(result.deferred))
         print(f"还有 {len(set(result.deferred))} 张表（{listing}）要等前面的表拆好后重新算断开的位置："
-              f"请用 WPS 打开 {name}，按 F9 更新，保存，再「输出为 PDF」（文件名不改），然后运行同一条命令")
+              f"请用 WPS 打开 {name}，{UPDATE_HOW}，保存，再「输出为 PDF」（文件名不改），然后运行同一条命令")
         return EXIT_AGAIN
-    print(f"跨页的表都拆好了。请用 WPS 打开 {name}，按 F9 更新，再「输出为 PDF」看一遍；"
+    print(f"跨页的表都拆好了。请用 WPS 打开 {name}，{UPDATE_HOW}，再「输出为 PDF」看一遍；"
           "如果还有表断在页中间，再运行一次同一条命令")
     return 0
 
@@ -300,7 +301,9 @@ def _build(args) -> int:
         if not written:
             print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
-    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。")
+    wanted = lists if lists is not None else load_structure(structure_path).options.lists
+    toc = profile.toc
+    print(f"自检通过。{update_note(toc.placeholder, toc.list_placeholder, lists=bool({'figures', 'tables'} & set(wanted)))}。")
     return 0
 
 

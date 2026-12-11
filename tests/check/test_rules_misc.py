@@ -11,6 +11,7 @@ from paiban_gou.check.rules_format import check_format
 from paiban_gou.check.rules_misc import (add_manual_items, check_declaration, check_environment, check_placeholders,
                                             installed_fonts)
 from paiban_gou.placeholders import PLACEHOLDERS
+from wording import says
 
 
 def test_the_built_sample_has_no_placeholder_and_a_correct_declaration(docx_path, apply_rule):
@@ -113,7 +114,11 @@ def test_manual_items_of_the_sample(docx_path, apply_rule):
     assert sorted(report.codes(MANUAL)) == ["manual.blank_pages", "manual.declaration_page", "manual.header_wrap",
                                             "manual.italic", "manual.terms", "manual.toc"]
     toc = next(f for f in report.of(MANUAL) if f.code == "manual.toc")
-    assert "还没有更新" in toc.message  # the built file holds only the placeholder of the TOC field
+    assert says(toc.message, "还没有更新", "右键", "更新域", "请右键更新域以生成目录", "按 F9", "更新两次", "核对页码、层级、缩进和字体")
+    # how to update is said once in the report: the blank-page item does not repeat it
+    blank = next(f.message for f in report.of(MANUAL) if f.code == "manual.blank_pages")
+    assert "F9" not in blank and "点右键" not in blank
+    assert sum("F9" in f.message for f in report.of(MANUAL)) == 1
 
 
 def test_long_tables_and_mathtype_objects_are_listed(doc_with, apply_rule, tmp_path):

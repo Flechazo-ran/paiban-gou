@@ -15,6 +15,7 @@ from paiban_gou.check.context import Context
 from paiban_gou.check.fontnames import scan_font_families
 from paiban_gou.layout.tables import kept_whole
 from paiban_gou.check.report import ERROR, MANUAL, WARNING
+from paiban_gou.contents import UPDATE_HOW, update_note
 from paiban_gou.placeholders import DECLARATION_PLACEHOLDER_RE, PLACEHOLDERS
 
 #: a table with this many rows or more may break across pages; the number is an estimate, not a rule of the school
@@ -162,16 +163,20 @@ def add_manual_items(ctx: Context) -> None:
         # the same estimate as the build: a table it did not keep on one page may break where the page ends
         if not kept_whole(block.element, ctx.profile) or rows >= LONG_TABLE_ROWS:
             report.add(MANUAL, "manual.continued_table",
-                       f"表格有 {rows} 行，可能跨页。跨页的表要做成续表：在 WPS 里按 F9 更新、保存，再输出为 PDF，"
+                       f"表格有 {rows} 行，可能跨页。跨页的表要做成续表：用 WPS 打开，{UPDATE_HOW}，保存，再输出为 PDF，"
                        "然后让助手处理续表（命令是 paiban-gou continue-tables，见 README「表格跨页」）", block.where)
     objects = sum(1 for b in blocks for r in b.element.iter(W + "r") if r.find(W + "object") is not None and is_formula_object(r))
     if objects:
         report.add(MANUAL, "manual.mathtype", f"有 {objects} 处公式是 MathType 等公式对象，程序量不出宽度，宽公式的编号位置要在 WPS 里看一下")
     for index in find_textboxes(ctx.doc):
         report.add(MANUAL, "manual.textbox", "这里有文本框或形状，里面的文字不会套用格式，要手动检查", blocks[index - 1].where)
-    placeholder = ctx.profile.toc.placeholder
-    if any(placeholder in b.text for b in blocks):
-        report.add(MANUAL, "manual.toc", "目录域还没有更新（还是占位文字）：在 WPS 或 Word 里全选后按 F9，目录和图表清单选「更新整个目录」")
+    toc = ctx.profile.toc
+    contents_left = any(toc.placeholder in b.text for b in blocks)
+    lists_left = any(toc.list_placeholder in b.text for b in blocks)
+    if contents_left or lists_left:  # the one place the check report says how to update; what to look at is in it too
+        left = "目录域" if contents_left else "图清单、表清单"
+        report.add(MANUAL, "manual.toc", f"{left}还没有更新（还是占位文字）。" +
+                   update_note(toc.placeholder, toc.list_placeholder, contents=contents_left, lists=lists_left))
     else:
         report.add(MANUAL, "manual.toc", "更新目录后，核对页码、层级、缩进和字体")
     report.add(MANUAL, "manual.italic", "物理量符号是否用斜体、单位是否用正体（程序不判断）")
