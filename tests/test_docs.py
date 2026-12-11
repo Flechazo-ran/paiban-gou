@@ -16,9 +16,11 @@ def test_readme_has_the_sections_and_the_english_summary():
         assert needle in README, needle
     assert "不能代替 Word 和 WPS 的人工验收" in README
     assert "没有在 Word 里验证过" in README
-    assert "未实测" not in README and "待实测" not in README  # all four assistants were tested on 2026-12-10
-    assert README.count("已实测（2026-12-10）") == 4
-    assert "~/.agents" not in README and "~/.codex/skills" in README
+    assert "未实测" not in README and "待实测" not in README  # the five assistants were tested on 2026-12-11 (v0.2.4)
+    assert README.count("已实测（2026-12-11，v0.2.4）") == 5
+    assert "DeepSeek Harness" in README and "~/.dsh/skills/paiban-gou" in README and "~/.agents/skills/paiban-gou" in README
+    # ~/.agents/skills is where Doubao installed it (2026-12-11), not Codex
+    assert all(line.startswith("| 豆包") for line in README.splitlines() if "~/.agents" in line) and "~/.codex/skills" in README
     assert "交给我，汪" in README and "换一种方式下载这个 zip" in README
 
 
@@ -57,7 +59,7 @@ def test_the_install_prompt_is_the_same_everywhere():
 
 def test_the_english_readme_and_changelog():
     english = (ROOT / "README_EN.md").read_text(encoding="utf-8")
-    for needle in ("--school bigc", "CONTRIBUTING.md", "CHANGELOG.md", "assets/logo.png", "tested (2026-12-10)"):
+    for needle in ("--school bigc", "CONTRIBUTING.md", "CHANGELOG.md", "assets/logo.png", "tested (2026-12-11, v0.2.4)", "DeepSeek Harness"):
         assert needle in english, needle
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## v0.1.0（2026-12-07）" in changelog and ("原名 " + "thesis" + "-format") in changelog

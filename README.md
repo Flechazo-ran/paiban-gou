@@ -226,10 +226,13 @@ paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 初稿_排版过
 
 | AI 助手 | 装在哪里 | 实测状态 |
 |---|---|---|
-| Claude Code | 发安装口令，它会自己下载 zip，装到 `~/.claude/skills/paiban-gou`。新开一个对话就能用。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou` | ✅ 已实测（2026-12-10） |
-| Codex | 发安装口令，装到 `~/.codex/skills/paiban-gou`。新开对话后它会自己找到。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` | ✅ 已实测（2026-12-10） |
-| WorkBuddy | 发安装口令，装到 `~/.workbuddy/skills/paiban-gou`。国内直接下载 release 可能失败，它会改用 GitHub API 下载 | ✅ 已实测（2026-12-10） |
-| 豆包（桌面版） | 发安装口令，装到 `~/Doubao/skills/paiban-gou`。有两个前提：① 输入框下面的「本地电脑」要连着。没连上时，它在云端下载完，却装不到你的电脑上，会让你回一句「好了」再继续。② 装好后要新开一个对话 | ✅ 已实测（2026-12-10），有上面两个前提 |
+| Claude Code | 发安装口令，它会自己下载 zip，实测时装到了 `~/.claude/skills/paiban-gou`。新开一个对话就能用。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou` | ✅ 已实测（2026-12-11，v0.2.4） |
+| Codex | 发安装口令，实测时装到了 `~/.codex/skills/paiban-gou`。新开对话后它会自己找到。手动装：在解压出的 `paiban-gou` 文件夹里运行 `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` | ✅ 已实测（2026-12-11，v0.2.4） |
+| WorkBuddy | 发安装口令，实测时装到了 `~/.workbuddy/skills/paiban-gou`。国内直接下载 release 可能失败，它会改用 GitHub API 下载 | ✅ 已实测（2026-12-11，v0.2.4） |
+| 豆包（桌面版） | 发安装口令，实测时装到了 `~/.agents/skills/paiban-gou`（之前一次是 `~/Doubao/skills/paiban-gou`）。有两个前提：① 输入框下面的「本地电脑」要连着。没连上时，它在云端下载完，却装不到你的电脑上，会让你回一句「好了」再继续。② 装好后要新开一个对话 | ✅ 已实测（2026-12-11，v0.2.4），有上面两个前提 |
+| DeepSeek Harness（`dsh`） | 发安装口令，实测时装到了 `~/.dsh/skills/paiban-gou`。实测用的是 dsh 0.2.2-rc.5、DeepSeek 官方模型 deepseek-flash | ✅ 已实测（2026-12-11，v0.2.4） |
+
+2026-12-11 的这一轮用 v0.2.4，每个助手各排北印专硕、武科大学硕一次，两所学校排出来的论文和检查报告都和直接运行程序完全一致。各家助手的安装目录会变，表里写的是实测时装到的位置，以助手自己报告的为准。
 
 **怎么确认用的是排版狗。** 助手的回复以「交给我，汪」开头，或者提到了 paiban-gou。实测时，豆包在没装上排版狗的情况下没有告诉用户，而是自己写脚本排了版，排出来的东西不符合排版狗的规则。所以没看到这句话的话，先让它确认排版狗装上了没有。
 
