@@ -92,10 +92,13 @@ styles:
   # 黑体四号字加粗，前后段间距0.25行
   heading_3: {name: heading 3, size: 四号, font: heading, bold: true, align: left, line: single, before: 3.9pt, after: 3.9pt, outline_level: 3, keep_next: true, keep_lines: true}
   toc_title: {name: TOC Heading, size: 小二, font: heading, bold: true, align: center, line: single, before: 0pt, after: 15.6pt, keep_next: true}
-  # 宋体/Times New Roman小四号，行距1.25; the indents of levels 2 and 3 are not given: the usual 2 and 4 characters
+  # 宋体/Times New Roman小四号，行距1.25 (the written instructions). They give no indent for levels 2 and 3, so the value is the
+  # template file's own setting (the rule in the header): its styles.xml has toc 2 `<w:ind w:left="210"/>` and toc 3
+  # `<w:ind w:left="420"/>`, which are 10.5 pt and 21 pt, absolute values (until 2026-12-11 this said the usual 2 and 4
+  # characters; the user compared the updated contents with the template's in WPS and chose the template's)
   toc_1: {name: toc 1, size: 小四, font: body, line: 1.25倍, tabs: [{pos: 150mm, align: right, leader: dot}]}
-  toc_2: {name: toc 2, size: 小四, font: body, line: 1.25倍, left_indent: 2字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
-  toc_3: {name: toc 3, size: 小四, font: body, line: 1.25倍, left_indent: 4字符, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_2: {name: toc 2, size: 小四, font: body, line: 1.25倍, left_indent: 10.5pt, tabs: [{pos: 150mm, align: right, leader: dot}]}
+  toc_3: {name: toc 3, size: 小四, font: body, line: 1.25倍, left_indent: 21pt, tabs: [{pos: 150mm, align: right, leader: dot}]}
   # 宋体/Times New Roman 小四号字，1.25倍行距，首行缩进2字符
   body: {name: 论文正文, size: 小四, font: body, align: justify, line: 1.25倍, first_line: 2字符}
   # the abstracts: 小四号，1.5倍行距; the English one 首行缩进2个英文字符 (one Chinese character, as in the template file)
