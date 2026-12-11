@@ -46,6 +46,7 @@ from paiban_gou.analyze.docx_preflight import open_docx
 from paiban_gou.analyze.docx_reader import W
 from paiban_gou.build import front_matter as fm
 from paiban_gou.build.docx_package import drop_unreferenced_relationships
+from paiban_gou.layout.fields import tc_field
 from paiban_gou.layout.styles import STYLE_IDS
 from paiban_gou.layout.xmlutil import el
 
@@ -540,6 +541,7 @@ class BaseJob:
     label: str  # 初稿 or 模板
     found: "fm.FrontMatter"
     fill_declaration: bool
+    toc_entry: Optional[str] = None  # the school's contents has a line for the declaration page: a TC field gives it
 
 
 @dataclass
@@ -596,16 +598,19 @@ def _front_blocks(found: "fm.FrontMatter", fill_declaration: bool):
     return front, back
 
 
-def plan_base(pages: "fm.Pages", thesis) -> tuple[Optional[BaseJob], Optional[str]]:
+def plan_base(pages: "fm.Pages", thesis, toc_entry: Optional[str] = None) -> tuple[Optional[BaseJob], Optional[str]]:
     """Can the cover (and the declaration) stay in their file? ``thesis`` is the thesis document (python-docx) as built, with
-    blank pages. Returns ``(job, None)`` or ``(None, reason)``; ``(None, None)`` when there is no cover."""
+    blank pages; ``toc_entry``: the profile's line of the contents for the declaration page (None: the school has none).
+    Returns ``(job, None)`` or ``(None, reason)``; ``(None, None)`` when there is no cover."""
     if pages.cover is None:
         return None, None
     label, found = pages.cover
     fill = pages.declaration is not None and pages.declaration[1] is found
-    job = BaseJob(found.source, label, found, fill)
+    job = BaseJob(found.source, label, found, fill, toc_entry if fill else None)
     try:
         front, back = _front_blocks(found, fill)
+        if job.toc_entry:
+            _declaration_paragraph(found)  # NotInBase when there is no paragraph to put the field into
         settings = found.doc.settings.element
         if settings.find(W + "evenAndOddHeaders") is not None:
             raise NotInBase("文件设了奇偶页不同的页眉页脚，论文的页眉页脚只有一种")
@@ -625,6 +630,28 @@ def plan_base(pages: "fm.Pages", thesis) -> tuple[Optional[BaseJob], Optional[st
     except NotInBase as exc:
         return None, str(exc)
     return job, None
+
+
+def _declaration_paragraph(found: "fm.FrontMatter") -> etree._Element:
+    """The first paragraph of the declaration in the base file (the one a TC field goes into)."""
+    start = found.declaration_range[0]
+    blocks = [c for c in found.doc.element.body if c.tag in _BLOCKS]
+    if start.inside or start.index >= len(blocks):
+        raise NotInBase("声明页从一个块的中间开始，目录项域没处放")
+    first = blocks[start.index]
+    paragraph = first if first.tag == W + "p" else next(first.iter(W + "p"), None)
+    if paragraph is None:
+        raise NotInBase("声明页的第一块里没有段落，目录项域没处放")
+    return paragraph
+
+
+def _put_toc_entry(paragraph: etree._Element, entry: str) -> None:
+    """A TC field (``TC "<entry>" \\l 1``, hidden, no result) at the start of ``paragraph``: the contents field (``TOC … \\f``)
+    collects it into a line of the contents. Nothing else of the paragraph changes: its properties, its text, its runs."""
+    ppr = paragraph.find(W + "pPr")
+    at = list(paragraph).index(ppr) + 1 if ppr is not None else 0
+    for run in reversed(tc_field(entry, 1)):
+        paragraph.insert(at, run)
 
 
 def _bring_parts(S, T, job: BaseJob) -> None:
@@ -679,6 +706,7 @@ def put_thesis_into_base(thesis: Path, job: BaseJob, out: Path) -> BaseResult:
     S = found.doc
     blank = fm.blank_pages_of(T) or fm.BlankPages()
     front, back = _front_blocks(found, job.fill_declaration)
+    toc_paragraph = _declaration_paragraph(found) if job.toc_entry else None  # before the sample text goes: it is found by position
     kept = set(map(id, front + back))
     result = BaseResult(declaration_filled=job.fill_declaration)
     if job.label == "模板":
@@ -760,6 +788,8 @@ def put_thesis_into_base(thesis: Path, job: BaseJob, out: Path) -> BaseResult:
         if sect.find(W + "docGrid") is None:
             sect.append(el("docGrid", linePitch=312))
         fm._sort(sect, _SECT_ORDER)
+    if job.toc_entry:
+        _put_toc_entry(toc_paragraph, job.toc_entry)
     _drop_unpaired_bookmarks(body)  # the template's sample text is gone: the bookmarks of its headings lost their other end
     _bring_parts(S, T, job)
     # -- what check reads
@@ -768,6 +798,8 @@ def put_thesis_into_base(thesis: Path, job: BaseJob, out: Path) -> BaseResult:
     merged = list(range(1, n_front + 1)) + ([len(secs)] if back else [])
     info = replace(blank, cover=False, merged=merged, merged_back=len(secs) if back else 0, source=job.label,
                    source_name=Path(job.source).name)
+    if job.toc_entry:
+        info.toc_entry = job.toc_entry
     if job.fill_declaration:
         info.declaration = max(fm.page_count(found.declaration), 1)
         info.counted = True
@@ -796,7 +828,7 @@ def put_thesis_into_base(thesis: Path, job: BaseJob, out: Path) -> BaseResult:
     return result
 
 
-def check_result(path: Path) -> list[str]:
+def check_result(path: Path, toc_entry: Optional[str] = None) -> list[str]:
     """What can go wrong in a file put together from two (the base file keeps its own parts): styles that are named twice
     or not at all, a section that refers to a header or footer that is not there, a thesis without its contents."""
     import zipfile
@@ -831,6 +863,13 @@ def check_result(path: Path) -> list[str]:
             for ref in sect:
                 if etree.QName(ref).localname in ("headerReference", "footerReference") and ref.get("{%s}id" % fm.R_NS) not in rels:
                     problems.append("有一节引用了不存在的页眉或页脚")
-        if not any("TOC \\o" in (t.text or "") for t in document.iter(W + "instrText")):
+        instructions = [(t.text or "").strip() for t in document.iter(W + "instrText")]
+        if not any(i.startswith("TOC \\o") for i in instructions):
             problems.append("文档里没有目录域")
+        if toc_entry:  # the declaration is in the thesis: its line of the contents is a TC field, collected by TOC \\f
+            found = [i for i in instructions if i.startswith(f'TC "{toc_entry}"') and "\\l 1" in i]
+            if len(found) != 1:
+                problems.append(f"声明页应该有一个目录项域「{toc_entry}」，实际有 {len(found)} 个")
+            if not any(i.startswith("TOC \\o") and "\\f" in i.split() for i in instructions):
+                problems.append("目录域没有 \\f 开关，收不到声明页的目录项域")
     return problems

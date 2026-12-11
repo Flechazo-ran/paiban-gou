@@ -419,7 +419,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     apply_settings(builder.doc, profile)
     attach_footnotes(builder.doc, builder.collector)
     reminders: list[str] = []
-    job, blocked = plan_base(builder.pages, builder.doc)
+    job, blocked = plan_base(builder.pages, builder.doc, profile.declaration_toc_entry)
     front = finish_front(builder.pages, builder.doc, output, builder.warnings, reminders,
                          declaration_in_front=profile.declaration_in_front, job=job, blocked=blocked)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -439,7 +439,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
             else:
                 try:
                     base = put_thesis_into_base(thesis, job, joined)
-                    problems = verify_package(joined) + check_result(joined)
+                    problems = verify_package(joined) + check_result(joined, job.toc_entry)
                 except NotInBase as exc:
                     problems = [f"封面放不进论文：{exc}"]
                     base = None
