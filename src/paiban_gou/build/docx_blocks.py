@@ -549,12 +549,57 @@ def group_runs(tbl: etree._Element, header_rows: int) -> list[tuple[int, int]]:
     return runs
 
 
+def fit_to_text_width(tbl: etree._Element, profile: Profile) -> Optional[tuple[int, int]]:
+    """Make the table as wide as the text block: ``tblW`` is the text width, the layout is fixed, there is no indent, and
+    the columns (``gridCol``) and every cell (``tcW``) are scaled in proportion, a table that is wider than the text
+    block is made narrower the same way. A floating table is left alone (it has its own position). Returns ``(width
+    before, width after)`` in twips, or None when nothing was changed."""
+    props = tbl.find(W + "tblPr")
+    grid = tbl.find(W + "tblGrid")
+    if props is None or grid is None or props.find(W + "tblpPr") is not None:
+        return None
+    cols = [int(c.get(W + "w") or 0) for c in grid.findall(W + "gridCol")]
+    before = sum(cols)
+    target = profile.page.text_width.twips()
+    if not cols or before <= 0:
+        return None
+    scaled = [round(c * target / before) for c in cols]
+    scaled[-1] += target - sum(scaled)  # rounding goes into the last column: the table is exactly as wide as the text
+    for col, width in zip(grid.findall(W + "gridCol"), scaled):
+        col.set(W + "w", str(width))
+    for row in tbl.findall(W + "tr"):
+        trpr = row.find(W + "trPr")
+        skipped = trpr.find(W + "gridBefore") if trpr is not None else None
+        index = int(skipped.get(W + "val", "0")) if skipped is not None else 0
+        for cell in row.findall(W + "tc"):
+            tcpr = cell.find(W + "tcPr")
+            if tcpr is None:
+                tcpr = el("tcPr")
+                cell.insert(0, tcpr)
+            span = tcpr.find(W + "gridSpan")
+            n = int(span.get(W + "val", "1")) if span is not None else 1
+            for old in tcpr.findall(W + "tcW"):
+                tcpr.remove(old)
+            tcpr.append(el("tcW", w=sum(scaled[index:index + n]), type="dxa"))
+            _sorted_children(tcpr, _TCPR_ORDER)
+            index += n
+    for tag in ("tblW", "tblInd", "tblLayout"):
+        for old in props.findall(W + tag):
+            props.remove(old)
+    props.append(el("tblW", w=target, type="dxa"))
+    props.append(el("tblInd", w=0, type="dxa"))
+    props.append(el("tblLayout", type="fixed"))
+    _sorted_children(props, _TBLPR_ORDER)
+    return before, target
+
+
 def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, merged: Optional[list[int]] = None) -> int:
     """Three-line borders, centred table, one cell style (cell text size comes from the style).
 
     Only what the spec lists changes (6.1): the borders (table and every cell), the alignment, the cell
     paragraph style; plus the table style reference (the style sheet is replaced) and ``tblHeader`` on
-    the header rows (7). Floating position, indent, widths, merges and content stay. Shading goes: no background colour in a table (the user's decision).
+    the header rows (7). Floating position, indent, widths, merges and content stay, unless the profile asks for tables as
+    wide as the text (``table.width: text``: ``fit_to_text_width``). Shading goes: no background colour in a table (the user's decision).
     Returns the number of header rows that were used.
 
     The body's first column is the one structural change (a thesis convention): a group label written on
@@ -636,6 +681,8 @@ def restyle_table(tbl: etree._Element, profile: Profile, styles: StyleMap, *, me
     for p in tbl.iter(W + "p"):
         if not in_textbox(p):
             clean_paragraph(p, style_id("table_text"), styles, keep_numbering=True)
+    if profile.table.width == "text":
+        fit_to_text_width(tbl, profile)
     keep_rows_together(tbl, profile)
     for shading in list(tbl.iter(W + "shd")):  # cells, rows (tblPrEx), nested tables: no background colour
         shading.getparent().remove(shading)

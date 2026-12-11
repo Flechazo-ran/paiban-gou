@@ -129,6 +129,9 @@ table:
   symbol_widths: [30mm, 90mm, 30mm]
   # 规范 4.7.5: 一般情况下插表不能拆开两页编排，如某表在一页内安排不下时，才可转页，以续表形式接排
   keep_whole_up_to: 1
+  # a table of a Word draft is as wide as the text block, centred (the user asked, 2026-12-11; the text of 规范 4.7.5 gives no
+  # width, but the rules of its example table, on page 12 of the PDF, run across the whole text block)
+  width: text
 
 equation:
   wide_threshold: 75mm     # wider formulas switch to the 3-column table layout

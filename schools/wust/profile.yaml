@@ -146,6 +146,9 @@ table:
   space_after: 15.6pt      # 表与正文之间要有一行的间距
   symbol_widths: [30mm, 90mm, 30mm]
   row_height: 0.8cm        # 表格内指定高度设置为0.8 cm，行高值设置为最小值
+  # a table of a Word draft is as wide as the text block, centred (the user asked, 2026-12-11; the written instructions give no
+  # width; the template's sample table 4.1 is 144.5 mm of the 150 mm, left-aligned with an indent of 138 twips)
+  width: text
 
 equation:
   wide_threshold: 75mm
