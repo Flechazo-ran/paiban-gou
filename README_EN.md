@@ -73,10 +73,13 @@ Beijing Institute of Graphic Communication works out of the box: `bigc` for mast
 
 | Assistant | Installed to | Status |
 |---|---|---|
-| Claude Code | Send the install prompt; it downloads the zip itself and installs to `~/.claude/skills/paiban-gou`. Open a new conversation and it works. | tested (2026-12-10) |
-| Codex | Send the install prompt; installs to `~/.codex/skills/paiban-gou`. It finds the skill in a new conversation. By hand: `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` inside the unzipped `paiban-gou` folder. | tested (2026-12-10) |
-| WorkBuddy | Send the install prompt; installs to `~/.workbuddy/skills/paiban-gou`. Downloading the release directly can fail in China; it then downloads through the GitHub API. | tested (2026-12-10) |
-| Doubao (desktop) | Send the install prompt; installs to `~/Doubao/skills/paiban-gou`. Two conditions: 1) "本地电脑" (this computer) under the input box must be connected, otherwise it downloads in the cloud, cannot install on your computer, and asks you to reply "好了" to go on; 2) open a new conversation after it is installed. | tested (2026-12-10), with those two conditions |
+| Claude Code | Send the install prompt; it downloads the zip itself and, when tested, installed to `~/.claude/skills/paiban-gou`. Open a new conversation and it works. | tested (2026-12-11, v0.2.4) |
+| Codex | Send the install prompt; when tested, installed to `~/.codex/skills/paiban-gou`. It finds the skill in a new conversation. By hand: `mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou` inside the unzipped `paiban-gou` folder. | tested (2026-12-11, v0.2.4) |
+| WorkBuddy | Send the install prompt; when tested, installed to `~/.workbuddy/skills/paiban-gou`. Downloading the release directly can fail in China; it then downloads through the GitHub API. | tested (2026-12-11, v0.2.4) |
+| Doubao (desktop) | Send the install prompt; when tested, installed to `~/.agents/skills/paiban-gou` (an earlier run used `~/Doubao/skills/paiban-gou`). Two conditions: 1) "本地电脑" (this computer) under the input box must be connected, otherwise it downloads in the cloud, cannot install on your computer, and asks you to reply "好了" to go on; 2) open a new conversation after it is installed. | tested (2026-12-11, v0.2.4), with those two conditions |
+| DeepSeek Harness (`dsh`) | Send the install prompt; when tested, installed to `~/.dsh/skills/paiban-gou`. Tested with dsh 0.2.2-rc.5 and the official DeepSeek model deepseek-flash. | tested (2026-12-11, v0.2.4) |
+
+The 2026-12-11 round used v0.2.4: each assistant formatted the BIGC professional-degree thesis and the WUST academic-master's thesis once, and the output and the check report were identical to running the program directly. Assistants change their install folders; the table gives where they installed it when tested, so go by what the assistant reports.
 
 How to tell paiban-gou is in use: the reply starts with "交给我，汪" or mentions paiban-gou. In the test, Doubao without paiban-gou installed did not say so; it wrote its own script and formatted the thesis against paiban-gou's rules. If you do not see that line, ask the assistant to confirm paiban-gou is installed.
 

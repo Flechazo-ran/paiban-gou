@@ -156,4 +156,6 @@ paiban-gou check 某篇论文.docx --school "<用户说的学校和学位>" -o �
 最省事的办法是对助手说：「请下载 https://github.com/Flechazo-ran/paiban-gou/releases/latest/download/paiban-gou.zip ，解压后把里面的 paiban-gou 文件夹安装为本地 Skill。」zip 里只有运行要用的文件，助手把解压出的文件夹放进自己的 skills 目录。要手动装，下载并解压后在 `paiban-gou` 文件夹里运行，目录名必须叫 `paiban-gou`：
 
 - Claude Code：`mkdir -p ~/.claude/skills && ln -s "$(pwd)" ~/.claude/skills/paiban-gou`
-- Codex：`mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou`，新开对话后会自己找到。2026-12-10 实测过。
+- Codex：`mkdir -p ~/.codex/skills && ln -s "$(pwd)" ~/.codex/skills/paiban-gou`，新开对话后会自己找到。2026-12-11 实测过。
+
+各家助手的安装目录会变，以助手自己报告的为准。2026-12-11 实测（v0.2.4）时装到了：Claude Code `~/.claude/skills/paiban-gou`，Codex `~/.codex/skills/paiban-gou`，豆包 `~/.agents/skills/paiban-gou`，WorkBuddy `~/.workbuddy/skills/paiban-gou`，DeepSeek Harness（`dsh`）`~/.dsh/skills/paiban-gou`。
