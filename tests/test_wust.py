@@ -134,6 +134,26 @@ def test_the_style_sheet_writes_multiples_named_fonts_and_the_optional_styles(wu
     assert _style(doc, "ThesisAbstractBodyMath") is not None
 
 
+def test_the_contents_indents_of_levels_2_and_3_are_the_templates_own_absolute_values(wust):
+    """The written instructions give none; the template's styles.xml has toc 2 left=210 and toc 3 left=420 (10.5 pt and 21 pt)."""
+    toc = {level: wust.styles[f"toc_{level}"] for level in (1, 2, 3)}
+    assert toc[1].left_indent is None
+    assert [toc[level].left_indent.twips() for level in (2, 3)] == [210, 420]
+    assert not toc[2].left_indent.is_chars and not toc[3].left_indent.is_chars  # absolute, not in characters
+    assert all(toc[level].size == 12 and toc[level].line.__class__ is LineMultiple and toc[level].line.line == 300 for level in (1, 2, 3))
+    doc = new_document()
+    build_styles(doc, wust)
+    ind = {sid: _style(doc, sid).find(f"{W}pPr/{W}ind") for sid in ("TOC1", "TOC2", "TOC3")}
+    assert ind["TOC1"] is None
+    assert [(ind[sid].get(W + "left"), ind[sid].get(W + "leftChars")) for sid in ("TOC2", "TOC3")] == [("210", None), ("420", None)]
+
+
+def test_bigc_keeps_the_contents_indents_of_the_written_rule():
+    """北京印刷学院规范 4.5: 二级目录项左缩进 2 字符，三级 4 字符."""
+    profile = load_profile("bigc")
+    assert [(profile.styles[f"toc_{n}"].left_indent.value, profile.styles[f"toc_{n}"].left_indent.is_chars) for n in (2, 3)] == [(2, True), (4, True)]
+
+
 def test_bigc_has_none_of_the_optional_styles():
     doc = new_document()
     build_styles(doc, load_profile("bigc"))
