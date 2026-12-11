@@ -393,6 +393,9 @@ class TableCfg(_Model):
     #: page when it does not fit); a longer one breaks where the page ends and is made into 续表 afterwards.
     #: 1 keeps every table that fits on a page together, as a school that forbids splitting such a table asks.
     keep_whole_up_to: float = 0.25
+    #: "keep": a table of a Word draft keeps its own width; "text": it is made as wide as the text block (the page width
+    #: less the margins and the gutter), its columns scaled in proportion, centred, no indent
+    width: Literal["keep", "text"] = "keep"
 
     @model_validator(mode="after")
     def _check_share(self):
