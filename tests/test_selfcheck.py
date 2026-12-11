@@ -14,13 +14,13 @@ def test_selfcheck_reports_wrong_section_count_header_and_format(built_sample):
     work, profile, result = built_sample
     plans = list(result.plans)
     problems = selfcheck(work / "thesis.docx", profile, plans[:-1], result.lists)
-    assert any("节数是 14，应为 13" in p for p in problems)
+    assert any("节数是 15，应为 14" in p for p in problems)
 
-    plans[1] = dataclasses.replace(plans[1], header_right="别的")
-    plans[7] = dataclasses.replace(plans[7], num_fmt="upperRoman")
+    plans[2] = dataclasses.replace(plans[2], header_right="别的")
+    plans[8] = dataclasses.replace(plans[8], num_fmt="upperRoman")
     problems = selfcheck(work / "thesis.docx", profile, plans, result.lists)
-    assert any("第 2 节的页眉" in p for p in problems)
-    assert any("第 8 节的页码格式不是 upperRoman" in p for p in problems)
+    assert any("第 3 节的页眉" in p for p in problems)
+    assert any("第 9 节的页码格式不是 upperRoman" in p for p in problems)
 
 
 def test_selfcheck_reports_unreadable_files(built_sample, tmp_path):
@@ -46,9 +46,9 @@ def tamper(src, dst, part, edit):
 def test_plain_text_page_in_a_footer_is_not_a_page_field(built_sample, tmp_path):
     work, profile, result = built_sample
     fake = lambda xml: re.sub(r"<w:p>.*</w:p>", '<w:p><w:r><w:t>PAGE</w:t></w:r></w:p>', xml, flags=re.S)  # noqa: E731
-    path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/footer1.xml", fake)
+    path = tamper(work / "thesis.docx", tmp_path / "a.docx", "word/footer2.xml", fake)
     problems = selfcheck(path, profile, result.plans, result.lists)
-    assert problems == ["第 1 节的页脚没有完整的 PAGE 域（begin、separate、end）"]
+    assert problems == ["第 2 节的页脚没有完整的 PAGE 域（begin、separate、end）"]
 
 
 def test_page_field_without_end_is_incomplete(built_sample, tmp_path):

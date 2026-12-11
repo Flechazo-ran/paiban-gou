@@ -522,8 +522,8 @@ def _collect_notices(doc, notices: list[str], blocks: list[etree._Element], stru
     cover = [b for b in structure_blocks[:classifier.cover_blocks] if b.text.strip()]
     if cover:
         notices.append(f"初稿开头第 1～{classifier.cover_blocks} 个块（从「{cover[0].text.strip()}」开始）"
-                       "当作封面、题名页，没有排进论文。给了学校模板（--template）时封面用模板的，"
-                       "否则请用学校的封面模板另做，交稿时放在最前面。")
+                       "当作封面、题名页，没有排进论文，论文第 1 页留封面空白页。给了学校模板（--template）时封面用模板的，"
+                       "放进单独的文件；否则请用学校的封面另做，放进这张空白页。")
     front_blocks = journal_front_blocks(blocks, [b.role for b in structure_blocks], classifier.toc_members)
     if front_blocks:
         notices.append(journal_front_message(front_blocks))

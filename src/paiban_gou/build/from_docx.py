@@ -36,10 +36,10 @@ from paiban_gou.build.docx_renumber import RenumberReport, renumber
 from paiban_gou.build.docx_text import insert_text_before_first_text
 from paiban_gou.build.docx_package import drop_old_parts, drop_unreferenced_relationships, verify_package
 from paiban_gou.build.from_markdown import BuildResult
-from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, finish_front, prepare
+from paiban_gou.build.front_matter import Pages, finish_front, prepare
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
-from paiban_gou.layout.declaration import add_declaration
+from paiban_gou.layout.declaration import add_blank_pages, add_declaration_page
 from paiban_gou.layout.footnotes import _AFTER_FOOTNOTE_PR
 from paiban_gou.layout.package import save_document
 from paiban_gou.layout.sections import SectionPlan, close_section, plan_section
@@ -87,7 +87,6 @@ class _Part:
     header: str
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
-    grid: object = None  # the declaration copied from them: the section whose grid it was laid out on (sectPr)
 
 
 def _check_structure(structure: Structure, blocks: list[etree._Element]) -> None:
@@ -249,7 +248,7 @@ class _Builder:
     def __init__(self, doc, profile: Profile, styles: StyleMap, labels: dict[int, str]):
         self.doc, self.profile, self.styles, self.labels = doc, profile, styles, labels
         self.warnings: list[BuildWarning] = []
-        self.pages = Pages()  # the cover and the declaration copied from the draft or the template
+        self.pages = Pages()  # the cover and the declaration of the draft or the template: they go to a file of their own
         self.reference_count = 0
         self.emitted: Counter = Counter()  # block index -> how often it was put into the body
         self.last_tag = ""  # tag of the last block-level element that was put (two tables must not touch)
@@ -652,6 +651,12 @@ def missing_parts(profile: Profile, front: dict[str, list[Item]], units: list[_U
     return out
 
 
+def _declaration(builder: "_Builder") -> None:
+    """The declaration: the user's own wording from the profile, otherwise blank pages for the school's."""
+    pages = builder.pages
+    add_declaration_page(builder.doc, builder.profile, pages.own_declaration, pages.declaration_pages)
+
+
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]], units: list[_Unit],
                 lists: list[str]) -> list[_Part]:
     parts: list[_Part] = []
@@ -659,13 +664,12 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
     for unit in units:
         by_key.setdefault(unit.key, []).append(unit)
 
+    # the cover is never written by the program: a blank page of its own section (no header, no page number)
+    parts.append(_Part("cover", "", lambda: add_blank_pages(builder.doc), False))
     for key in profile.front_order:
         header = profile.part_header(key)
-        if key == "declaration" and builder.pages.declaration_in_file:
-            continue  # it went into the cover file with the cover
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               builder.pages.declaration_setup))
+            parts.append(_Part("cover", header, lambda: _declaration(builder), False))
         elif key in ("abstract", "abstract_en"):
             if not front.get(key) and key not in builder.fill:
                 continue  # nothing of it in the draft and no placeholder (--partial): the missing part was reported before
@@ -706,9 +710,7 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[Item]
             if "acknowledgement" in builder.fill:
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
-            parts.append(_Part("body", profile.part_header("declaration"),
-                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               builder.pages.declaration_setup))
+            parts.append(_Part("body", profile.part_header("declaration"), lambda: _declaration(builder), False))
     return parts
 
 
@@ -785,8 +787,8 @@ def _save_checked(doc, output: Path, profile: Profile, plans: list[SectionPlan],
 
 def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists: list[str] | None = None,
                     partial: bool = False, template: Path | None = None) -> DocxBuildResult:
-    """``template``: the school's template; its cover and declaration page are copied in when the draft has none of
-    its own (build.front_matter)."""
+    """``template``: the school's template; its cover and declaration page go to a file of their own when the draft
+    has none of its own (build.front_matter)."""
     refuse_overwrite(output, structure_path)
     structure = load_structure(structure_path)
     source = resolve_source(structure, structure_path)
@@ -872,13 +874,11 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
     drop_old_parts(doc)
 
     builder = _Builder(doc, profile, styles, labels)
-    builder.pages = prepare(doc, template=template, draft=source,
-                            own_declaration=not declaration_placeholders(profile),
-                            declaration_in_front=profile.declaration_in_front)
-    if builder.pages.cover_source is not None:  # the dropped start of the draft is not "no cover" any more
+    builder.pages = prepare(template=template, draft=source, own_declaration=not declaration_placeholders(profile))
+    if builder.pages.cover is not None:  # the dropped start of the draft is not "no cover" any more
         dropped = [w for w in warnings if w.kind == "cover"]
         warnings = [w for w in warnings if w.kind != "cover"]
-        if dropped and builder.pages.cover_source[0] == "模板":
+        if dropped and builder.pages.cover[0] == "模板":
             warnings.append(BuildWarning("cover", "初稿开头这几块不像填好的封面，没有排进副本，封面用的是模板的",
                                          dropped[0].location))
     warnings += [BuildWarning(kind, message) for kind, message in builder.pages.notes]
@@ -900,8 +900,6 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
         section = close_section(doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
-        if part.grid is not None:
-            apply_setup(section._sectPr, part.grid, tags=("docGrid",))
         plans.append(plan)
 
     wrong = sorted(i.index for i in kept if i.index not in omitted and builder.emitted[i.index] != 1)
@@ -915,9 +913,9 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
 
     apply_settings(doc, profile)
     _restore_note_settings(doc, old_settings)
-    if builder.pages.layout_source is not None and builder.pages.layout_source is not doc:
-        apply_layout(doc, builder.pages.layout_source)
-    front = finish_front(builder.pages, doc, output, builder.warnings)
+    reminders: list[str] = []
+    front = finish_front(builder.pages, doc, output, builder.warnings, reminders,
+                         declaration_in_front=profile.declaration_in_front)
     drop_unreferenced_relationships(doc.part, doc.element)
     settings_part = next(rel.target_part for rel in doc.part.rels.values() if rel.reltype == RT.SETTINGS)
     drop_unreferenced_relationships(settings_part, settings_part.element)
@@ -926,4 +924,4 @@ def build_from_docx(structure_path: Path, profile: Profile, output: Path, lists:
         front.unlink(missing_ok=True)  # the thesis was not written: no cover file without it
         front = None
     return DocxBuildResult(output, builder.warnings, plans, problems, lists, written=written, renumber=report,
-                           placeholders=[m.name for m in fill], front_file=front)
+                           placeholders=[m.name for m in fill], front_file=front, reminders=reminders)

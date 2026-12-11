@@ -49,7 +49,7 @@ def test_a_red_latex_formula_is_listed_for_a_person_other_red_text_is_an_error(e
 
 def test_a_missing_declaration_page(edited, apply_rule):
     report = apply_rule(edited(lambda d: replace_text(d, "独创性声明", "别的标题")), check_declaration)
-    assert report.codes() == ["declaration.missing"]
+    assert report.codes() == [] and report.codes(MANUAL) == ["manual.declaration_missing"]  # no longer an error
 
 
 def test_fonts_of_this_machine(docx_path, apply_rule):
@@ -110,8 +110,8 @@ def test_a_mac_without_readable_font_folders_is_unknown(monkeypatch):
 
 def test_manual_items_of_the_sample(docx_path, apply_rule):
     report = apply_rule(docx_path, add_manual_items)
-    assert sorted(report.codes(MANUAL)) == ["manual.declaration_page", "manual.header_wrap", "manual.italic",
-                                            "manual.terms", "manual.toc"]
+    assert sorted(report.codes(MANUAL)) == ["manual.blank_pages", "manual.declaration_page", "manual.header_wrap",
+                                            "manual.italic", "manual.terms", "manual.toc"]
     toc = next(f for f in report.of(MANUAL) if f.code == "manual.toc")
     assert "还没有更新" in toc.message  # the built file holds only the placeholder of the TOC field
 

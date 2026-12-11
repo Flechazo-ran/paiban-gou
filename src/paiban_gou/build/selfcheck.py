@@ -16,6 +16,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
+from paiban_gou.build.front_matter import blank_pages_of
 from paiban_gou.layout.sections import SectionPlan
 from paiban_gou.layout.styles import profile_style_ids
 from paiban_gou.layout.toc import LIST_STYLE_KEY, list_instruction
@@ -130,7 +131,8 @@ def selfcheck(path: Path, profile: Profile, plans: list[SectionPlan],
         if not any(f.instruction.strip() == wanted and _complete(f) for f in fields):
             problems.append(f"启用了「{profile.parts[key].title}」，但文档里没有完整的域 {wanted}")
     entry = profile.declaration_toc_entry
-    if entry:
+    blank = blank_pages_of(doc)
+    if entry and not (blank is not None and blank.declaration):  # blank pages are not in the contents
         if not any(f.instruction.strip().startswith(f'TC "{entry}"') and "\\l 1" in f.instruction for f in fields):
             problems.append(f"声明页缺少目录条目的 TC 域「{entry}」")
         if toc and not any("\\f" in f.instruction.split() for f in toc):

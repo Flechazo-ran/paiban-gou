@@ -1,8 +1,9 @@
 # Structure of the declaration page: titles, where the paragraphs go, the signature lines and their alignment.
-# The school's wording is NOT published with this repository. The three long paragraphs below are placeholders
-# (written in red, reported by build as a warning and by check as an error). To use the tool for a real thesis:
-# copy this folder, copy this file to declaration.yaml, replace each placeholder with the paragraph from the school
-# template, and set declaration_file in your profile.yaml to declaration.yaml (see the README).
+# The school's wording is NOT published with this repository. The three long paragraphs below are placeholders: while
+# one is left, build writes no declaration page of its own, only a blank page for it (the declaration of the draft
+# or of the template goes to a file of its own, see the README). To have the tool write the declaration into the
+# thesis: copy this folder, copy this file to declaration.yaml, replace each placeholder with the paragraph from the
+# school template, and set declaration_file in your profile.yaml to declaration.yaml (see the README).
 # kind: title, para, line (tabs + blank space).
 # title.toc_entry: text of the single TOC entry for the whole page (hidden TC field, level 1).
 # Fallback if the application ignores TC fields: delete toc_entry and write "in_toc: true" on the first title;

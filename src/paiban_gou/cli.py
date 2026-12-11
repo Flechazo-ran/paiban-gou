@@ -25,7 +25,7 @@ SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学�
 
 
 TEMPLATE_HELP = ("学校的论文模板（.docx）：初稿没有封面、声明页时用模板的（初稿自己有的，用初稿的）；"
-                 "封面原样复制成单独的文件 <输出>_封面.docx。"
+                 "封面和声明页原样放进单独的文件 <输出>_封面和声明.docx，论文里留空白页。"
                  ".doc 请先在 WPS 里另存为 .docx")
 
 
@@ -291,16 +291,16 @@ def _build(args) -> int:
         print(f"警告 {warning}", file=sys.stderr)
     if written and result.placeholders:
         print(summary(result.placeholders))
+    if written:
+        for reminder in result.reminders:
+            print(f"提醒：{reminder}")
     if result.problems:
         for problem in result.problems:
             print(f"自检未通过：{problem}", file=sys.stderr)
         if not written:
             print(f"没有写出 {result.path}（原来的文件没有动）。", file=sys.stderr)
         return 1
-    front = result.front_file
-    cover = f"封面在 {front.name}，交稿时放在论文最前面。" if front is not None else \
-        "排版副本不含封面和题名页，请用学校的封面模板另做，或者把学校模板一起给我（--template）。"
-    print(f"自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。{cover}")
+    print("自检通过。请在 WPS 或 Word 里打开，更新全部域（目录、图表清单的页码），再核对格式。")
     return 0
 
 

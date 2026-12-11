@@ -11,12 +11,12 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from paiban_gou.analyze.markdown_analyzer import MdBlock, apply_structure, parse_markdown
-from paiban_gou.build.front_matter import Pages, apply_layout, apply_setup, finish_front, prepare
+from paiban_gou.build.front_matter import Pages, finish_front, prepare
 from paiban_gou.build.inline import InlineContext, plain_text, render_inline
 from paiban_gou.build.numbering import Numbered, is_symbol_heading, number_blocks, split_appendix
 from paiban_gou.build.selfcheck import selfcheck
 from paiban_gou.errors import BuildError, refuse_overwrite
-from paiban_gou.layout.declaration import add_declaration
+from paiban_gou.layout.declaration import add_blank_pages, add_declaration_page
 from paiban_gou.layout.equations import add_equation
 from paiban_gou.layout.figures import add_caption, add_figure
 from paiban_gou.layout.footnotes import FootnoteCollector, attach_footnotes
@@ -46,7 +46,8 @@ class BuildResult:
     problems: list[str]  # failures of the minimal self-check
     lists: list[str] = field(default_factory=list)  # the figure/table/symbol lists that were built
     placeholders: list[str] = field(default_factory=list)  # parts the thesis lacks, written as red placeholders
-    front_file: Optional[Path] = None  # the cover (and the declaration right after it) as a file of its own
+    front_file: Optional[Path] = None  # the cover and the declaration of the draft or the template, as a file of their own
+    reminders: list[str] = field(default_factory=list)  # what the user does next (the blank pages), not problems
 
 
 @dataclass
@@ -102,7 +103,7 @@ class _Builder:
         self.doc = new_document()
         build_styles(self.doc, profile)
         self.warnings: list[BuildWarning] = []
-        self.pages = Pages()  # the cover and the declaration copied from the draft or the template
+        self.pages = Pages()  # the cover and the declaration of the draft or the template: they go to a file of their own
         self.collector = FootnoteCollector()
         self.ctx = InlineContext(numbered.refs, parsed_footnotes, self.collector, self.warnings, source_name)
         self.last = ""  # kind of the previous block ("table", ...)
@@ -290,7 +291,12 @@ class _Part:
     header: str
     emit: Callable[[], None]
     titled: bool = True  # starts with a level-1 title (the blank line of styles.title_spacer goes above it)
-    grid: object = None  # the declaration copied from them: the section whose grid it was laid out on (sectPr)
+
+
+def _declaration(builder: "_Builder") -> None:
+    """The declaration: the user's own wording from the profile, otherwise blank pages for the school's."""
+    pages = builder.pages
+    add_declaration_page(builder.doc, builder.profile, pages.own_declaration, pages.declaration_pages)
 
 
 def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlock]],
@@ -300,13 +306,12 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
     for u in units:
         by_key.setdefault(u.key, []).append(u)
 
+    # the cover is never written by the program: a blank page of its own section (no header, no page number)
+    parts.append(_Part("cover", "", lambda: add_blank_pages(builder.doc), False))
     for key in profile.front_order:
         header = profile.part_header(key)
-        if key == "declaration" and builder.pages.declaration_in_file:
-            continue  # it went into the cover file with the cover
         if key == "declaration":  # right after the cover: neither header nor page number
-            parts.append(_Part("cover", header, lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               builder.pages.declaration_setup))
+            parts.append(_Part("cover", header, lambda: _declaration(builder), False))
         elif key in ("abstract", "abstract_en"):
             kw_role = "keywords" if key == "abstract" else "keywords_en"
             parts.append(_Part("front", header, lambda k=key, r=kw_role: builder.abstract(
@@ -344,15 +349,13 @@ def _plan_parts(profile: Profile, builder: _Builder, front: dict[str, list[MdBlo
             if "acknowledgement" in fill:
                 parts.append(_Part("body", profile.part_header("acknowledgement"), builder.acknowledgement_placeholder))
         elif key == "declaration":
-            parts.append(_Part("body", profile.part_header("declaration"),
-                              lambda: add_declaration(builder.doc, profile, builder.warnings, builder.pages.declaration), False,
-                               builder.pages.declaration_setup))
+            parts.append(_Part("body", profile.part_header("declaration"), lambda: _declaration(builder), False))
     return parts
 
 
 def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
                         lists: list[str] | None = None, template: Path | None = None) -> BuildResult:
-    """``template``: the school's template, whose cover and declaration page are copied in (build.front_matter)."""
+    """``template``: the school's template, whose cover and declaration page go to a file of their own (build.front_matter)."""
     refuse_overwrite(output, structure_path)
     structure = load_structure(structure_path)
     source = resolve_source(structure, structure_path)
@@ -384,9 +387,7 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
     missing = find_missing(profile, set(front), have)
 
     builder = _Builder(profile, numbered, parsed.footnotes, source.name)
-    builder.pages = prepare(builder.doc, template=template, draft=None,
-                            own_declaration=not declaration_placeholders(profile),
-                            declaration_in_front=profile.declaration_in_front)
+    builder.pages = prepare(template=template, draft=None, own_declaration=not declaration_placeholders(profile))
     builder.warnings += [BuildWarning(kind, message) for kind, message in builder.pages.notes]
     builder.equation_numbers = [numbered.labels.get(b.index) for b in body_blocks if b.role == "equation"]
     builder.warnings += guess_warnings(structure, f"{source.name}:{{}}")
@@ -407,19 +408,18 @@ def build_from_markdown(structure_path: Path, profile: Profile, output: Path,
         plan = plan_section(profile, part.group, part.header, previous_group)
         previous_group = part.group
         section = close_section(builder.doc, plan, profile, last=n == len(parts) - 1, warnings=builder.warnings)
-        if part.grid is not None:
-            apply_setup(section._sectPr, part.grid, tags=("docGrid",))
         plans.append(plan)
 
     for label in dict.fromkeys([*parsed.unreferenced_footnotes, *parsed.footnotes]):
         if label not in builder.ctx.used_footnotes:
             builder.warnings.append(BuildWarning("footnote", f"脚注 [^{label}] 有定义但正文没有引用，已忽略", source.name))
     apply_settings(builder.doc, profile)
-    apply_layout(builder.doc, builder.pages.layout_source)
-    front = finish_front(builder.pages, builder.doc, output, builder.warnings)
+    reminders: list[str] = []
+    front = finish_front(builder.pages, builder.doc, output, builder.warnings, reminders,
+                         declaration_in_front=profile.declaration_in_front)
     attach_footnotes(builder.doc, builder.collector)
     output.parent.mkdir(parents=True, exist_ok=True)
     save_document(builder.doc, output)
     # a requested symbols list without its table has already stopped the build in _plan_parts
     problems = selfcheck(output, profile, plans, lists)
-    return BuildResult(output, builder.warnings, plans, problems, lists, [m.name for m in missing], front)
+    return BuildResult(output, builder.warnings, plans, problems, lists, [m.name for m in missing], front, reminders)

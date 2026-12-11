@@ -25,20 +25,22 @@ def squeeze(texts):
 
 
 def check_page_numbers(doc):
-    numbers = [footer_number(page) for page in doc]
-    assert None not in numbers, f"pages without a readable page number: {[n + 1 for n, v in enumerate(numbers) if v is None]}"
+    assert footer_number(doc[0]) is None  # page 1 is the blank cover page: no page number
+    numbers = [footer_number(page) for page in list(doc)[1:]]
+    assert None not in numbers, f"pages without a readable page number: {[n + 2 for n, v in enumerate(numbers) if v is None]}"
     kinds = [kind for kind, _ in numbers]
     front = kinds.index("arabic")
     assert set(kinds[:front]) == {"roman"} and set(kinds[front:]) == {"arabic"}, kinds
     assert [v for _, v in numbers[:front]] == list(range(1, front + 1))  # I, II, III ...
     assert [v for _, v in numbers[front:]] == list(range(1, len(numbers) - front + 1))  # 1, 2, 3 ...
-    return front
+    return front + 1  # the index of the first Arabic page in the whole document
 
 
 def check_headers(doc, plans):
-    rights = [header_right(page, LEFT) for page in doc]
-    assert None not in rights, f"pages without the school header: {[n + 1 for n, v in enumerate(rights) if v is None]}"
-    assert squeeze(rights) == squeeze([plan.header_right.replace(" ", "") for plan in plans])
+    assert header_right(doc[0], LEFT) is None  # page 1 is the blank cover page: no header
+    rights = [header_right(page, LEFT) for page in list(doc)[1:]]
+    assert None not in rights, f"pages without the school header: {[n + 2 for n, v in enumerate(rights) if v is None]}"
+    assert squeeze(rights) == squeeze([plan.header_right.replace(" ", "") for plan in plans[1:]])
 
 
 def check_chapter_titles(doc, minimum):

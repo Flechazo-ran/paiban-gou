@@ -39,13 +39,13 @@ def test_first_citation_order_has_no_gap(edited, apply_rule):
 
 
 def test_a_number_beyond_the_list(edited, apply_rule):
-    report = apply_rule(edited(lambda d: append_run(d, 83, "[13]", superscript=True)), check_citations)
+    report = apply_rule(edited(lambda d: append_run(d, 84, "[13]", superscript=True)), check_citations)
     assert report.codes() == ["citation.out_of_range"]
     assert report.of(ERROR)[0].message == "引用编号 [13] 超出文献条数（共 12 条）"
 
 
 def test_a_citation_in_a_heading(edited, apply_rule):
-    report = apply_rule(edited(lambda d: append_run(d, 22, "[1]", superscript=True)), check_citations)
+    report = apply_rule(edited(lambda d: append_run(d, 23, "[1]", superscript=True)), check_citations)
     assert report.codes() == ["citation.in_heading"]
 
 
@@ -61,12 +61,12 @@ def test_a_footnote_that_is_cited_twice_is_scanned_once(edited, apply_rule):
         note = next(n for n in root.findall(W + "footnote") if n.get(W + "id") == "1")
         note.findall(W + "p")[-1].append(parse_xml(f'<w:r {nsdecls("w")}><w:t>[2]</w:t></w:r>'))  # not a superscript
         part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
-        reference = next(r for r in block(doc, 47).iter(qn("w:r")) if r.find(qn("w:footnoteReference")) is not None)
-        block(doc, 55).append(etree.fromstring(etree.tostring(reference)))  # the same footnote again, further down
+        reference = next(r for r in block(doc, 48).iter(qn("w:r")) if r.find(qn("w:footnoteReference")) is not None)
+        block(doc, 56).append(etree.fromstring(etree.tostring(reference)))  # the same footnote again, further down
 
     report = apply_rule(edited(change), check_citations)
     assert report.codes() == ["citation.not_superscript"]
-    assert report.of(ERROR)[0].where.startswith("第 47 块")
+    assert report.of(ERROR)[0].where.startswith("第 48 块")
 
 
 def test_reference_list_numbering_and_entries(edited, apply_rule):

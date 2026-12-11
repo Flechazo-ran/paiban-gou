@@ -60,10 +60,10 @@ def run_of(path: Path, text: str):
 
 # ----- the result as a whole -----------------------------------------------------------------------
 
-def test_the_output_passes_the_self_check_and_the_package_check_and_has_twelve_sections(built_draft):
+def test_the_output_passes_the_self_check_and_the_package_check_and_has_thirteen_sections(built_draft):
     assert built_draft.result.problems == []
     assert verify_package(built_draft.output) == []
-    assert len(built_draft.result.plans) == 12 and len(Document(str(built_draft.output)).sections) == 12
+    assert len(built_draft.result.plans) == 13 and len(Document(str(built_draft.output)).sections) == 13  # the blank cover page is one
 
 
 def test_the_draft_is_never_written_and_the_output_is_a_different_file(built_draft):
@@ -83,7 +83,7 @@ def test_headings_are_numbered_again_and_the_order_follows_the_profile(built_dra
     assert headings == ["摘要", "ABSTRACT", "图清单", "表清单", "第1章  绪论", "1.1  研究背景", "1.2  研究内容", "1.2.1  研究现状",
                         "第2章  方法设计", "2.1  网络结构", "2.1.1  实验设置", "第3章  结论", "参考文献", "附录A", "网络结构参数", "致谢"]
     assert [p.header_right for p in built_draft.result.plans] == [
-        "摘要", "ABSTRACT", "目录", "图清单", "表清单", "绪论", "方法设计", "结论", "参考文献", "网络结构参数", "致谢",
+        "", "摘要", "ABSTRACT", "目录", "图清单", "表清单", "绪论", "方法设计", "结论", "参考文献", "网络结构参数", "致谢",
         "独创性声明和学位论文授权使用声明"]
 
 
@@ -298,8 +298,8 @@ def test_cover_old_toc_old_headers_and_the_old_declaration_are_gone(built_draft)
     # the bookmarks the old contents entries pointed at sit in the headings and stay (nothing links to them any more)
     assert everything.count('w:name="_Toc1"') == 1 and everything.count('w:name="_Toc2"') == 1
     assert "这是一段测试用的声明文字" in everything  # the profile's declaration
-    assert len([n for n in names if re.fullmatch(r"word/header\d+\.xml", n)]) == 12
-    assert len([n for n in names if re.fullmatch(r"word/footer\d+\.xml", n)]) == 12
+    assert len([n for n in names if re.fullmatch(r"word/header\d+\.xml", n)]) == 13
+    assert len([n for n in names if re.fullmatch(r"word/footer\d+\.xml", n)]) == 13
     assert not [n for n in names if "stylesWithEffects" in n]
 
 
@@ -478,7 +478,7 @@ def test_a_symbol_list_with_a_note_and_a_second_table_keeps_every_block_once(run
     assert paragraphs.count("表中单位均为国际单位。") == 1 and paragraphs.count("主要符号说明") == 1
     cells = [para_text(p) for t in xml_of(run.output, "word/document.xml").iter(W + "tbl") for p in t.iter(W + "p")]
     assert cells[:5] == ["符号", "含义", "单位", "N", "样本数"] and "召回率" in cells and cells.count("个") == 1
-    assert len(data_tables(run.output)) == 3 and len(run.result.plans) == 11
+    assert len(data_tables(run.output)) == 3 and len(run.result.plans) == 12
     assert [w.kind for w in run.result.warnings] == ["comment", "cover", "table", "table", "equation"]  # the two-row header and the symbol reminder
 
 
@@ -491,8 +491,8 @@ def test_a_symbol_list_that_is_switched_off_is_left_out_whole_and_says_so(run_dr
 
 def test_a_picture_and_its_caption_inside_the_abstract_stay_between_its_text_and_its_keywords(run_draft):
     run = run_draft("figure_in_abstract")
-    styles = [style_of(p) for p in output_paragraphs(run.output)][:8]
-    assert styles == ["Heading1", "ThesisBody", "ThesisBody", "ThesisFigure", "FigureCaption", "ThesisKeywords", "Heading1", "ThesisBody"]
+    styles = [style_of(p) for p in output_paragraphs(run.output)][:9]
+    assert styles == ["Normal", "Heading1", "ThesisBody", "ThesisBody", "ThesisFigure", "FigureCaption", "ThesisKeywords", "Heading1", "ThesisBody"]
     assert run.result.problems == []
 
 

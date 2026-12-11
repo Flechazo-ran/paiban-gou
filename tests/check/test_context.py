@@ -16,14 +16,15 @@ def context(path, profile, structure=None):
 def test_blocks_carry_role_chapter_section_and_place(built_sample):
     work, profile, _ = built_sample
     ctx = context(work / "thesis.docx", profile)
-    assert ctx.has_roles and len(ctx.blocks) == 94
-    chapter = ctx.blocks[20]
-    assert (chapter.index, chapter.role) == (21, "heading_1")
-    assert ctx.blocks[22].chapter == "第1章 引言"  # the nearest chapter heading, blanks collapsed
-    assert (ctx.blocks[3].section, ctx.blocks[4].section) == (1, 2)  # block 4 ends section 1
-    assert not ctx.blocks[22].in_appendix and ctx.blocks[77].in_appendix  # 附录A 的内容
-    assert not ctx.blocks[81].in_appendix  # 致谢 ends the appendix
-    assert ctx.blocks[22].where == "第 23 块「印刷品在生产过程中容易出现墨…」（第1章 引言）"
+    assert ctx.has_roles and len(ctx.blocks) == 95
+    chapter = ctx.blocks[21]
+    assert (chapter.index, chapter.role) == (22, "heading_1")
+    assert ctx.blocks[23].chapter == "第1章 引言"  # the nearest chapter heading, blanks collapsed
+    assert (ctx.blocks[0].section, ctx.blocks[1].section) == (1, 2)  # block 1 is the blank cover page, a section of its own
+    assert (ctx.blocks[4].section, ctx.blocks[5].section) == (2, 3)  # block 5 ends section 2
+    assert not ctx.blocks[23].in_appendix and ctx.blocks[78].in_appendix  # 附录A 的内容
+    assert not ctx.blocks[82].in_appendix  # 致谢 ends the appendix
+    assert ctx.blocks[23].where == "第 24 块「印刷品在生产过程中容易出现墨…」（第1章 引言）"
     assert ctx.report.roles_from == "自动识别（analyze）"
 
 
@@ -55,11 +56,11 @@ def test_a_file_the_analyzer_refuses_has_no_roles(edited, built_sample):
     _, profile, _ = built_sample
 
     def add_revision(doc):
-        paragraph = body_blocks(doc)[22]
+        paragraph = body_blocks(doc)[23]
         paragraph.append(parse_xml(
             f'<w:ins {nsdecls("w")} w:id="901" w:author="a" w:date="2026-01-01T00:00:00Z"><w:r><w:t>新</w:t></w:r></w:ins>'))
 
     ctx = context(edited(add_revision), profile)
-    assert not ctx.has_roles and len(ctx.blocks) == 94
+    assert not ctx.has_roles and len(ctx.blocks) == 95
     assert {b.role for b in ctx.blocks} == {"unknown"}
     assert ctx.report.codes(WARNING) == ["roles.unavailable"]

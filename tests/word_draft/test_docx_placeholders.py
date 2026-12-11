@@ -50,7 +50,8 @@ def after(path, title: str) -> list:
 
 
 def headers(path) -> list[str]:
-    return [s.header.paragraphs[0].text.split("\t")[1] for s in Document(str(path)).sections]
+    texts = [s.header.paragraphs[0].text for s in Document(str(path)).sections]
+    return [t.split("\t")[1] for t in texts if "\t" in t]  # the blank cover page has a header without a right part
 
 
 LISTS = ["figures", "tables"]  # the lists of the ``built_draft`` fixture, the complete draft the sections are compared with
