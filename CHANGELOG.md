@@ -2,6 +2,10 @@
 
 排版狗（paiban-gou）的主要变化。版本号遵循语义化版本。
 
+## 未发布
+
+- **学校配置按学校、学位分文件夹**：`schools/bigc/` → `schools/bigc/master/`，`schools/bigc-phd/` → `schools/bigc/phd/`，`schools/wust/` → `schools/wust/master/`，学位文件夹只用 `bachelor`、`master`、`phd`。配置名随之变成 `bigc/master`、`bigc/phd`、`wust/master`，`paiban-gou schools` 显示新名字；旧的 `--school bigc`、`bigc-phd`、`wust` 照样能用，找到对应的新配置。配置内容没变，排版结果没变。自己复制了配置、用 `--school ~/thesis/bigc/profile.yaml` 的不受影响。（#55）
+
 ## v0.2.6（2026-12-11）
 
 用户在 WPS 里对照 v0.2.4 的结果提出三件事，一并改了。

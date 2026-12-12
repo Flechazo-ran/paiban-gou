@@ -7,7 +7,7 @@
 ```text
 SKILL.md、agents/openai.yaml   给 AI 助手的 skill，在仓库根目录；改了流程要同步改 README
 src/paiban_gou/                 命令行程序
-schools/<学校名>/               学校配置
+schools/<学校id>/<学位>/        学校配置，学位是 bachelor、master 或 phd
 examples/demo/                  示例初稿和生成脚本
 examples/bigc-sample/           Markdown 示例论文
 scripts/validate_skill.py       skill 自检，只用标准库，CI 的 skill 任务运行它
@@ -19,7 +19,7 @@ docs/                           设计、计划、验收记录（写于更名前
 
 不改代码，只加一份配置（超出现有功能范围的格式要求另说，需要先开 issue 讨论）：
 
-1. 复制 `schools/bigc/` 为 `schools/<学校名>/`，目录名用小写拼音或英文缩写。
+1. 新建 `schools/<学校id>/<学位>/`，把 `schools/bigc/master/` 里的文件复制进去。学校id 用小写拼音或英文缩写（同一所学校的几份配置放在同一个学校id 下面）；学位文件夹只能叫 `bachelor`（本科）、`master`（硕士）或 `phd`（博士），`tests/test_schools.py` 会检查。配置名就是这两级文件夹名，比如 `bigc/master`，`paiban-gou schools` 里显示的也是它。一份配置文件夹里一定有 `profile.yaml`，它引用的 `declaration_file` 放在同一个文件夹里。
 2. 改 `profile.yaml`：页面、字体、页眉页码、各种样式、编号格式、目录、前后部分的顺序。字号可以写号数（小四）或磅，长度可以写 mm、cm、pt、字符；写错的键会报错并指出行号。每个参数在注释里写明出处（学校规范的第几条或模板的哪一页）。**规范和模板文字说明里写了的，以它们为准；没写的，按学位论文的一般格式，并在注释里说明。**
    `numbering.figure` / `table` / `equation` 决定编号范围：格式里有 `{chapter}`（`图{chapter}-{n}`）按章编号，每章和每个附录从 1 重新数；没有（`图{n}`、`（{n}）`）全文连续编号，附录接着正文往下数。三者各自判断，格式里一定要有 `{n}`。学校不要求公式编号时，`equation` 写 `null`（只有公式支持，图和表还不支持不编号）。注释里写明学校规范的出处（第几条）。
    `numbering.table_continued` 写续表标题的写法（`{label}` 是「表4.1」，`{number}` 是「4.1」，`{title}` 是表题文字），续表标题和表题的样式不一样时再加 `styles.table_continued`。学校规定放得下一页的表不能拆开时，`table.keep_whole_up_to` 写 1；没有规定就不写（默认 0.25，只有短表整张挪）。`table.width` 写 `text`，Word 初稿里的三线表就和版心同宽（居中，各列按原来的比例缩放）；不写是 `keep`，表格保持初稿里自己的宽度。写 `text` 要在注释里说明依据（规范或模板的示例表有多宽，或用户的要求）。
