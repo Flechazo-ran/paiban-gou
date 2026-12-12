@@ -45,7 +45,7 @@ def test_a_format_without_chapter_counts_through_the_thesis():
 
 
 def _variant(tmp_path: Path, old: str, new: str) -> Path:
-    src = schools_dir() / "bigc"
+    src = schools_dir() / "bigc" / "master"
     for name in ("profile.yaml", "declaration.example.yaml"):
         text = (src / name).read_text(encoding="utf-8")
         if name == "profile.yaml":

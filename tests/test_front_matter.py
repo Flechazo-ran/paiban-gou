@@ -25,7 +25,7 @@ from wording import says
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 ROOT = Path(__file__).resolve().parents[1]
 #: the shipped profile, whose declaration has placeholders (load_profile("bigc") is a copy with made-up wording)
-SHIPPED = ROOT / "schools" / "bigc" / "profile.yaml"
+SHIPPED = ROOT / "schools" / "bigc" / "master" / "profile.yaml"
 WORDING = "本人声明所呈交的学位论文是在导师指导下完成的。"
 
 
@@ -568,7 +568,7 @@ def test_a_declaration_right_after_the_cover_stays_where_the_template_has_it(tmp
     doc.add_paragraph("摘要")
     template = tmp_path / "wust.docx"
     doc.save(str(template))
-    out, result = build_md(tmp_path, make_figures, profile=ROOT / "schools" / "wust" / "profile.yaml", template=template)
+    out, result = build_md(tmp_path, make_figures, profile=ROOT / "schools" / "wust" / "master" / "profile.yaml", template=template)
     assert blank_sections(out) == [] and result.front_file is None
     assert tc_fields(out) == []  # the school's profile has no line of the contents for the declaration
     shown = [t for t in texts(out) if t]
@@ -577,7 +577,7 @@ def test_a_declaration_right_after_the_cover_stays_where_the_template_has_it(tmp
     blank = blank_pages_of(Document(str(out)))
     assert blank.placed == ["cover", "declaration"] and blank.at == "front" and blank.merged == [1]
     assert says(result.reminders[0], "封面和声明页已经在论文里了", "没有页眉、不编页码", "学校的目录里要列出声明页的话")
-    report = run_check(out, load_profile(ROOT / "schools" / "wust" / "profile.yaml"))
+    report = run_check(out, load_profile(ROOT / "schools" / "wust" / "master" / "profile.yaml"))
     assert not [c for c in report.codes(ERROR) if c.startswith(("declaration.", "page."))], report.markdown()
 
 

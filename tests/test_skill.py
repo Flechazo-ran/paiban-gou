@@ -123,7 +123,7 @@ def test_the_codex_default_prompt_and_name():
 def test_the_skill_does_not_list_the_schools_and_passes_the_users_words_on():
     """The list of schools lives in the profiles (paiban-gou schools); the skill must not grow with it."""
     _, body = read_skill()
-    for key in ("bigc", "bigc-phd", "wust"):
+    for key in ("bigc", "bigc-phd", "wust", "bigc/master", "bigc/phd", "wust/master"):
         assert not re.search(rf"(?<![\w-]){re.escape(key)}(?![\w-])", body), key
     assert '--school "<用户说的学校和学位>"' in body and "北京印刷学院专硕\"" not in body and "学校配置：" in body and "不自己挑学校配置" in body
 

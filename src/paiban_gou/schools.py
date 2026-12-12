@@ -33,9 +33,16 @@ class SchoolError(ProfileError):
         self.issues = [ProfileIssue("", None, message)]
 
 
+#: the folders a school's profiles are in: schools/<school>/<degree>/profile.yaml
+DEGREE_FOLDERS = ("bachelor", "master", "phd")
+
+#: keys from before the profiles were sorted by school and degree (v0.2.6 and earlier), still accepted as --school
+OLD_KEYS = {"bigc": "bigc/master", "bigc-phd": "bigc/phd", "wust": "wust/master"}
+
+
 @dataclass(frozen=True)
 class School:
-    key: str  # the folder name, also accepted as --school
+    key: str  # <school>/<degree>, the two folder names (bigc/master), also accepted as --school
     path: Path
     name: str  # the profile's name, shown to the user
     match: Optional[Match]
@@ -48,13 +55,13 @@ class School:
 
 
 def shipped() -> list[School]:
-    """The profiles in the schools folder, sorted by folder name."""
+    """The profiles in the schools folder (``<school>/<degree>/profile.yaml``), sorted by key."""
     schools = []
-    for path in sorted(_profile.schools_dir().glob("*/profile.yaml")):
+    for path in sorted(_profile.schools_dir().glob("*/*/profile.yaml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         raw = data.get("match")
-        schools.append(School(path.parent.name, path, str(data.get("name", path.parent.name)),
-                              Match.model_validate(raw) if raw else None))
+        key = f"{path.parent.parent.name}/{path.parent.name}"
+        schools.append(School(key, path, str(data.get("name", key)), Match.model_validate(raw) if raw else None))
     return schools
 
 
@@ -76,7 +83,8 @@ def _listing(schools: list[School]) -> str:
 def resolve(words: str) -> Path:
     """The profile.yaml that ``words`` names. Raises ProfileError (with what is available) when it is not clear."""
     schools = shipped()
-    exact = next((s for s in schools if s.key == words.strip()), None)
+    key = OLD_KEYS.get(words.strip(), words.strip())
+    exact = next((s for s in schools if s.key == key), None)
     if exact is not None:
         return exact.path
     text = _norm(words)

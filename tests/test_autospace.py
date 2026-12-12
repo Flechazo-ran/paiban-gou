@@ -80,7 +80,7 @@ def test_no_bigc_style_writes_autospace_elements(profile, doc, key):
 
 
 def test_the_bigc_profile_file_has_no_autospace_key(root):
-    assert "autospace" not in (root / "schools" / "bigc" / "profile.yaml").read_text(encoding="utf-8")
+    assert "autospace" not in (root / "schools" / "bigc" / "master" / "profile.yaml").read_text(encoding="utf-8")
 
 
 def test_derived_text_and_reference_styles_have_no_autospace_elements(doc):

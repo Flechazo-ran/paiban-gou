@@ -145,7 +145,7 @@ def check_roles(skill: str, readme: str) -> None:
 
 #: what the zip a user downloads must hold, and folders it must leave out (scripts/build_skill_zip.py)
 ZIP_NEEDS = ("SKILL.md", "agents/openai.yaml", "pyproject.toml", "uv.lock", "README.md", "LICENSE",
-             "src/paiban_gou/cli.py", "schools/bigc/profile.yaml")
+             "src/paiban_gou/cli.py", "schools/bigc/master/profile.yaml")
 ZIP_LEAVES_OUT = ("tests/", "docs/", "ci/", "scripts/", "examples/", "assets/", ".github/")
 
 

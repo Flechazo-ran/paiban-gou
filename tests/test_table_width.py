@@ -27,7 +27,7 @@ def widths(tbl):
     return [int(c.get(W + "w")) for c in tbl.find(W + "tblGrid")]
 
 
-@pytest.fixture(scope="module", params=["wust", "bigc"])
+@pytest.fixture(scope="module", params=["wust/master", "bigc/master"])
 def profile(request):
     return load_profile(ROOT / "schools" / request.param / "profile.yaml")
 
@@ -73,8 +73,8 @@ def test_a_floating_table_and_a_table_without_a_grid_are_left_alone(profile):
 def test_the_width_option_takes_keep_or_text_only(tmp_path):
     import shutil
 
-    shutil.copy(ROOT / "schools" / "wust" / "declaration.example.yaml", tmp_path / "declaration.example.yaml")
-    text = (ROOT / "schools" / "wust" / "profile.yaml").read_text(encoding="utf-8")
+    shutil.copy(ROOT / "schools" / "wust" / "master" / "declaration.example.yaml", tmp_path / "declaration.example.yaml")
+    text = (ROOT / "schools" / "wust" / "master" / "profile.yaml").read_text(encoding="utf-8")
     assert "  width: text\n" in text
     bad = tmp_path / "profile.yaml"
     bad.write_text(text.replace("  width: text\n", "  width: wide\n"), encoding="utf-8")

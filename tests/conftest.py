@@ -28,8 +28,8 @@ def copy_school_with_fake_declaration(src: Path, dest: Path) -> Path:
 def _fake_schools() -> Path:
     folder = Path(tempfile.mkdtemp(prefix="paiban-gou-schools-"))
     atexit.register(shutil.rmtree, folder, ignore_errors=True)
-    for school in sorted((ROOT / "schools").glob("*/profile.yaml")):
-        copy_school_with_fake_declaration(school.parent, folder / school.parent.name)
+    for school in sorted((ROOT / "schools").glob("*/*/profile.yaml")):
+        copy_school_with_fake_declaration(school.parent, folder / school.parent.parent.name / school.parent.name)
     return folder
 
 
@@ -43,7 +43,7 @@ _profile.schools_dir = lambda: FAKE_SCHOOLS
 @pytest.fixture(scope="session")
 def fake_school_profile() -> Path:
     """The ``profile.yaml`` of ``bigc`` with made-up declaration text (a path usable as ``--school``)."""
-    return FAKE_SCHOOLS / "bigc" / "profile.yaml"
+    return FAKE_SCHOOLS / "bigc" / "master" / "profile.yaml"
 
 
 @pytest.fixture(scope="session")

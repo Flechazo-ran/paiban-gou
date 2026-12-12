@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
                                      description="核对排版副本里的文字和初稿一致（顺序、单元格都核对），有差异时退出码是 1")
     parser.add_argument("structure")
     parser.add_argument("output")
-    parser.add_argument("--school", default="bigc")
+    parser.add_argument("--school", default="bigc/master")
     parser.add_argument("--lists", help="build 时用的 --lists（和 structure.json 里的不同时才需要）")
     args = parser.parse_args(argv)
     lists = [x for x in args.lists.split(",") if x] if args.lists is not None else None
