@@ -74,7 +74,7 @@ def test_load_bigc():
 
 
 def _write_variant(tmp_path: Path, old: str, new: str) -> Path:
-    src = schools_dir() / "bigc"
+    src = schools_dir() / "bigc" / "master"
     for f in ("profile.yaml", "declaration.example.yaml"):
         text = (src / f).read_text(encoding="utf-8")
         if f == "profile.yaml":
@@ -129,7 +129,7 @@ def test_numbering_placeholder_check(tmp_path):
 
 
 def test_declaration_title_cannot_use_both_toc_entry_and_in_toc(tmp_path):
-    src = schools_dir() / "bigc"
+    src = schools_dir() / "bigc" / "master"
     (tmp_path / "profile.yaml").write_text((src / "profile.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     text = (src / "declaration.example.yaml").read_text(encoding="utf-8")
     old = "{kind: title, text: 独创性声明, toc_entry: 独创性声明和学位论文授权使用声明}"
@@ -150,7 +150,7 @@ def test_unknown_school_error_names_the_school_and_lists_the_available_ones():
 
     with pytest.raises(ProfileError) as exc:
         load_profile("bgic")
-    assert "找不到学校「bgic」" in str(exc.value) and "bigc：北京印刷学院硕士学位论文" in str(exc.value)
+    assert "找不到学校「bgic」" in str(exc.value) and "bigc/master：北京印刷学院硕士学位论文" in str(exc.value)
 
 
 def test_equation_min_number_width_replaces_table_widths(tmp_path):

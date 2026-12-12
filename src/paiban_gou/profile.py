@@ -681,7 +681,7 @@ def _validate(model, path: Path, text: str):
 
 
 def schools_dir() -> Path:
-    """Directory that holds ``<school>/profile.yaml``.
+    """Directory that holds ``<school>/<degree>/profile.yaml`` (degree: bachelor, master or phd).
 
     A wheel ships it as package data (``paiban_gou/schools``); a source
     checkout keeps it next to ``src``.
@@ -693,7 +693,7 @@ def schools_dir() -> Path:
 
 
 def load_profile(school: str | Path) -> Profile:
-    """Load a profile by its folder name (``bigc``), by plain words (``北京印刷学院专硕``, see paiban_gou.schools)
+    """Load a profile by its key (``bigc/master``, or an old one such as ``bigc``), by plain words (``北京印刷学院专硕``, see paiban_gou.schools)
     or by path to a profile.yaml."""
     candidate = Path(school)
     if candidate.suffix in (".yaml", ".yml"):

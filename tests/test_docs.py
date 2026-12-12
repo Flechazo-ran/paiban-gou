@@ -42,7 +42,7 @@ def test_every_command_in_the_readme_exists():
 
 def test_contributing_says_how_to_add_a_school_and_what_not_to_commit():
     text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    for needle in ("schools/bigc/", "declaration.example.yaml", "uv run pytest", "Conventional Commits", "不要提交", ".docx"):
+    for needle in ("schools/bigc/master/", "schools/<学校id>/<学位>/", "declaration.example.yaml", "uv run pytest", "Conventional Commits", "不要提交", ".docx"):
         assert needle in text, needle
 
 

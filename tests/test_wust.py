@@ -33,7 +33,7 @@ def wust():
 
 def _write_variant(tmp_path, edit) -> "Path":
     """A copy of the wust profile with ``edit(data)`` applied to its YAML."""
-    src = schools_dir() / "wust"
+    src = schools_dir() / "wust" / "master"
     data = yaml.safe_load((src / "profile.yaml").read_text(encoding="utf-8"))
     edit(data)
     (tmp_path / "declaration.example.yaml").write_text((src / "declaration.example.yaml").read_text(encoding="utf-8"), encoding="utf-8")

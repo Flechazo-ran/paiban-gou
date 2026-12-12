@@ -53,7 +53,7 @@ def test_the_demo_goes_through_format_as_the_readme_says(tmp_path, capsys):
 
     source = tmp_path / "示例初稿.docx"
     shutil.copy(DOCX, source)
-    shipped = str(ROOT / "schools" / "bigc" / "profile.yaml")  # the conftest swaps "bigc" for a copy with a fake declaration
+    shipped = str(ROOT / "schools" / "bigc" / "master" / "profile.yaml")  # the conftest swaps "bigc" for a copy with a fake declaration
     assert main(["format", str(source), "--school", shipped]) == 4  # the one uncertain block is built as guessed
     out, err = capsys.readouterr()
     assert "实验设置" in out and "[guess]" in err

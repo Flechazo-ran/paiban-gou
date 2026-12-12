@@ -31,10 +31,10 @@ def test_the_wheel_carries_the_school_files_and_the_metadata(wheel):
     with zipfile.ZipFile(wheel) as z:
         names = z.namelist()
         meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode("utf-8")
-    assert "paiban_gou/schools/bigc/profile.yaml" in names
-    assert "paiban_gou/schools/bigc/declaration.example.yaml" in names
-    assert "paiban_gou/schools/bigc-phd/profile.yaml" in names
-    assert "paiban_gou/schools/bigc-phd/declaration.example.yaml" in names
+    assert "paiban_gou/schools/bigc/master/profile.yaml" in names
+    assert "paiban_gou/schools/bigc/master/declaration.example.yaml" in names
+    assert "paiban_gou/schools/bigc/phd/profile.yaml" in names
+    assert "paiban_gou/schools/bigc/phd/declaration.example.yaml" in names
     assert "paiban_gou/check/runner.py" in names
     assert "paiban_gou/build/from_docx.py" in names  # a .gitignore line such as "build/" would silently drop this package
     assert not any(n.startswith(("trial", "北京印刷学院")) or n.endswith((".docx", ".pdf")) for n in names)
@@ -66,7 +66,7 @@ def test_the_skill_zip_holds_only_what_runs_and_runs(root, tmp_path):
     assert all(n.startswith("paiban-gou/") for n in names)
     inside = {n.split("/", 1)[1] for n in names}
     for needed in ("SKILL.md", "agents/openai.yaml", "pyproject.toml", "uv.lock", "README.md", "LICENSE",
-                   "src/paiban_gou/cli.py", "schools/wust/profile.yaml"):
+                   "src/paiban_gou/cli.py", "schools/wust/master/profile.yaml"):
         assert needed in inside, needed
     assert not [n for n in inside if n.startswith(("tests/", "docs/", "scripts/", "examples/", "assets/", "ci/", "."))]
     assert not [n for n in inside if "__pycache__" in n or n.endswith((".pyc", ".docx", ".pdf"))]
