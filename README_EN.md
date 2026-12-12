@@ -67,7 +67,7 @@ Next to the draft `format` leaves only what you hand in: `thesis_排版.docx` (w
 
 ## Schools
 
-Beijing Institute of Graphic Communication works out of the box: `bigc` for master's theses (academic and professional degree) and `bigc-phd` for doctoral theses. Wuhan University of Science and Technology: `wust` for academic master's theses in science and engineering. `--school` also takes the school and degree in plain Chinese (北京印刷学院博士, 武科大学硕); when the words fit more than one profile it stops and asks. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Beijing Institute of Graphic Communication works out of the box: `bigc/master` for master's theses (academic and professional degree) and `bigc/phd` for doctoral theses. Wuhan University of Science and Technology: `wust/master` for academic master's theses in science and engineering. `--school` also takes the school and degree in plain Chinese (北京印刷学院博士, 武科大学硕); when the words fit more than one profile it stops and asks. The keys of v0.2.6 and earlier (`bigc`, `bigc-phd`, `wust`) still work. Is your school missing? Copy a profile and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## AI assistants
 
@@ -93,4 +93,4 @@ It does not change your text. It cannot promise your thesis passes the school's 
 
 ## Layout, changelog, license
 
-`SKILL.md` and `agents/openai.yaml` are in the repository root, so the repository itself is the skill. Code is in `src/paiban_gou/`, school profiles in `schools/`. See [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE).
+`SKILL.md` and `agents/openai.yaml` are in the repository root, so the repository itself is the skill. Code is in `src/paiban_gou/`, school profiles in `schools/<school>/<degree>/` (degree: `bachelor`, `master` or `phd`). See [CHANGELOG.md](CHANGELOG.md). [MIT](LICENSE).

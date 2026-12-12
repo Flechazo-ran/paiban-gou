@@ -120,7 +120,7 @@ Word 初稿是在原文件的副本上改的，保留图片、表格、公式（
 
 ## 两种输入
 
-`--school` 直接写学校和学位，比如 `--school 武科大学硕`、`--school 北京印刷学院专硕`、`--school 北印博士`，也可以写配置名（`bigc`、`bigc-phd`、`wust`）；有哪些用 `paiban-gou schools` 看。程序第一行会打印它用的是哪份配置。学校有几种配置、你没说学位时，它会停下问你，不会猜。学校模板用 `--template 模板.docx` 给，见「封面和声明页」。
+`--school` 直接写学校和学位，比如 `--school 武科大学硕`、`--school 北京印刷学院专硕`、`--school 北印博士`，也可以写配置名（`bigc/master`、`bigc/phd`、`wust/master`；v0.2.6 以前的 `bigc`、`bigc-phd`、`wust` 照样能用）；有哪些用 `paiban-gou schools` 看。程序第一行会打印它用的是哪份配置。学校有几种配置、你没说学位时，它会停下问你，不会猜。学校模板用 `--template 模板.docx` 给，见「封面和声明页」。
 
 ### Markdown
 
@@ -212,15 +212,15 @@ paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 初稿_排版过
 
 | 学校和学位 | 配置名 | `--school` 也可以写 |
 |---|---|---|
-| 北京印刷学院硕士学位论文（学术学位、专业学位） | `bigc` | 北京印刷学院专硕、北印学硕、BIGC 硕士 |
-| 北京印刷学院博士学位论文（学术学位、专业学位） | `bigc-phd` | 北京印刷学院博士、北印专博 |
-| 武汉科技大学学术型硕士学位论文（理工类） | `wust` | 武汉科技大学、武科大学硕 |
+| 北京印刷学院硕士学位论文（学术学位、专业学位） | `bigc/master` | 北京印刷学院专硕、北印学硕、BIGC 硕士 |
+| 北京印刷学院博士学位论文（学术学位、专业学位） | `bigc/phd` | 北京印刷学院博士、北印专博 |
+| 武汉科技大学学术型硕士学位论文（理工类） | `wust/master` | 武汉科技大学、武科大学硕 |
 
 北京印刷学院的学术学位、专业学位硕士模板，除封面外格式完全一样，所以共用一份配置；博士模板只有页眉左侧写「北京印刷学院博士学位论文」，其余格式和硕士相同。封面排版狗不生成，学术学位、专业学位封面的区别（「学科名称」和「专业学位类别」）要你在学校的封面模板里填。
 
 武汉科技大学的配置按学校的《学术型硕士论文编排式样（理工类）》做，取值和处理口径见 [docs/specs/2026-12-09-wust-profile.md](docs/specs/2026-12-09-wust-profile.md)。和北印不同的地方：声明页紧跟封面、不编页码；页眉只在正文，居中写「武汉科技大学硕士学位论文」；正文 1.25 倍行距；图表编号写成「图3.1」，公式写成「(2-1)」；致谢在参考文献前面；附录写成「附录1标题」；每个一级标题上方空一行小四。封面和声明页在论文里留空白页，见「封面和声明页」。
 
-**你们学校不在列表里？抄一份配置提个 PR，就有了你们学校的排版狗。** 一所学校、一种学位类型对应一份配置，只要格式要求在现有功能范围内，不需要改代码（超出的，比如奇偶页不同页眉、双语目录，要加代码）。步骤和规矩见 [CONTRIBUTING.md](CONTRIBUTING.md)：复制 `schools/bigc/` 为 `schools/<学校名>/`，改 `profile.yaml`，运行 `uv run pytest`，测试会用示例论文按你的配置生成文档，再用同一份配置检查，要求零错误。
+**你们学校不在列表里？抄一份配置提个 PR，就有了你们学校的排版狗。** 一所学校、一种学位类型对应一份配置，放在 `schools/<学校id>/<学位>/`（学位是 `bachelor`、`master`、`phd`），只要格式要求在现有功能范围内，不需要改代码（超出的，比如奇偶页不同页眉、双语目录，要加代码）。步骤和规矩见 [CONTRIBUTING.md](CONTRIBUTING.md)：复制 `schools/bigc/master/` 为 `schools/<学校id>/<学位>/`，改 `profile.yaml`，运行 `uv run pytest`，测试会用示例论文按你的配置生成文档，再用同一份配置检查，要求零错误。
 
 ## 支持哪些 AI 助手
 
@@ -286,7 +286,7 @@ paiban-gou check 初稿_排版.docx --school 武科大学硕 -o 初稿_排版过
 
 不想每次都带模板，也可以把声明原文写进一份自己的配置，做一次就行。写了原文的配置，声明页由程序按配置写进论文（这时不再留声明页的空白页，模板和初稿里的声明页也不用了）。原文要填全：有一段还是占位，就当没填，留空白页：
 
-1. 取得仓库里的 `schools/bigc/` 文件夹（博士论文用 `schools/bigc-phd/`，武汉科技大学用 `schools/wust/`；在下载的 zip 解压出的 `paiban-gou` 文件夹里就有，也可以克隆仓库），复制到你自己的位置，比如 `~/thesis/bigc/`。
+1. 取得仓库里的 `schools/bigc/master/` 文件夹（博士论文用 `schools/bigc/phd/`，武汉科技大学用 `schools/wust/master/`；在下载的 zip 解压出的 `paiban-gou` 文件夹里就有，也可以克隆仓库），复制到你自己的位置，比如 `~/thesis/bigc/`。
 2. 在这个副本里，把 `declaration.example.yaml` 复制成 `declaration.yaml`。文件是 YAML：每个 `text:` 后面的【请从学校模板复制……见 README】换成括号里说的那一段。
 3. 打开副本里的 `profile.yaml`，把最后一行 `declaration_file: declaration.example.yaml` 改成 `declaration_file: declaration.yaml`。
 4. 之后每条命令都用副本的配置：`--school ~/thesis/bigc/profile.yaml`。
@@ -298,9 +298,10 @@ paiban-gou/
 ├── SKILL.md                 # 给 AI 助手的工作流程和硬性约束（仓库根目录，下载即是 Skill）
 ├── agents/openai.yaml       # Codex 展示名和默认提示词
 ├── src/paiban_gou/          # 命令行程序：analyze、build、check、layout、math
-├── schools/bigc/            # 北京印刷学院硕士的格式配置和声明页结构
-├── schools/bigc-phd/        # 北京印刷学院博士，和 bigc 只差页眉左侧文字
-├── schools/wust/            # 武汉科技大学学术型硕士（理工类）
+├── schools/                 # 学校配置，schools/<学校id>/<学位>/（学位：bachelor、master、phd）
+│   ├── bigc/master/         # 北京印刷学院硕士的格式配置和声明页结构
+│   ├── bigc/phd/            # 北京印刷学院博士，和 bigc/master 只差页眉左侧文字
+│   └── wust/master/         # 武汉科技大学学术型硕士（理工类）
 ├── examples/
 │   ├── demo/                # 示例初稿和生成它的脚本
 │   └── bigc-sample/         # Markdown 示例论文
