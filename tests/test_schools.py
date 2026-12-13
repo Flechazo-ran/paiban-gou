@@ -9,10 +9,6 @@ from paiban_gou.profile import ProfileError, load_profile
 from paiban_gou.schools import DEGREE_FOLDERS, OLD_KEYS, resolve, shipped
 
 
-#: key -> the ``school`` the profile itself says (the profile files were moved, not changed)
-PROFILE_SCHOOL = {"bigc/master": "bigc", "bigc/phd": "bigc-phd", "wust/master": "wust"}
-
-
 def key_of(path: Path) -> str:
     return f"{path.parent.parent.name}/{path.parent.name}"
 
@@ -27,7 +23,7 @@ def key_of(path: Path) -> str:
 ])
 def test_plain_words_find_the_profile(words, key):
     assert key_of(resolve(words)) == key
-    assert load_profile(words).school == PROFILE_SCHOOL[key]
+    assert load_profile(words).school == key
 
 
 @pytest.mark.parametrize("old, key", sorted(OLD_KEYS.items()))
@@ -50,6 +46,18 @@ def test_a_path_to_a_copied_profile_is_still_a_path(tmp_path, root):
     assert load_profile(str(mine / "profile.yaml")).name.startswith("我的副本 ")
 
 
+@pytest.mark.parametrize("old", sorted(OLD_KEYS))
+def test_a_copied_profile_that_still_says_the_old_school_loads(old, tmp_path, root):
+    """A copy made from v0.2.6 or earlier says ``school: bigc``; school is only shown to the user, so it still loads."""
+    import shutil
+
+    mine = tmp_path / "mine"
+    shutil.copytree(root / "schools" / OLD_KEYS[old], mine)
+    text = (mine / "profile.yaml").read_text(encoding="utf-8")
+    (mine / "profile.yaml").write_text(text.replace(f"\nschool: {OLD_KEYS[old]}\n", f"\nschool: {old}\n", 1), encoding="utf-8")
+    assert load_profile(mine / "profile.yaml").school == old
+
+
 def test_the_shipped_profiles_are_the_three_and_find_their_declaration_file(root):
     from paiban_gou import profile as _profile
 
@@ -59,6 +67,7 @@ def test_the_shipped_profiles_are_the_three_and_find_their_declaration_file(root
     assert [s.key for s in shipped()] == ["bigc/master", "bigc/phd", "wust/master"]  # the conftest's copy, same layout
     for path in schools:
         loaded = load_profile(path)  # load_profile reads declaration_file next to the profile.yaml
+        assert loaded.school == key_of(path), f"{path}: school has to be the key, {key_of(path)}"
         assert (path.parent / loaded.declaration_file).is_file()
         assert loaded.declaration is not None
     assert _profile.schools_dir() != real  # (the tests read a copy; the real folder is checked just above)
@@ -125,6 +134,6 @@ def test_format_says_which_profile_it_used(tmp_path, capsys, root, make_figures)
     make_figures(tmp_path / "figures")
     main(["format", str(tmp_path / "thesis.md"), "--school", "北京印刷学院专硕"])
     out = capsys.readouterr().out
-    assert out.startswith("学校配置：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc）")
+    assert out.startswith("学校配置：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc/master）")
     assert out.count("学校配置：") == 1
-    assert "- 学校：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc）" in (tmp_path / "thesis_排版过程" / "thesis_排版.check.md").read_text(encoding="utf-8")
+    assert "- 学校：北京印刷学院硕士学位论文（学术学位、专业学位）（bigc/master）" in (tmp_path / "thesis_排版过程" / "thesis_排版.check.md").read_text(encoding="utf-8")

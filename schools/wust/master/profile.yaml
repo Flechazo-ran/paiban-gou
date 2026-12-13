@@ -5,7 +5,7 @@
 # says which. See docs/specs/2026-12-09-wust-profile.md for the decisions.
 # "1 行" of space (段后1行, 前后段间距0.5行) is written in points: 1 line = 15.6 pt, as the template's Word grid has it.
 # Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符. Line spacing: single, a length (fixed) or 1.25倍.
-school: wust
+school: wust/master
 name: 武汉科技大学学术型硕士学位论文（理工类）
 
 # how a user names this profile (paiban-gou schools; --school 武汉科技大学学硕)

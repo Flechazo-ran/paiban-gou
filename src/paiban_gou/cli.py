@@ -22,7 +22,7 @@ from paiban_gou.schools import shipped
 from paiban_gou.structure import StructureError, load_structure, resolve_source
 
 
-SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学院专硕」「武科大硕士」），或配置名（bigc），或 profile.yaml 的路径；有哪些见 paiban-gou schools"
+SCHOOL_HELP = "学校和学位，直接写中文也行（如「北京印刷学院专硕」「武科大硕士」），或配置名（bigc/master），或 profile.yaml 的路径；有哪些见 paiban-gou schools"
 
 
 TEMPLATE_HELP = ("学校的论文模板（.docx）：初稿没有封面、声明页时用模板的（初稿自己有的，用初稿的）；"

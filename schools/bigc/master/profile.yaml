@@ -2,10 +2,10 @@
 # Source of every value: docs/specs/2026-12-05-thesis-format-design.md section 3.2.
 # The school's academic and professional master templates (2026 edition) have the same style sheet, the same section
 # settings and the same text outside the cover, which this tool does not make; one profile serves both.
-# The doctoral profile (schools/bigc-phd) differs only in school, name and header.left_text; tests/test_school_profiles.py
+# The doctoral profile (schools/bigc/phd) differs only in school, name and header.left_text; tests/test_school_profiles.py
 # keeps the two in step, so change both when you change one.
 # Sizes: Chinese names (小四) or points. Lengths: mm, cm, pt, 字符.
-school: bigc
+school: bigc/master
 name: 北京印刷学院硕士学位论文（学术学位、专业学位）
 
 # how a user names this profile (paiban-gou schools; --school 北京印刷学院专硕)

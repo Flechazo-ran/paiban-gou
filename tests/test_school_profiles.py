@@ -61,7 +61,7 @@ def test_the_bigc_doctoral_profile_differs_from_the_master_one_only_in_its_name_
 
     schools = Path(__file__).resolve().parents[1] / "schools"
     master, phd = (yaml.safe_load((schools / name / "profile.yaml").read_text(encoding="utf-8")) for name in ("bigc/master", "bigc/phd"))
-    assert phd["school"] == "bigc-phd" and "博士" in phd["name"]
+    assert (master["school"], phd["school"]) == ("bigc/master", "bigc/phd") and "博士" in phd["name"]
     assert (master["header"]["left_text"], phd["header"]["left_text"]) == ("北京印刷学院硕士学位论文", "北京印刷学院博士学位论文")
     assert (master["match"]["degree"], phd["match"]["degree"]) == ("硕士", "博士")
     for data in (master, phd):
